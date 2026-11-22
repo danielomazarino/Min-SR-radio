@@ -7,7 +7,7 @@
  *
  * which assumes a mapping from media time to wall clock whose origin it never
  * checks. WS39 measures that origin from the stream's own PROGRAM-DATE-TIME via
- * `hls.latency.currentProgramDateTime`, and measures the difference between the
+ * `hls.streamController.currentProgramDateTime`, and measures the difference between the
  * app's stream clock and the browser's at the SAME media position — the
  * quantity the seek equation assumes is zero.
  *
@@ -205,7 +205,7 @@ test('CRITICAL: the origin does NOT depend on the device clock', () => {
   const readings = [0, 30_000, -30_000, 3_600_000].map((skew) => {
     const h = makeHarness({ nowMs: w.nowMs + skew, currentTimeS: w.currentTimeS,
       seekableEndS: w.seekableEndS, trueEdgeWallMs: w.trueEdgeWallMs,
-      hlsInstance: { latency: { currentProgramDateTime: { getTime: () => w.pdt } } } });
+      hlsInstance: { streamController: { currentProgramDateTime: { getTime: () => w.pdt } } } });
     h.canary.calls = 0;
     const o = h.captureOriginMeasurement();
     assert.ok(h.canary.calls > 0, 'canary: capture must have run');
@@ -225,7 +225,7 @@ test('the wrong formula from the report is demonstrably wrong', () => {
   assert.notEqual(wrong, TRUE_ORIGIN_MS,
     'the report formula must NOT recover the origin');
   const h = makeHarness({ nowMs: w.nowMs, currentTimeS: w.currentTimeS,    seekableEndS: w.seekableEndS, trueEdgeWallMs: w.trueEdgeWallMs,
-    hlsInstance: { latency: { currentProgramDateTime: { getTime: () => w.pdt } } } });
+    hlsInstance: { streamController: { currentProgramDateTime: { getTime: () => w.pdt } } } });
   h.canary.calls = 0;
   const o = h.captureOriginMeasurement();
   assert.ok(h.canary.calls > 0, 'canary: capture must have run');
@@ -238,7 +238,7 @@ test('a constant 25 s origin error IS visible in the delta', () => {
   const w = world({ A: TRUE_ORIGIN_MS + 25_000 });
   const h = makeHarness({ nowMs: w.nowMs, currentTimeS: w.currentTimeS,
     seekableEndS: w.seekableEndS, trueEdgeWallMs: w.trueEdgeWallMs,
-    hlsInstance: { latency: { currentProgramDateTime: { getTime: () => w.pdt } } } });
+    hlsInstance: { streamController: { currentProgramDateTime: { getTime: () => w.pdt } } } });
   h.canary.calls = 0;
   const o = h.captureOriginMeasurement();
   assert.ok(h.canary.calls > 0, 'canary: capture must have run');
@@ -256,7 +256,7 @@ test('a perfectly aligned world yields a zero delta, and 0 is not null', () => {
   const w = world();
   const h = makeHarness({ nowMs: w.nowMs, currentTimeS: w.currentTimeS,
     seekableEndS: w.seekableEndS, trueEdgeWallMs: w.trueEdgeWallMs,
-    hlsInstance: { latency: { currentProgramDateTime: { getTime: () => w.pdt } } } });
+    hlsInstance: { streamController: { currentProgramDateTime: { getTime: () => w.pdt } } } });
   h.canary.calls = 0;
   const o = h.captureOriginMeasurement();
   assert.ok(h.canary.calls > 0, 'canary: capture must have run');
@@ -285,21 +285,21 @@ function wallDeltaProbe({ pdt, currentTimeS, seekableEndS, trueEdge }) {
 
 test('Chromium reader returns pdt when hls.js is driving', () => {
   const w = world();
-  const h = makeHarness({ hlsInstance: { latency: { currentProgramDateTime: { getTime: () => w.pdt } } } });
+  const h = makeHarness({ hlsInstance: { streamController: { currentProgramDateTime: { getTime: () => w.pdt } } } });
   h.canary.calls = 0;
   const r = h.readPdtForCurrentTime();
   assert.ok(h.canary.calls > 0, 'canary: the real function must have been called');
   assert.equal(r.pdt, w.pdt);
-  assert.equal(r.source, 'hls.latency.currentProgramDateTime');
+  assert.equal(r.source, 'hls.streamController.currentProgramDateTime');
 });
 
 test('Chromium reader is TOTAL: every absent case is null with a reason', () => {
   const cases = [
     [null, 'no-hls-instance'],
-    [{}, 'no-latency-controller'],
-    [{ latency: {} }, 'no-current-fragment'],
-    [{ latency: { currentProgramDateTime: null } }, 'no-current-fragment'],
-    [{ latency: { currentProgramDateTime: { getTime: () => NaN } } }, 'null-instant'],
+    [{}, 'no-stream-controller'],
+    [{ streamController: {} }, 'no-current-fragment'],
+    [{ streamController: { currentProgramDateTime: null } }, 'no-current-fragment'],
+    [{ streamController: { currentProgramDateTime: { getTime: () => NaN } } }, 'null-instant'],
   ];
   for (const [hlsInstance, expected] of cases) {
     const h = makeHarness({ hlsInstance });
@@ -312,7 +312,7 @@ test('Chromium reader is TOTAL: every absent case is null with a reason', () => 
 });
 
 test('Chromium reader survives a throwing hls object', () => {
-  const hlsInstance = { get latency() { throw new Error('boom'); } };
+  const hlsInstance = { get streamController() { throw new Error('boom'); } };
   const h = makeHarness({ hlsInstance });
   h.canary.calls = 0;
   const r = h.readPdtForCurrentTime();
@@ -379,7 +379,7 @@ test('capture does not depend on state.current (runs with player closed)', () =>
   const w = world();
   const h = makeHarness({ nowMs: w.nowMs, currentTimeS: w.currentTimeS,
     seekableEndS: w.seekableEndS, trueEdgeWallMs: w.trueEdgeWallMs,
-    hlsInstance: { latency: { currentProgramDateTime: { getTime: () => w.pdt } } } });
+    hlsInstance: { streamController: { currentProgramDateTime: { getTime: () => w.pdt } } } });
   h.canary.calls = 0;
   const o = h.captureOriginMeasurement();
   assert.ok(h.canary.calls > 0, 'canary: the real function must have been called');

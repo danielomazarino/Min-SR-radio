@@ -542,7 +542,7 @@ test('hook is read-only with respect to playback state', () => {
   // ---- WS39, restated. The old assertion here was a blanket
   // `!/hls\.js/.test(HOOK)`: "the hook must not reference hls.js at all".
   // The owner authorised WS39, which requires reading
-  // `hls.latency.currentProgramDateTime` from the retained instance, so that
+  // `hls.streamController.currentProgramDateTime` from the retained instance, so that
   // property is SUPERSEDED and cannot be asserted as written. It is replaced
   // by the property that actually matters, which is STRONGER, not looser:
   // the hook may READ the timeline, but it must never build, attach, detach or
@@ -554,7 +554,7 @@ test('hook is read-only with respect to playback state', () => {
   assert.ok(!/\.destroy\s*\(/.test(HOOK),
     'hook must never destroy a stream');
   // The single permitted hls.js read must be guarded: a try/catch, and a
-  // null-check on the instance, the latency controller and the value.
+  // null-check on the instance, the stream controller and the value.
   // Sliced from APP_JS, not HOOK: the WS39 readers are defined alongside the
   // other module-scope helpers, OUTSIDE the hook region, and `region()` would
   // fail on a marker that is not in the text it was given. The point of the
@@ -565,8 +565,8 @@ test('hook is read-only with respect to playback state', () => {
   assert.ok(/catch/.test(pdt), 'readPdtForCurrentTime must have a catch');
   assert.ok(/if\s*\(\s*!inst\s*\)/.test(pdt),
     'readPdtForCurrentTime must return null when there is no hls instance');
-  assert.ok(/if\s*\(\s*!latency\s*\)/.test(pdt),
-    'readPdtForCurrentTime must return null when there is no latency controller');
+  assert.ok(/if\s*\(\s*!controller\s*\)/.test(pdt),
+    'readPdtForCurrentTime must return null when there is no stream controller');
   assert.ok(/!value\s*\|\|/.test(pdt),
     'readPdtForCurrentTime must return null when currentProgramDateTime is absent');
   // The hook must not ASSIGN anything on the hls instance it reads.
