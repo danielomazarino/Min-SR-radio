@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '76f3213';
+  const APP_BUILD = 'f19aa3b';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -5308,7 +5308,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // either is true. This record exists to make that measurable.
   //
   // HOW IT MEASURES IT, WITHOUT THE SEEK EQUATION. hls.js can report the wall
-  // clock of the CURRENT PLAYHEAD: `hls.latency.currentProgramDateTime`, which
+  // clock of the CURRENT PLAYHEAD: `hls.streamController.currentProgramDateTime`, which
   // it computes as
   //
   //     frag.programDateTime + (currentTime - frag.start) * 1000
@@ -5399,7 +5399,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     return trueEdgeWallMs - atEnd;
   }
 
-  // Read `hls.latency.currentProgramDateTime` if hls.js is driving playback.
+  // Read `hls.streamController.currentProgramDateTime` if hls.js is driving playback.
   //
   // NO OPTION IS ENABLED to obtain this. `Fragment.programDateTime` is parsed
   // unconditionally in hls.js 1.7.3 (there is no `useProgramDateTime` in that
@@ -5412,16 +5412,16 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     try {
       const inst = hlsInstance;
       if (!inst) return { pdt: null, source: 'no-hls-instance' };
-      const latency = inst.latency;
-      if (!latency) return { pdt: null, source: 'no-latency-controller' };
-      const value = latency.currentProgramDateTime;
+      const controller = inst.streamController;
+      if (!controller) return { pdt: null, source: 'no-stream-controller' };
+      const value = controller.currentProgramDateTime;
       if (!value || typeof value.getTime !== 'function') {
         return { pdt: null, source: 'no-current-fragment' };
       }
       const ms = value.getTime();
       return {
         pdt: Number.isFinite(ms) ? ms : null,
-        source: Number.isFinite(ms) ? 'hls.latency.currentProgramDateTime' : 'null-instant',
+        source: Number.isFinite(ms) ? 'hls.streamController.currentProgramDateTime' : 'null-instant',
       };
     } catch {
       return { pdt: null, source: 'threw' };
@@ -5616,7 +5616,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   //     the phone has. Its semantics for a rolling window are UNVALIDATED —
   //     that is precisely what this workstream is here to find out, so it is
   //     recorded and used, with its source stated on every reading.
-  //  2. `hls.latency.currentProgramDateTime` (Chromium/hls.js) minus
+  //  2. `hls.streamController.currentProgramDateTime` (Chromium/hls.js) minus
   //     `currentTime` — the media origin by construction.
   //
   // ---- A FALLBACK THAT WAS HERE AND WAS REMOVED, and why -----------------
@@ -5845,14 +5845,14 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       }
       // (2) hls.js / MSE.
       const inst = hlsInstance;
-      if (inst && inst.latency) {
-        const v = inst.latency.currentProgramDateTime;
+      if (inst && inst.streamController) {
+        const v = inst.streamController.currentProgramDateTime;
         if (v && typeof v.getTime === 'function') {
           const pdt = v.getTime();
           const cur = audioEl.currentTime;
           if (Number.isFinite(pdt) && Number.isFinite(cur)) {
             return { originMs: pdt - cur * 1000,
-              source: 'hls.latency.currentProgramDateTime',
+              source: 'hls.streamController.currentProgramDateTime',
               assumption: 'PDT-derived; exact by construction' };
           }
         }
@@ -13523,7 +13523,7 @@ function seekMeasureRecordText() {
           wallClockDeltaMs: ORIGIN_MEASURE.wallClockDeltaMs,
           note: 'Media-timeline origin, measured WITHOUT the seek equation. '
             + 'mediaOriginMs = pdtForCurrentTimeMs - currentTimeS*1000, where '
-            + 'pdtForCurrentTimeMs is hls.latency.currentProgramDateTime — the '
+            + 'pdtForCurrentTimeMs is hls.streamController.currentProgramDateTime — the '
             + 'wall clock of the current playhead, which hls.js derives from '
             + 'fragment.programDateTime + (currentTime - fragment.start)*1000. '
             + 'Date.now() is NOT an operand of that subtraction; including it '
