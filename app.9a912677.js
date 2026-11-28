@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '8176331';
+  const APP_BUILD = 'b731c4f';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -3992,6 +3992,33 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     } catch { /* schedule unavailable — 'Direkt' fallback stays */ }
   }
 
+  // ---- SR outage wording (owner report 2026-11-28) ----
+  // The owner tapped a flash during a declared SR outage and got "Kunde inte
+  // starta uppspelning. Försök igen." — advice that cannot work while SR's
+  // clip service is down. Measured that evening: every Ekot and Radiosporten
+  // clip redirected to SR's reserve page, which says in SR's own words "Just
+  // nu har vi störningar i våra digitala tjänster", and the audio element
+  // reports an HTML document as an UNSUPPORTED SOURCE (MEDIA_ERR_SRC_NOT_
+  // SUPPORTED / NotSupportedError) rather than as a network failure.
+  //
+  // For a news clip — always an .m4a from SR — that is the service not
+  // answering, so say that instead of asking for a retry that cannot succeed.
+  //
+  // SCOPED to news clips deliberately: a podcast or live-stream failure keeps
+  // the existing wording, because those come from other services and a codec
+  // problem there would be mislabelled by this message.
+  //
+  // PURE: the media element and the rejection arrive as arguments, so the
+  // mapping from (track, error) to wording is testable without a player.
+  const SR_OUTAGE_MESSAGE = 'SR:s ljudtjänst svarar inte just nu. Försök igen senare.';
+  function playbackFailureMessage(fallback, track, err, mediaEl) {
+    if (!track || !track.isNewsBroadcast) return fallback;
+    const code = mediaEl && mediaEl.error ? mediaEl.error.code : 0;
+    const unsupported = code === 4
+      || (err && (err.name === 'NotSupportedError' || err.code === 4));
+    return unsupported ? SR_OUTAGE_MESSAGE : fallback;
+  }
+
   function playTrack(track) {
     // ---- WS83: the ask-first resume gate ----
     // OWNER DECISION (2026-11-03): restart behaviour is ASK, never silent
@@ -4063,8 +4090,8 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
         if (!cur || cur.audioUrl !== track.audioUrl) return; // superseded meanwhile
         const res = hlsAttach(track.audioUrl);
         if (res === 'unsupported') { advanceCandidate(); return; }
-        audioEl.play().catch(() => {
-          showToast('Kunde inte starta uppspelning. Försök igen.');
+        audioEl.play().catch((err) => {
+          showToast(playbackFailureMessage('Kunde inte starta uppspelning. Försök igen.', track, err, audioEl));
         });
       };
       if (CAPS.nativeHls) {
@@ -4075,12 +4102,12 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     } else if (audioEl.src !== srcUrl) {
       diagLog(`audio-src-set kind=${track.kind} id=${track.id} url=${srcUrl.slice(-50)}`);
       audioEl.src = srcUrl;
-      audioEl.play().catch(() => {
-        showToast('Kunde inte starta uppspelning. Försök igen.');
+      audioEl.play().catch((err) => {
+        showToast(playbackFailureMessage('Kunde inte starta uppspelning. Försök igen.', track, err, audioEl));
       });
     } else {
-      audioEl.play().catch(() => {
-        showToast('Kunde inte starta uppspelning. Försök igen.');
+      audioEl.play().catch((err) => {
+        showToast(playbackFailureMessage('Kunde inte starta uppspelning. Försök igen.', track, err, audioEl));
       });
     }
     armPlaybackWatchdog();
@@ -4376,7 +4403,9 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   audioEl.addEventListener('error', () => {
     // Resolver fallback: try the next candidate before giving up.
     if (advanceCandidate()) return;
-    if (state.current) showToast('Uppspelningsfel. Försök igen.');
+    if (state.current) {
+      showToast(playbackFailureMessage('Uppspelningsfel. Försök igen.', state.current, audioEl.error, audioEl));
+    }
     updatePlayingMarks();
   });
 
@@ -4699,7 +4728,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
           RESUME_DIAG.errorMessage = err && err.message ? err.message : null;
           RESUME_DIAG.after = sampleResume('after');
           // Reuse the existing wording, do not invent new Swedish copy.
-          showToast('Kunde inte starta uppspelning. Försök igen.');
+          showToast(playbackFailureMessage('Kunde inte starta uppspelning. Försök igen.', state.current, err, audioEl));
           renderPlayer();
         });
         setTimeout(() => {
@@ -8207,7 +8236,7 @@ function seekMeasureRecordText() {
         ? '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>'
         : '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>',
       onclick: () => {
-        if (audioEl.paused) audioEl.play().catch(() => showToast('Kunde inte starta uppspelning.'));
+        if (audioEl.paused) audioEl.play().catch((err) => showToast(playbackFailureMessage('Kunde inte starta uppspelning.', state.current, err, audioEl)));
         else audioEl.pause();
         renderPlayer();
       },
