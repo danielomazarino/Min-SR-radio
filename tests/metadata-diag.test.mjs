@@ -676,12 +676,20 @@ const PROGRAM_SKIP_CODE = stripComments(PROGRAM_SKIP);
 // prose: `the named position argument is the same value the inline form passed`
 // runs the real `programBoundary` over both and compares the results. If that
 // equivalence test is ever removed this restatement becomes unproven.
+// ---- TASK 06 SUPERSEDED-BY-STRENGTHENING ----
+// These two patterns pinned the PRE-TASK-06 SPELLING:
+//   const bindPosMs = posMs();
+//   const prevEv = programBoundary(schedule, bindPosMs, -1);
+// which was exactly the defect: the destination was resolved once, at bind
+// time, and captured by the handler. TASK 06 made the SAME lookup happen on
+// the click, through one shared resolver, so the spelling changed and the
+// pattern had to. The PROPERTY is unchanged and is asserted more strictly
+// below: there is exactly ONE previous-lookup expression, it passes
+// `posMs()` as the position and `-1` as the direction, and both the bind
+// record and the handler use it.
 const PREV_LOOKUP_SOURCE =
-  /const bindPosMs = posMs\(\);\s*const prevEv = programBoundary\(schedule, bindPosMs, -1\);/;
-const PREV_LOOKUP_INLINE =
-  /const prevEv = programBoundary\(schedule, posMs\(\), -1\);/;
-const PREV_LOOKUP_REQUIREMENT = new RegExp(
-  `${PREV_LOOKUP_SOURCE.source}|${PREV_LOOKUP_INLINE.source}`);
+  /const resolvePrev = \(\) => programBoundary\(schedule, posMs\(\), -1\);/;
+const PREV_LOOKUP_REQUIREMENT = new RegExp(PREV_LOOKUP_SOURCE.source);
 
 test('WS1: the programme-skip timeupdate listener is removed before it is added', () => {
   // The handler is stored on the audioEl singleton, like its two siblings.
@@ -799,14 +807,41 @@ test('WS1: no user-visible programme-skip behaviour was dropped', () => {
   // Assert the seek TARGETS, not the handler syntax. WS6 replaced the inline
   // arrows with named+tagged functions (so the snapshot can read the real
   // wiring); the behaviour these buttons perform must be identical.
-  assert.ok(/prevProgramBtn\.onclick = goPrev;/.test(PROGRAM_SKIP_CODE)
-    && /const goPrev = \(\) => seekToProgramTime\(prevEv\.startMs\);/.test(PROGRAM_SKIP_CODE),
-    'the previous-programme button must still seek to prevEv.startMs');
+  // ---- WS93 SUPERSEDED-BY-STRENGTHENING, for the same reason as the sibling
+  // guard in ws42-bind.test.mjs: the property is the SEEK TARGET, not the
+  // handler's syntax. The one-line arrow was replaced by a block so the
+  // backward press can be RECORDED (measured: it recorded nothing, so the one
+  // button the owner reports as wrong had no evidence). The target is
+  // unchanged and is now asserted directly, together with the recording.
+  assert.ok(/prevProgramBtn\.onclick = goPrev;/.test(PROGRAM_SKIP_CODE),
+    'the previous-programme button must still be wired to goPrev');
+  const goPrevM = /const goPrev = \(\) => \{([\s\S]*?)\};/.exec(PROGRAM_SKIP_CODE);
+  assert.ok(goPrevM, 'goPrev must be a block so it can record and seek');
+  // ---- TASK 06 restatement: the destination is resolved on the CLICK. ----
+  // Before TASK 06 this asserted `seekToProgramTime(prevEv.startMs)`, i.e. the
+  // captured value — which was the defect. The property is "the press seeks to
+  // a previously-selected programme start, and records the SAME one", and it
+  // is now asserted through the click-time resolver.
+  assert.ok(/const destination = resolvePrev\(\);/.test(goPrevM[1]),
+    'goPrev must resolve its destination at click time');
+  assert.ok(/seekToProgramTime\(destination\.startMs\)/.test(goPrevM[1]),
+    'the previous-programme button must seek to the resolved boundary');
+  assert.ok(/recordSkipPress\(destination\.startMs\)/.test(goPrevM[1]),
+    'the previous-programme press must be recorded, using the SAME boundary');
+  // The backward path may not have gained a second seek.
+  assert.equal((goPrevM[1].match(/seekToProgramTime\(/g) || []).length, 1,
+    'the backward handler must perform exactly one seek');
+  // And it must not have captured a stale value.
+  assert.ok(!/prevEvAtBind/.test(goPrevM[1]),
+    'the handler must not read the bind-time value (TASK 06 defect)');
   // WS7 added press recording to this handler too; the seek target is unchanged.
   assert.ok(/nextProgramBtn\.onclick = goNext;/.test(PROGRAM_SKIP_CODE)
     && /const goNext = \(\) => \{\s*recordSkipPress\(nextEv\.startMs\);\s*seekToProgramTime\(nextEv\.startMs\);\s*\};/.test(PROGRAM_SKIP_CODE),
     'the next-programme button must still seek to nextEv.startMs');
-  assert.ok(/if \(prevEv\) syncNext\(\);/.test(PROGRAM_SKIP_CODE),
+  // TASK 06 renamed the bind-time value to `prevEvAtBind`; the property — the
+  // forward button gets one initial sync once a previous boundary exists — is
+  // unchanged.
+  assert.ok(/if \(prevEvAtBind\) syncNext\(\);/.test(PROGRAM_SKIP_CODE),
     'the initial sync call must survive');
   // The catch body is asserted on CODE, so only the statement shape remains —
   // its explanatory comment is stripped. What matters is that the promise is
@@ -1507,7 +1542,7 @@ test('WS3 Part 3: the verified-correct MediaSession code is untouched', () => {
 
 const SEEK_BY = stripComments(region('function seekBy(deltaSeconds)', '// Fetch today', APP_JS));
 const SYNC_NEXT = stripComments(region(
-  'const syncNext = () => {', 'if (prevEv) syncNext();', APP_JS));
+  'const syncNext = () => {', 'if (prevEvAtBind) syncNext();', APP_JS));
 const DVR_BAR = stripComments(region(
   "class: 'seek-bar dvr-bar'", '// Drag state', APP_JS));
 
@@ -2259,9 +2294,9 @@ test('WS5b Item 4: nothing out of scope changed', () => {
 const NEXT_DIAG = stripComments(region(
   'function metaDiagNextProgram()', '// Build the snapshot.', APP_JS));
 const SYNC_WS6 = stripComments(region(
-  'const syncNext = () => {', 'if (prevEv) syncNext();', APP_JS));
+  'const syncNext = () => {', 'if (prevEvAtBind) syncNext();', APP_JS));
 const SCHED_FETCH = stripComments(region(
-  'fetchSchedule(cur.id).then((schedule) => {', 'if (prevEv) syncNext();', APP_JS));
+  'fetchSchedule(cur.id).then((schedule) => {', 'if (prevEvAtBind) syncNext();', APP_JS));
 
 test('WS6 Part 1: the snapshot exposes the programme-skip button', () => {
   // Present in the `dom` section, so one snapshot carries it.
@@ -2427,7 +2462,7 @@ const SKIP_PRESS = stripComments(region(
   'function recordSkipPress(programmeStartMs)', 'function seekToProgramTime(startMs)',
   APP_JS));
 const SYNC_WS7 = stripComments(region(
-  'const syncNext = () => {', 'if (prevEv) syncNext();', APP_JS));
+  'const syncNext = () => {', 'if (prevEvAtBind) syncNext();', APP_JS));
 const POS_MS_WS7 = stripComments(region(
   'const posMs = () => {', 'const prevEv = programBoundary', APP_JS));
 
@@ -2461,7 +2496,7 @@ test('WS7: the forward lookup returns the NEAREST started boundary, not the firs
   // region. Slicing the wrong span is how an assertion silently stops checking
   // anything.
   const SCHED_WS7 = stripComments(region(
-    'fetchSchedule(cur.id).then((schedule) => {', 'if (prevEv) syncNext();', APP_JS));
+    'fetchSchedule(cur.id).then((schedule) => {', 'if (prevEvAtBind) syncNext();', APP_JS));
   assert.ok(PREV_LOOKUP_REQUIREMENT.test(SCHED_WS7),
     'the previous-programme lookup must be untouched (WS42: named position arg)');
 });
@@ -2614,7 +2649,7 @@ test('WS9: out of scope -- every seek function and the DVR constants are byte-id
     'the out-of-window toast must be untouched in WS9');
   assert.ok(/if \(target < start\) \{/.test(SPT), 'the out-of-window guard must be byte-identical');
   // The programme-skip lookup and its window-free semantics are unchanged.
-  const SYNC = stripComments(region('const syncNext = () => {', 'if (prevEv) syncNext();', APP_JS));
+  const SYNC = stripComments(region('const syncNext = () => {', 'if (prevEvAtBind) syncNext();', APP_JS));
   assert.ok(/ev\.startMs > playheadMs\s*\n?\s*&& ev\.startMs <= nowMs/.test(SYNC),
     'the programme-skip lookup must be byte-identical (not fixed in WS9)');
   // posMs and liveEdgeWallMs unchanged.
@@ -2894,7 +2929,7 @@ test('WS10: out of scope -- playback, seek, metadata and DVR are byte-identical'
     'the superseded guard must be unchanged');
   assert.ok(/keep\(pl\.previoussong\)/.test(APP_CODE), 'the song timeline must be unchanged');
   // The skip lookup and its guards.
-  const SYNC = stripComments(region('const syncNext = () => {', 'if (prevEv) syncNext();', APP_JS));
+  const SYNC = stripComments(region('const syncNext = () => {', 'if (prevEvAtBind) syncNext();', APP_JS));
   assert.ok(/ev\.startMs > playheadMs\s*\n?\s*&& ev\.startMs <= nowMs/.test(SYNC),
     'the programme-skip lookup must be byte-identical');
   const SPT = stripComments(region('function seekToProgramTime(startMs)', "['waiting', 'stalled'].forEach", APP_JS));
@@ -3265,7 +3300,7 @@ test('WS11: out of scope -- every seek and position function is byte-identical',
   // The WS9 position machinery and the working skip lookup are untouched.
   assert.ok(/function playheadWallMs\(\)/.test(APP_CODE), 'playheadWallMs must be untouched');
   assert.ok(/function pickByPosition\(entries, atMs\)/.test(APP_CODE), 'pickByPosition must be untouched');
-  const SYNC = stripComments(region('const syncNext = () => {', 'if (prevEv) syncNext();', APP_JS));
+  const SYNC = stripComments(region('const syncNext = () => {', 'if (prevEvAtBind) syncNext();', APP_JS));
   assert.ok(/ev\.startMs > playheadMs\s*\n?\s*&& ev\.startMs <= nowMs/.test(SYNC),
     'the programme-skip lookup must be byte-identical -- the button works');
   assert.ok(PREV_LOOKUP_REQUIREMENT.test(APP_CODE),

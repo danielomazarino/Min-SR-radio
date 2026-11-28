@@ -351,10 +351,41 @@ test('GUARD: the backward handler is still bound exactly once', () => {
   const bindings = CODE.match(/prevProgramBtn\.onclick\s*=[^=]/g) || [];
   assert.equal(bindings.length, 1,
     'the backward handler is bound once today; if this fails, a fix landed');
-  // And it must still capture a value rather than recompute one -- the defect.
-  assert.ok(/const goPrev = \(\) => seekToProgramTime\(prevEv\.startMs\);/.test(CODE),
-    'goPrev must still capture prevEv -- that capture IS the defect, and the '
-    + 'fix belongs to the next task');
+  // ---- WS93 SUPERSEDED-BY-STRENGTHENING ----
+  // This used to require the one-line, record-free handler
+  //   const goPrev = () => seekToProgramTime(prevEv.startMs);
+  // and it existed so a *behavioural* fix could not land silently. WS93 is not
+  // a behavioural fix: it adds a read-only RECORD so that pressing the
+  // backward button produces evidence at all. Measured on the deployed build,
+  // `SKIP_PRESS_DIAG.calls` was 0 after a real backward press, because only the
+  // forward path recorded. The capture the finding rests on is unchanged and
+  // is now asserted directly.
+  // ---- TASK 06 SUPERSEDED-BY-STRENGTHENING, and this is the whole point ----
+  // Through WS93 this guard required the handler to seek to the CAPTURED
+  // value, and explicitly forbade it from recomputing the boundary. TASK 06
+  // establishes that the CAPTURE was the defect (the binding is written once,
+  // in renderPlayer's schedule callback, while playback advances without a
+  // re-render), so the requirement is INVERTED deliberately and with reason:
+  // the handler must now resolve at CLICK time. The selection RULE is
+  // unchanged and is asserted separately below.
+  const goPrevBody = /const goPrev = \(\) => \{([\s\S]*?)\};/.exec(CODE);
+  assert.ok(goPrevBody, 'goPrev must be a block so it can record as well as seek');
+  const body = goPrevBody[1];
+  assert.ok(/const destination = resolvePrev\(\);/.test(body),
+    'goPrev must resolve the destination when the button is PRESSED');
+  assert.ok(/seekToProgramTime\(destination\.startMs\)/.test(body),
+    'goPrev must seek to the freshly resolved boundary');
+  assert.ok(/recordSkipPress\(destination\.startMs\)/.test(body),
+    'the backward press must be recorded (WS93)');
+  assert.ok(body.indexOf('recordSkipPress') < body.indexOf('seekToProgramTime'),
+    'the press must be recorded BEFORE the seek it describes');
+  assert.ok(!/prevEvAtBind/.test(body),
+    'the handler must NOT read the bind-time value (the TASK 06 defect)');
+  assert.ok(!/seekToProgramTime\(prevEv\.startMs\)/.test(CODE),
+    'no site may seek to a captured prevEv any more');
+  // The selection RULE itself must be unchanged: posMs() then direction -1.
+  assert.ok(/const resolvePrev = \(\) => programBoundary\(schedule, posMs\(\), -1\);/
+    .test(CODE), 'the resolver must keep the verified selection rule');
   // And the forward path is still refreshed continuously — the asymmetry the
   // whole finding rests on.
   assert.ok(/audioEl\.addEventListener\('timeupdate',\s*syncNext\)/.test(APP_JS),
@@ -376,21 +407,430 @@ test('GUARD: the bind record is actually WRITTEN where the handler is bound', ()
   // record and the behaviour it describes can drift apart.
   const bindAt = APP_JS.indexOf('prevProgramBtn.onclick = goPrev;');
   assert.ok(bindAt !== -1, 'the handler must still be bound');
-  const between = APP_JS.slice(at, bindAt);
+  // Slice AFTER the record's own closing brace so `between` is what sits
+  // between the record and the binding, not the record itself.
+  const recordEnd = APP_JS.indexOf('};', at);
+  assert.ok(recordEnd !== -1 && recordEnd < bindAt, 'the record must terminate before the binding');
+  const between = APP_JS.slice(recordEnd + 2, bindAt);
   assert.ok(!/prevProgramBtn\.onclick/.test(between),
     'the record must be written BEFORE the binding, so it describes the value '
     + 'the handler is about to capture');
-  assert.ok(between.length < 2000,
-    'the record must be adjacent to the binding, not somewhere else entirely');
+  // ---- WS93: adjacency asserted by STRUCTURE, not by a character budget. ---
+  // The old assertion was `between.length < 2000`, which is a proxy: it passed
+  // as long as no COMMENT grew the gap, and the WS93 record added a necessary
+  // explanation. What actually matters is that nothing executable sits between
+  // the record and the binding — i.e. no other statement can mutate the state
+  // the record describes before `goPrev` is captured. Asserted that way.
+  const betweenCode = between
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/[^\n]*/g, '$1')
+    .replace(/\s+/g, ' ').trim();
+  // The only statements permitted between the record and the binding are the
+  // `if (prevEv)` wrapper, the button's own display/mode assignment and the
+  // handler definition itself. None of them can change the values the record
+  // captured. Asserted as an allow-list rather than a length, so a future
+  // comment cannot break it and a future unrelated STATEMENT cannot slip in.
+  const ALLOWED = [
+    /^if \(prevEvAtBind\) \{/,
+    /^prevProgramBtn\.style\.display = '';$/,
+    /^prevProgramBtn\._srMode = 'programme';$/,
+    /^const goPrev = \(\) => \{/,
+    /^const destination = resolvePrev\(\)$/,
+    /^if \(!destination\) return$/,
+    /^recordSkipPress\(destination\.startMs\);$/,
+    /^seekToProgramTime\(destination\.startMs\);$/,
+    /^\}$/,
+    /^goPrev\._srMode = 'programme';$/,
+    /^$/,
+  ];
+  for (const stmt of betweenCode.split(';').map((x) => x.trim()).filter(Boolean)) {
+    assert.ok(ALLOWED.some((re) => re.test(stmt) || re.test(`${stmt};`)),
+      `an unexpected statement sits between the bind record and the binding: ${stmt.slice(0, 120)}`);
+  }
   // And the fields the brief asks for must all be present at the write site.
+  // Read from the RECORD (`record`), not from the gap after it.
+  const record = APP_JS.slice(at, recordEnd + 2);
   for (const field of ['boundAtMs', 'liveEdgeWallMs', 'posMs', 'prevStartMs',
     'prevTitle', 'containingTitle', 'seekableEndAtBind',
     'seekableEndWrittenAtBind', 'currentTimeAtBind']) {
-    assert.ok(between.includes(`${field}:`),
+    assert.ok(record.includes(`${field}:`),
       `the bind record must carry ${field}`);
   }
   // The record must not be written from anywhere else, or a second writer
   // would make it describe a different moment than the binding.
   assert.equal((APP_JS.match(/META_DIAG\.prevBind\s*=/g) || []).length, 1,
     'exactly one writer for the bind record (AGENTS.md §3)');
+});
+
+// ===========================================================================
+// TASK 06 / TASK 07 — the previous button must resolve its destination AT
+// CLICK TIME, and these tests must EXECUTE THE PRODUCTION HANDLER.
+//
+// CORRECTION OF MY OWN CLAIM. The first version of this block said it
+// "executes the real handler extracted from app.js". It did NOT: it defined a
+// test-local `t06ProgramBoundary` and a test-local `goPrev`, so it verified a
+// COPY of the logic and would have stayed green if app.js reverted to the
+// captured-value defect. Found in TASK 07 by reading the test, not by a
+// failing run — which is exactly why reading it was worth the five minutes.
+//
+// WHAT THESE TESTS DO NOW. They brace-extract the REAL `programBoundary`,
+// `liveEdgeWallMs`, `posMs`, `resolvePrev` and `goPrev` from app.js and run
+// them. The only stubs are the media element, the clock and the two sinks, so
+// any change to the production handler changes the result. A POSITIVE CANARY
+// counts executions of the extracted code: a harness that reports success
+// without running the code under test is worse than no harness (AGENTS.md §7).
+// ===========================================================================
+
+const T06_SCHEDULE = [
+  { startMs: 1_800_000, endMs: 2_700_000, title: 'A' },
+  { startMs: 2_700_000, endMs: 3_600_000, title: 'B' },
+  { startMs: 3_600_000, endMs: 4_500_000, title: 'C' },
+];
+
+// Extract a `const NAME = () => ...;` declaration (expression-bodied OR block)
+// straight from app.js. `grab()` above only matches `function NAME(`, so it
+// silently misses every arrow const — the blind spot that made the first
+// version of this block test nothing.
+function grabConst(name) {
+  const marker = `const ${name} = `;
+  const at = APP_JS.indexOf(marker);
+  if (at === -1) throw new Error(`const ${name} must exist in app.js`);
+  const bodyStart = APP_JS.indexOf('{', at);
+  const exprEnd = APP_JS.indexOf(';', at);
+  // Expression-bodied: terminate at the first `;`.
+  if (bodyStart === -1 || exprEnd < bodyStart) return APP_JS.slice(at, exprEnd + 1);
+  // Block-bodied: brace-match from the opening brace.
+  let depth = 0;
+  for (let i = bodyStart; i < APP_JS.length; i += 1) {
+    if (APP_JS[i] === '{') depth += 1;
+    else if (APP_JS[i] === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        const semi = APP_JS.indexOf(';', i);
+        return APP_JS.slice(at, semi + 1);
+      }
+    }
+  }
+  throw new Error(`brace matching failed for ${name}`);
+}
+
+/**
+ * Build the PRODUCTION click path with lightweight stubs.
+ * `state.current.seekableEnd` and `audio.currentTime` are what the real
+ * `liveEdgeWallMs` reads, and `Date.now` is the clock the real `posMs` seeds
+ * from — so moving the playhead is done through the same inputs production
+ * uses. Nothing about the selection rule is retyped.
+ */
+function productionPrevHarness({ nowMs, seekableEnd, currentTime, schedule }) {
+  const recorded = [];
+  const sought = [];
+  const canary = { posMs: 0, programBoundary: 0, recordSkipPress: 0, seekToProgramTime: 0 };
+  // `Date.now()` is the ONLY clock the production path reads. Bind it as a
+  // parameter rather than shadowing the global, so moving `nowMs` between
+  // bind and click moves the playhead exactly as advancing playback does.
+  const src = `
+    ${grab('programBoundary')}
+    ${grabConst('liveEdgeWallMs')}
+    ${grabConst('posMs')}
+    ${grabConst('resolvePrev')}
+    ${grabConst('goPrev')}
+    return { goPrev, resolvePrev, posMs, programBoundary };
+  `;
+  // CANARY. The counter is incremented from INSIDE the extracted `posMs` and
+  // `programBoundary`, so it can only move if the code under test really ran.
+  // A canary that lives in the harness proves the harness ran, not the code.
+  const srcWithCanary = src
+    .replace('const posMs = () => {', 'const posMs = () => { canary.posMs += 1;')
+    .replace(/const posMs = \(\) => (?!\{)/, 'const posMs = () => (canary.posMs += 1, ')
+    .replace('function programBoundary(schedule, positionMs, direction) {',
+      'function programBoundary(schedule, positionMs, direction) { canary.programBoundary += 1;');
+  const fn = new Function('schedule', 'cur', 'audioEl', 'clock', 'recordSkipPress',
+    'seekToProgramTime', 'canary',
+    `const Date = { now: () => clock.now };
+     ${srcWithCanary}`);
+  // ONE clock object, shared by every extracted function that is created here.
+  // `setClock` mutates THAT object, so a handler created before the move still
+  // observes the new position — which is the property TASK 08 requires and a
+  // second harness cannot demonstrate.
+  const clock = { now: nowMs };
+  const api = fn(schedule, { seekableEnd }, { currentTime }, clock,
+    (ms) => { canary.recordSkipPress += 1; recorded.push(ms); },
+    (ms) => { canary.seekToProgramTime += 1; sought.push(ms); },
+    canary);
+  return {
+    ...api, recorded, sought, canary,
+    get clockNow() { return clock.now; },
+    setClock(ms) { clock.now = ms; },
+  };
+}
+
+test('TASK 08: the SAME extracted goPrev, created before the playhead moved, resolves at click', () => {
+  // ---- ONE harness. ONE clock object. ONE handler instance. ----
+  // The pre-TASK-08 version built a second harness for the click, so it showed
+  // two fresh handlers agreeing with each other rather than one bound handler
+  // surviving a playhead move. This version creates the handler ONCE and then
+  // moves the clock under it.
+  const h = productionPrevHarness({
+    nowMs: 3_000_000,            // inside B (2,700,000–3,600,000)
+    seekableEnd: 1000,
+    currentTime: 1000,
+    schedule: T06_SCHEDULE,
+  });
+
+  // Retain the ACTUAL extracted production handler BEFORE the playhead moves.
+  const boundGoPrev = h.goPrev;
+  assert.equal(typeof boundGoPrev, 'function', 'the production handler must exist');
+
+  // Establish the bind-time destination: the programme preceding B is A.
+  const prevAtBind = h.resolvePrev();
+  assert.ok(h.canary.posMs > 0, 'canary: the real posMs must have run');
+  assert.ok(h.canary.programBoundary > 0, 'canary: the real programBoundary must have run');
+  assert.equal(prevAtBind.title, 'A', 'at bind the preceding programme is A');
+
+  // ---- The playhead advances into C, with NO new harness and NO re-bind. ----
+  h.setClock(4_000_000);         // inside C (3,600,000–4,500,000)
+
+  const posCallsBefore = h.canary.posMs;
+  const recordBefore = h.canary.recordSkipPress;
+  const seekBefore = h.canary.seekToProgramTime;
+
+  // Invoke the ORIGINAL handler created above.
+  boundGoPrev();
+
+  assert.ok(h.canary.posMs > posCallsBefore,
+    'canary: the SAME handler re-ran the real posMs on the press');
+  assert.equal(h.canary.recordSkipPress, recordBefore + 1,
+    'recordSkipPress called exactly once');
+  assert.equal(h.canary.seekToProgramTime, seekBefore + 1,
+    'seekToProgramTime called exactly once');
+
+  assert.deepEqual(h.sought, [T06_SCHEDULE[1].startMs],
+    'the press must seek to B — the programme preceding the playhead AT THE PRESS');
+  assert.deepEqual(h.recorded, h.sought,
+    'recordSkipPress and seekToProgramTime must receive the SAME boundary');
+  assert.notEqual(h.sought[0], prevAtBind.startMs,
+    'and it must differ from the bind-time destination A — that difference IS the fix');
+  assert.equal(T06_SCHEDULE.find((e) => e.startMs === h.sought[0]).title, 'B',
+    'the selected programme is B, not the bind-time A');
+});
+
+test('TASK 07 NEGATIVE CONTROL: the OLD captured-value handler fails this harness', () => {
+  // The pre-TASK-06 handler, reconstructed exactly as it was:
+  //   const goPrev = () => { recordSkipPress(prevEv.startMs); seekToProgramTime(prevEv.startMs); };
+  // with `prevEv` resolved at BIND. It is written here deliberately, because
+  // the production code no longer contains it — this is the control that
+  // proves the test above discriminates.
+  const bindNow = 3_000_000;
+  const bind = productionPrevHarness({
+    nowMs: bindNow, seekableEnd: 1000, currentTime: 1000, schedule: T06_SCHEDULE,
+  });
+  const capturedPrevEv = bind.resolvePrev();
+  assert.equal(capturedPrevEv.title, 'A');
+
+  const recorded = [];
+  const sought = [];
+  const oldGoPrev = () => {
+    recorded.push(capturedPrevEv.startMs);
+    sought.push(capturedPrevEv.startMs);
+  };
+  oldGoPrev();
+
+  // The correct answer at click time is B.
+  const click = productionPrevHarness({
+    nowMs: 4_000_000, seekableEnd: 1000, currentTime: 1000, schedule: T06_SCHEDULE,
+  });
+  click.goPrev();
+
+  assert.equal(T06_SCHEDULE.find((e) => e.startMs === sought[0]).title, 'A',
+    'the captured-value handler seeks to A');
+  assert.equal(T06_SCHEDULE.find((e) => e.startMs === click.sought[0]).title, 'B',
+    'the production handler seeks to B');
+  assert.notEqual(sought[0], click.sought[0],
+    'the two must disagree, or the control proves nothing');
+});
+
+test('TASK 07: the PRODUCTION goPrev returns without seeking when nothing precedes', () => {
+  // Playhead inside the FIRST programme: `programBoundary(…, -1)` returns null.
+  const h = productionPrevHarness({
+    nowMs: T06_SCHEDULE[0].startMs, seekableEnd: 1000, currentTime: 1000,
+    schedule: T06_SCHEDULE,
+  });
+  h.goPrev();
+  assert.equal(h.canary.recordSkipPress, 0, 'must not record a press');
+  assert.equal(h.canary.seekToProgramTime, 0, 'must not seek');
+  assert.deepEqual(h.sought, []);
+});
+
+test('TASK 07: the PRODUCTION goPrev handles an empty schedule', () => {
+  const h = productionPrevHarness({
+    nowMs: 3_000_000, seekableEnd: 1000, currentTime: 1000, schedule: [],
+  });
+  h.goPrev();
+  assert.equal(h.canary.seekToProgramTime, 0, 'no seek without a schedule');
+  assert.deepEqual(h.sought, []);
+});
+
+test('TASK 07: the extraction really targets app.js (guards the blind spot)', () => {
+  // If `grabConst` silently returned test-local text, the tests above would be
+  // worthless. Assert the extracted source is byte-identical to a slice of
+  // app.js and that the handler still reads `resolvePrev()`.
+  const goPrevSrc = grabConst('goPrev');
+  assert.ok(APP_JS.includes(goPrevSrc), 'the extracted goPrev must come from app.js');
+  assert.ok(/const destination = resolvePrev\(\);/.test(goPrevSrc),
+    'the production handler must resolve at click time');
+  assert.ok(!/prevEvAtBind/.test(goPrevSrc),
+    'the production handler must not read the bind-time value');
+  const resolveSrc = grabConst('resolvePrev');
+  assert.ok(APP_JS.includes(resolveSrc), 'the extracted resolvePrev must come from app.js');
+  assert.ok(/programBoundary\(schedule, posMs\(\), -1\)/.test(resolveSrc),
+    'the resolver must keep the verified selection rule');
+});
+
+// ===========================================================================
+// TASK 09 — the wiring block must EXECUTE, not merely exist.
+//
+// THE DEFECT THIS CATCHES. TASK 06 deleted `const bindPosMs = posMs();` along
+// with the captured `prevEv`, but the bind RECORD still read `bindPosMs` inside
+// a `schedule.find(...)` arrow. `find` invokes that arrow immediately, so the
+// block threw `ReferenceError: bindPosMs is not defined` BEFORE
+// `prevProgramBtn.onclick = goPrev` — and the previous-programme button was
+// never wired at all. Measured in a real browser: on the TASK 06 build the
+// button stayed `display:none` with `onclick === null` and `META_DIAG.prevBind`
+// was absent for 40 consecutive polls; the pre-TASK-06 build wired it within 10.
+//
+// EVERY TEST ABOVE STAYED GREEN. They assert on source SHAPE — that the record
+// is written, that the handler is bound, that the statements between them are
+// on an allow-list. A `ReferenceError` satisfies all of them, because the text
+// is still there. This is AGENTS.md §2 exactly: a test that proves the wrong
+// property is worse than no test.
+//
+// So this test RUNS the block. It extracts the real wiring region from app.js,
+// supplies stubs for everything it touches, and asserts that the handler was
+// actually assigned. A missing declaration is a thrown error here, not a
+// silently unwired button.
+// ===========================================================================
+
+test('TASK 09: the bind block EXECUTES and really assigns the previous handler', () => {
+  // Slice the real block: from the resolver declaration to the binding.
+  const from = APP_JS.indexOf('const resolvePrev = () =>');
+  const to = APP_JS.indexOf('prevProgramBtn.onclick = goPrev;');
+  assert.ok(from !== -1 && to !== -1 && to > from,
+    'the resolver and the binding must both exist in app.js');
+  // Include the closing brace of the `if (prevEvAtBind) {` wrapper: without it
+  // the extracted fragment is unbalanced and `new Function` throws a
+  // SyntaxError, which would look like a defect in the app rather than in the
+  // slice.
+  const bindEnd = APP_JS.indexOf('}', to) + 1;
+  const block = APP_JS.slice(from, bindEnd);
+
+  // The block is a fragment of a closure, so it is run with the names it reads
+  // supplied as parameters. Nothing about the selection rule is retyped: the
+  // real `programBoundary`, `liveEdgeWallMs` and `posMs` are extracted too.
+  const schedule = [
+    { startMs: 1_800_000, endMs: 2_700_000, title: 'A' },
+    { startMs: 2_700_000, endMs: 3_600_000, title: 'B' },
+  ];
+  const prevProgramBtn = { style: { display: 'none' }, onclick: null, _srMode: null };
+  const META_DIAG = { prevBind: null };
+  const recorded = [];
+  const sought = [];
+  const canary = { programBoundary: 0, recordSkipPress: 0, seekToProgramTime: 0 };
+
+  const src = `
+    ${grab('programBoundary')}
+    ${grabConst('liveEdgeWallMs')}
+    ${grabConst('posMs')}
+    ${block}
+    // goPrev is block-scoped inside the if (prevEvAtBind) wrapper, so it is
+    // read back through the button it was assigned to -- which is also the
+    // thing under test.
+    return { goPrev: prevProgramBtn.onclick, prevBind: META_DIAG.prevBind };
+  `
+    // CANARY inside the extracted production code, not in the harness.
+    .replace('function programBoundary(schedule, positionMs, direction) {',
+      'function programBoundary(schedule, positionMs, direction) { canary.programBoundary += 1;');
+
+  const run = new Function('schedule', 'cur', 'audioEl', 'clock', 'META_DIAG',
+    'prevProgramBtn', 'recordSkipPress', 'seekToProgramTime', 'canary',
+    `const Date = { now: () => clock.now };
+     ${src}`);
+
+  // If the block throws — the TASK 06 `ReferenceError` — this call throws and
+  // the test fails. That is the whole point: the failure must be visible.
+  const api = run(schedule, { seekableEnd: 1000 }, { currentTime: 1000 },
+    { now: 3_000_000 }, META_DIAG, prevProgramBtn,
+    (ms) => { canary.recordSkipPress += 1; recorded.push(ms); },
+    (ms) => { canary.seekToProgramTime += 1; sought.push(ms); },
+    canary);
+
+  // 1. The block ran the production selection code.
+  assert.ok(canary.programBoundary > 0,
+    'the extracted programBoundary must actually execute (positive canary)');
+  // 2. The handler was ASSIGNED. This is the assertion the shape tests lacked.
+  assert.equal(typeof prevProgramBtn.onclick, 'function',
+    'the previous-programme button must be WIRED, not left with onclick === null');
+  assert.equal(prevProgramBtn._srMode, 'programme',
+    'the wired handler must be tagged as the programme-skip mode');
+  assert.equal(prevProgramBtn.style.display, '',
+    'a wired button must be made visible');
+  // 3. The record was written, and it describes the bind moment.
+  assert.ok(api.prevBind && Number.isFinite(api.prevBind.posMs),
+    'the bind record must carry a finite posMs');
+  assert.equal(api.prevBind.posMs, 2_700_000,
+    'posMs must be the START of the programme containing the playhead');
+  assert.equal(api.prevBind.prevStartMs, 1_800_000,
+    'the bind record must describe the preceding programme');
+  // 4. And the assigned handler is the click-time resolver, not a captured value.
+  prevProgramBtn.onclick();
+  assert.deepEqual(recorded, [1_800_000], 'the press must record the preceding programme');
+  assert.deepEqual(sought, [1_800_000], 'the press must seek to the same boundary');
+});
+
+test('TASK 09 NEGATIVE CONTROL: the TASK 06 defect makes the block throw', () => {
+  // Restore the exact defect — delete the `bindPosMs` declaration — and prove
+  // the test above goes RED. Without this, the new test could be passing for a
+  // reason unrelated to the declaration (AGENTS.md §2: prove each test can go
+  // red; a mutation that reports green because it never applied is worse).
+  const from = APP_JS.indexOf('const resolvePrev = () =>');
+  const to = APP_JS.indexOf('prevProgramBtn.onclick = goPrev;');
+  const bindEnd = APP_JS.indexOf('}', to) + 1;
+  const block = APP_JS.slice(from, bindEnd);
+  const broken = block.replace(/^\s*const bindPosMs = posMs\(\);\s*$/m, '');
+  assert.notEqual(broken, block, 'the mutation must actually apply (NO-OP is a hard failure)');
+  // Count EXECUTABLE declarations, not comment text: the restored comment
+  // quotes the deleted line, so a plain /const bindPosMs/ test would match the
+  // explanation and report the mutation as a NO-OP when it did apply.
+  const declCount = (src) => (src
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/[^\n]*/g, '$1')
+    .match(/const bindPosMs = posMs\(\);/g) || []).length;
+  assert.equal(declCount(block), 1, 'the real block must declare bindPosMs once');
+  assert.equal(declCount(broken), 0, 'the declaration must be gone from executable code');
+
+  const schedule = [
+    { startMs: 1_800_000, endMs: 2_700_000, title: 'A' },
+    { startMs: 2_700_000, endMs: 3_600_000, title: 'B' },
+  ];
+  const prevProgramBtn = { style: { display: 'none' }, onclick: null, _srMode: null };
+  const META_DIAG = { prevBind: null };
+  const canary = { programBoundary: 0 };
+  const src = `
+    ${grab('programBoundary')}
+    ${grabConst('liveEdgeWallMs')}
+    ${grabConst('posMs')}
+    ${broken}
+    return { goPrev: prevProgramBtn.onclick };
+  `;
+  const run = new Function('schedule', 'cur', 'audioEl', 'clock', 'META_DIAG',
+    'prevProgramBtn', 'recordSkipPress', 'seekToProgramTime', 'canary',
+    `const Date = { now: () => clock.now };
+     ${src}`);
+
+  assert.throws(
+    () => run(schedule, { seekableEnd: 1000 }, { currentTime: 1000 },
+      { now: 3_000_000 }, META_DIAG, prevProgramBtn, () => {}, () => {}, canary),
+    /bindPosMs is not defined/,
+    'the TASK 06 defect must throw, which is why the button was never wired');
+  assert.equal(prevProgramBtn.onclick, null,
+    'and the handler must be left UNASSIGNED — the user-visible failure');
 });

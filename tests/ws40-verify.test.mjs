@@ -200,6 +200,203 @@ test('landing error in segments distinguishes 0 / +25 / -25', () => {
 });
 
 // ===========================================================================
+// 1b. WS93 — REAL NEGATIVE CONTROLS FOR THE LANDING MEASUREMENT.
+//
+// WHY THIS SECTION EXISTS. The tests above are algebra tests of the pure
+// helpers. A mutation run on 2026-11-28 proved that NONE of section 1 could
+// detect a broken landing measurement: with `ws40TestSeek`'s `landedSeg`
+// replaced by the constant 42, with `landed` replaced by the requested target,
+// and with `landedSeg` replaced by `programmeStart + 1 segment`, this file
+// still reported 26/26 passing. The acceptance number was identically zero in
+// production and the suite was blind to it.
+//
+// These tests change that by extracting the REAL `ws40TestSeek` from app.js
+// and EXECUTING it against a stub media element. `audioEl.currentTime` is a
+// getter that returns whatever "landing" the browser simulation chooses, so
+// the measured landing is supplied by the harness and cannot be derived from
+// the requested target. The schedule is supplied separately, exactly as SR
+// supplies it to the app.
+//
+// The four cases a valid seek test must distinguish are covered explicitly:
+// correct, too early (still right programme), too late (still right
+// programme), and a different programme entirely, plus clamped and
+// no-schedule.
+// ===========================================================================
+
+const WS93_HEAD_PDT = Date.parse('2026-11-27T20:00:00.000Z');
+const WS93_GRID_S = 6.4;
+// A schedule with three programmes 30 minutes apart, in the app's own shape.
+// Ascending and non-overlapping, exactly as fetchScheduleDay() returns them.
+const WS93_SCHEDULE = [
+  { startMs: WS93_HEAD_PDT + 0, endMs: WS93_HEAD_PDT + 1800 * 1000, title: 'PROG-A' },
+  { startMs: WS93_HEAD_PDT + 1800 * 1000, endMs: WS93_HEAD_PDT + 3600 * 1000, title: 'PROG-B' },
+  { startMs: WS93_HEAD_PDT + 3600 * 1000, endMs: WS93_HEAD_PDT + 5400 * 1000, title: 'PROG-C' },
+];
+const WS93_START_MS = WS93_SCHEDULE[1].startMs; // PROG-B is the one asked for
+
+// Execute the REAL ws40TestSeek. `landing` is the position the simulated
+// browser will report once the seek settles — it is chosen by the test, never
+// computed from the target.
+function runRealTestSeek({ landing, requestedOverride, schedule = WS93_SCHEDULE }) {
+  const canary = { calls: 0 };
+  const el = {};
+  el.currentTime = 0;
+  Object.defineProperty(el, 'currentTime', {
+    configurable: true,
+    get() { canary.calls += 1; return landing; },
+    set(v) { canary.calls += 1; el.__assigned = v; },
+  });
+  const cur = { kind: 'live', dvrAvailable: true };
+  if (schedule !== null) cur._srSchedule = schedule;
+  const WS40 = {
+    programmeStartMs: WS93_START_MS,
+    programmeTitle: 'PROG-B',
+    headPdtMs: WS93_HEAD_PDT,
+    segmentMs: WS93_GRID_S,
+    seekableStartS: 0,
+    seekableEndS: 6600,
+    existingTargetS: requestedOverride,
+    proposedTargetS: requestedOverride,
+    mediaOriginMs: WS93_HEAD_PDT,
+    originSource: 'test',
+    transport: 'test',
+    runs: [],
+  };
+  const srcFn = new Function('audioEl', 'state', 'WS40', 'ws40SegmentIndex',
+    'ws40LandingErrorSeg', 'setTimeout',
+    `${grab('ws40TestSeek')}\nreturn ws40TestSeek;`);
+  const fn = srcFn(el, { current: cur }, WS40, pureHarness().ws40SegmentIndex,
+    pureHarness().ws40LandingErrorSeg, (cb) => Promise.resolve().then(cb));
+  return fn('existing').then((run) => ({ run, canary, assigned: el.__assigned }));
+}
+
+// The requested target for PROG-B, in media seconds on the head-PDT grid.
+const WS93_TARGET = (WS93_START_MS - WS93_HEAD_PDT) / 1000;
+
+test('WS93 NEGATIVE CONTROL: a correct landing is reported as the right programme', async () => {
+  const { run, canary } = await runRealTestSeek({ landing: WS93_TARGET, requestedOverride: WS93_TARGET });
+  assert.ok(canary.calls > 0, 'canary: ws40TestSeek must have run against the stub element');
+  assert.equal(run.landedInIntendedProgramme, true, 'a target-centred landing must pass');
+  assert.equal(run.landedProgrammeTitle, 'PROG-B');
+  assert.ok(Math.abs(run.landingErrorS) < 1e-6, `expected 0 s, got ${run.landingErrorS}`);
+});
+
+test('WS93 NEGATIVE CONTROL: 60 s LATE inside the programme is early/late-correct, not 0', async () => {
+  // The seek targets a programme START, so an overshoot stays inside the
+  // programme while a 60 s UNDERSHOOT crosses into the previous one (the next
+  // test). This one covers the within-programme case.
+  const { run } = await runRealTestSeek({ landing: WS93_TARGET + 60, requestedOverride: WS93_TARGET });
+  assert.equal(run.landedInIntendedProgramme, true, 'still PROG-B: 60 s late is inside it');
+  assert.ok(Math.abs(run.landingErrorS - 60) < 1e-6,
+    `a 60 s late landing must report +60 s, got ${run.landingErrorS}`);
+  // THE DEFECT THIS TEST EXISTS FOR: the old code reported 0 here.
+  assert.notEqual(run.landingErrorS, 0, 'a wrong landing must never report 0');
+});
+
+test('WS93 NEGATIVE CONTROL: 60 s EARLY crosses into the previous programme and is reported as such', async () => {
+  // This is what a 60 s undershoot at a programme boundary actually does — it
+  // is not a cosmetically-late landing, it is the WRONG PROGRAMME. The test
+  // asserts the honest consequence rather than a convenient one.
+  const { run } = await runRealTestSeek({ landing: WS93_TARGET - 60, requestedOverride: WS93_TARGET });
+  assert.equal(run.landedInIntendedProgramme, false,
+    '60 s before a programme start is inside the PREVIOUS programme');
+  assert.equal(run.landedProgrammeTitle, 'PROG-A');
+  assert.ok(Math.abs(run.landingErrorS + 60) < 1e-6,
+    `a 60 s early landing must report -60 s, got ${run.landingErrorS}`);
+});
+
+test('WS93 NEGATIVE CONTROL: 120 s late is reported late, and the sign is not flipped', async () => {
+  const { run } = await runRealTestSeek({ landing: WS93_TARGET + 120, requestedOverride: WS93_TARGET });
+  assert.ok(Math.abs(run.landingErrorS - 120) < 1e-6,
+    `a 120 s late landing must report +120 s, got ${run.landingErrorS}`);
+});
+
+test('WS93 NEGATIVE CONTROL: landing in the NEXT programme is detected as the wrong programme', async () => {
+  // Land at the start of PROG-C: a scalar error of +1800 s, and — the thing a
+  // scalar cannot say — that the landing is in a different programme.
+  const inProgC = (WS93_SCHEDULE[2].startMs - WS93_HEAD_PDT) / 1000 + 5;
+  const { run } = await runRealTestSeek({ landing: inProgC, requestedOverride: WS93_TARGET });
+  assert.equal(run.landedInIntendedProgramme, false,
+    'a landing in PROG-C must be reported as NOT the intended programme');
+  assert.equal(run.landedProgrammeTitle, 'PROG-C');
+  assert.equal(run.intendedTitle, 'PROG-B');
+  assert.ok(Math.abs(run.landingErrorS - 1805) < 1e-6,
+    `expected ~+1805 s, got ${run.landingErrorS}`);
+});
+
+test('WS93 NEGATIVE CONTROL: landing in the PREVIOUS programme is detected', async () => {
+  const inProgA = (WS93_SCHEDULE[0].startMs - WS93_HEAD_PDT) / 1000 + 5;
+  const { run } = await runRealTestSeek({ landing: inProgA, requestedOverride: WS93_TARGET });
+  assert.equal(run.landedInIntendedProgramme, false);
+  assert.equal(run.landedProgrammeTitle, 'PROG-A');
+  assert.ok(Math.abs(run.landingErrorS + 1795) < 1e-6,
+    `expected ~-1795 s, got ${run.landingErrorS}`);
+});
+
+test('WS93: a landing the browser CLAMPED is visible in clampedByS', async () => {
+  const { run, assigned } = await runRealTestSeek({ landing: 42, requestedOverride: 3750 });
+  assert.equal(assigned, 3750, 'the test seek must still request the computed target');
+  assert.equal(run.requestedTargetS, 3750);
+  assert.equal(run.landedS, 42);
+  assert.ok(Math.abs(run.clampedByS + 3708) < 1e-6, `got ${run.clampedByS}`);
+});
+
+test('WS93: with NO schedule the programme fields are null — never a pass', async () => {
+  // A landing 30 s off, so the schedule-free measurement is a non-zero number
+  // and cannot be confused with the null we are testing for.
+  const { run } = await runRealTestSeek({ landing: WS93_TARGET + 30, requestedOverride: WS93_TARGET, schedule: null });
+  assert.equal(run.landedInIntendedProgramme, null, 'no schedule -> unknown, not a pass');
+  assert.equal(run.landedProgrammeStartMs, null);
+  assert.equal(run.landedProgrammeTitle, null);
+  // The scalar error needs only headPdt, the landing and SR's programme start,
+  // so it IS still measured without a schedule — and it must be the honest
+  // +30 s, not 0, and not null.
+  assert.ok(Math.abs(run.landingErrorS - 30) < 1e-6,
+    `the schedule-free time error must still be +30 s, got ${run.landingErrorS}`);
+  assert.ok(Math.abs(run.landingErrorSeg - 30 / WS93_GRID_S) < 1e-6,
+    `30 s is 4.6875 segments, got ${run.landingErrorSeg}`);
+});
+
+test('WS93: landingErrorSeg follows the landing (the field that was identically 0)', async () => {
+  // THE ORIGINAL DEFECT, PINNED. `landingErrorSeg` used to be
+  // `ws40SegmentIndex(programmeStart, …) - ws40SegmentIndex(programmeStart, …)`,
+  // i.e. exactly 0 for every landing. These assertions fail if the segment
+  // index is ever computed from the programme start again — a mutation that
+  // restored the original line was caught by only ONE test before this was
+  // added.
+  const onTarget = await runRealTestSeek({ landing: WS93_TARGET, requestedOverride: WS93_TARGET });
+  assert.equal(onTarget.run.landingErrorSeg, 0, 'on target is 0 segments — the ONE legitimate 0');
+  const late = await runRealTestSeek({ landing: WS93_TARGET + 64, requestedOverride: WS93_TARGET });
+  assert.notEqual(late.run.landingErrorSeg, 0,
+    'a 64 s (10-segment) late landing must NOT report 0 segments');
+  assert.equal(late.run.landingErrorSeg, 10,
+    `64 s at 6.4 s/segment is exactly 10 segments, got ${late.run.landingErrorSeg}`);
+  // A LATE landing stays inside PROG-B, so the programme-identity verdict is
+  // still a pass. That is correct and is exactly why the scalar is needed:
+  // identity alone would call a 64 s overshoot "right programme, all good".
+  assert.equal(late.run.landedInIntendedProgramme, true);
+  const nextProg = await runRealTestSeek({
+    landing: (WS93_SCHEDULE[2].startMs - WS93_HEAD_PDT) / 1000 + 5,
+    requestedOverride: WS93_TARGET,
+  });
+  assert.ok(nextProg.run.landingErrorSeg > 270,
+    `a landing in PROG-C must be ~281 segments off, got ${nextProg.run.landingErrorSeg}`);
+});
+
+test('WS93: the measured landing comes from the element, not from the requested target', async () => {
+  // Two runs with the SAME target and DIFFERENT landings must disagree. If the
+  // measurement were derived from the target they would agree, which is the
+  // exact defect that was shipped.
+  const a = await runRealTestSeek({ landing: WS93_TARGET, requestedOverride: WS93_TARGET });
+  const b = await runRealTestSeek({ landing: WS93_TARGET - 45, requestedOverride: WS93_TARGET });
+  assert.equal(a.run.requestedTargetS, b.run.requestedTargetS, 'same request');
+  assert.notEqual(a.run.landedS, b.run.landedS, 'different landings');
+  assert.notEqual(a.run.landingErrorS, b.run.landingErrorS,
+    'the reported error MUST follow the landing, not the request');
+  assert.ok(Math.abs((b.run.landingErrorS - a.run.landingErrorS) + 45) < 1e-6);
+});
+
+// ===========================================================================
 // 2. The two mappings.
 // ===========================================================================
 
@@ -479,13 +676,35 @@ test('the renderer never renders an unknown value as 0', () => {
   assert.ok(!/\?\?\s*0\b/.test(body), 'must never substitute 0 via ??');
   assert.ok(!/Number\.isFinite\([^)]*\)\s*\?[^:]*:\s*0\b/.test(body),
     'a non-finite value must never render as a bare 0');
-  // The segment-score formatting must preserve null as 'okänd'.
-  assert.ok(/n\(r\.landingErrorSeg\)/.test(body),
+  // ---- WS93 SUPERSEDED-BY-STRENGTHENING ----
+  // This assertion used to require the literal `n(r.landingErrorSeg)`. WS93
+  // removed `landingErrorSeg` from the printed record on purpose: it is a
+  // segment-index difference whose printed form invited exactly the reading
+  // that broke the owner's trust ("segmentfel: 0"). The property the old
+  // assertion was protecting — an unknown landing must never be printed as a
+  // pass — is now asserted directly and more strictly: the renderer must have
+  // an explicit UNKNOWN branch, and it must print the pass/fail verdict.
+  assert.ok(/n\(r\.landingErrorS\)/.test(body),
     'the landing error must go through the null-preserving formatter');
-  // And the tautological figure must be labelled, not presented as evidence.
-  const snap = APP_JS.slice(APP_JS.indexOf('note: \'DIAGNOSTIC ONLY'));
-  assert.ok(/tautological/i.test(snap),
-    'the snapshot note must label the same-origin figure as tautological');
+  assert.ok(/landedInIntendedProgramme\s*===\s*null/.test(body),
+    'the renderer must have an explicit "could not be placed" branch');
+  assert.ok(/RÄTT PROGRAM: okänd/.test(body),
+    'an unplaceable landing must render as unknown, not as a pass');
+  assert.ok(/RÄTT PROGRAM: '\s*\n?\s*\+/.test(body) || /'JA' : 'NEJ'/.test(body),
+    'the renderer must print an explicit yes/no verdict for the landing');
+  // ---- WS93: the tautological figure was REMOVED, not merely labelled. ----
+  // It used to be asserted as "labelled tautological". Task 03 forbids keeping
+  // a field that reports success unconditionally, so the stronger property is
+  // asserted: the field no longer exists in code, only in the note that
+  // explains why it was removed.
+  // Search the executable body of the function that used to produce it, so the
+  // note in the snapshot (a STRING literal, which stripComments preserves) is
+  // not mistaken for a field.
+  const testSeekCode = stripComments(grab('ws40TestSeek'));
+  assert.ok(!/landedWallMsSameOrigin\s*:/.test(testSeekCode),
+    'the tautological landing figure must not be produced');
+  assert.ok(/WS93 REMOVED landedWallMsSameOrigin/.test(APP_JS),
+    'the snapshot note must record that it was removed and why');
 });
 
 // ===========================================================================
