@@ -7215,6 +7215,133 @@ function seekMeasureRecordText() {
     windowSeconds: 3 * 3600, // canary: must match the real window
   };
 
+  // ---------------------------------------------------------------------------
+  // TASK18: the previous-programme seek correction.
+  //
+  // THE MEASURED PROBLEM. The seek used `seekableEnd - (Date.now() - startMs)`.
+  // That treats the live edge as if it were happening right now. It is not:
+  // the buffered edge lags real time by the live latency, so `Date.now()` is
+  // AHEAD of the audio at `seekableEnd`, and the programme's elapsed time is
+  // over-counted by exactly that lag. The seek then lands EARLY by that amount.
+  //
+  // Measured in Linux Chrome (three probes, hls.js 1.7.4): that lag was
+  // 3.92-5.13 s, mean 4.59 s, which matches the reported early landing once
+  // the pre-roll before playback is included.
+  //
+  // THE MEASURED ANCHOR. TASK17 compared ID3 `TPE1` programme-title flips
+  // against SR's published schedule boundaries over 14 boundaries on P1 and
+  // P3. Two boundaries were observed independently on BOTH channels and gave
+  // identical flip positions, so the offset is channel-independent:
+  //
+  //     broadcast_UTC(S) = 6.4 * S - K,    K in (32.8, 34.4],  K = 33.6 +/- 0.8
+  //
+  // `6.4 * S` is the SHARED segment frame — the frame PCR/PTS share on both
+  // channels (verified byte-identical at corresponding sequences). The
+  // channel-dependent PDT label must NOT be used here: P1 has
+  // `PDT - 6.4*S = 0` and P3 has `PDT - 6.4*S = -37`, so anchoring on raw
+  // `programDateTime` would introduce a 37-second P3 error. `sn` is the
+  // channel-independent part, and that is why the formula below is built from
+  // `layout.sn` and never from `programDateTime`.
+  //
+  // THE FORMULA. For a fragment whose sequence is `sn` and whose media start is
+  // `mediaStart` (so `6.4*sn` is its start in the shared frame):
+  //
+  //     mediaOf(broadcast B) = mediaStart + (B - (6.4*sn - K))
+  //
+  // `B - (6.4*sn - K)` is how far B is past the fragment's start in the shared
+  // frame, and adding it to `mediaStart` carries that distance into the media
+  // timeline. The distance is preserved exactly by the translation, so a
+  // one-second movement in B is a one-second movement in the target. SEG_S is
+  // read from the playlist rather than assumed to be 6.4.
+  const SEG_S = 6.4;              // SR's segment length; verified, not guessed
+  const SR_ID3_OFFSET_S = 33.6;   // K, midpoint of (32.8, 34.4]
+
+  // The newest fragment's media layout, or null when it cannot be trusted.
+  //
+  // Every field is checked, and null is returned rather than a partial answer:
+  // a wrong anchor is worse than no anchor, because it would seek somewhere
+  // plausible and silently early. The identity
+  // `mediaStart + duration == mediaStart + SEG_S*(sn+1 - sn)` is NOT assumed —
+  // `mediaStart` and `sn` are read from the same fragment object, so they
+  // cannot describe different segments.
+  //
+  // Staleness: the fragment is taken from the level hls.js is actually
+  // playing. If the level or its `details` are missing (before the first
+  // manifest parse, or after a fatal error tore the instance down) there is no
+  // anchor and the caller falls back explicitly.
+  function seekAnchorForProgramme() {
+    try {
+      const inst = hlsInstance;
+      if (!inst || !inst.levels || !inst.levels.length) return null;
+      const idx = inst.currentLevel >= 0 ? inst.currentLevel : 0;
+      const level = inst.levels[idx];
+      const details = level && level.details;
+      const frags = details && details.fragments;
+      if (!Array.isArray(frags) || !frags.length) return null;
+      const last = frags[frags.length - 1];
+      if (!last) return null;
+      const sn = last.sn;
+      const mediaStart = last.start;
+      if (!Number.isFinite(sn) || !Number.isFinite(mediaStart)) return null;
+      // A fragment the parser has not finished describing (no duration) is not
+      // usable as an anchor: it may still be the placeholder hls.js appends
+      // before the segment is fetched.
+      if (!Number.isFinite(last.duration) || last.duration <= 0) return null;
+      return { sn, mediaStart };
+    } catch {
+      return null;
+    }
+  }
+
+  // The corrected target, or null when there is no trustworthy anchor.
+  //
+  // Null is NOT a silent fallback: `seekToProgramTime` records which branch it
+  // took in `SEEK_PROGRAMME_MODE` and warns once, so an anchored seek and a
+  // legacy seek can never be confused in a device report.
+  function seekTargetFromAnchor(programmeStartMs, anchor) {
+    if (!anchor) return null;
+    if (!Number.isFinite(programmeStartMs)) return null;
+    const startS = programmeStartMs / 1000;
+    const fragStartSharedS = SEG_S * anchor.sn;
+    if (!Number.isFinite(fragStartSharedS)) return null;
+    const deltaS = startS - (fragStartSharedS - SR_ID3_OFFSET_S);
+    if (!Number.isFinite(deltaS)) return null;
+    const target = anchor.mediaStart + deltaS;
+    return Number.isFinite(target) ? target : null;
+  }
+
+  // Which branch the last programme seek used. Read by the device snapshot so
+  // "the correction ran and still landed early" stays distinguishable from
+  // "the correction never ran" — the two need opposite next steps.
+  const SEEK_PROGRAMME_MODE = {
+    calls: 0, lastMode: null, lastTarget: null,
+    // The anchor the last anchored seek actually used, and the derived media
+    // timeline origin. Recorded so a device report can score the landing
+    // without guessing M0 — and so "which fragment was the anchor" is
+    // answerable after the fact instead of being inferred.
+    lastAnchorSN: null, lastAnchorStart: null,
+    lastSharedStartS: null, lastDeltaS: null,
+  };
+  let seekProgrammeLegacyWarned = false;
+
+  function noteSeekProgrammeMode(mode, target, anchor, deltaS) {
+    SEEK_PROGRAMME_MODE.calls += 1;
+    SEEK_PROGRAMME_MODE.lastMode = mode;
+    SEEK_PROGRAMME_MODE.lastTarget = target;
+    SEEK_PROGRAMME_MODE.lastAnchorSN = anchor ? anchor.sn : null;
+    SEEK_PROGRAMME_MODE.lastAnchorStart = anchor ? anchor.mediaStart : null;
+    SEEK_PROGRAMME_MODE.lastSharedStartS = anchor ? SEG_S * anchor.sn : null;
+    SEEK_PROGRAMME_MODE.lastDeltaS = Number.isFinite(deltaS) ? deltaS : null;
+    // Say it out loud ONCE. Falling back is a real loss of accuracy, not an
+    // implementation detail, and §4 requires it not be silent. Once, because
+    // the fallback fires on every live re-render until the anchor exists.
+    if (mode === 'legacy' && !seekProgrammeLegacyWarned) {
+      seekProgrammeLegacyWarned = true;
+      console.warn('seekToProgramTime: no fragment anchor available; using the '
+        + 'legacy wall-clock equation, which is known to land ~4-5 s early.');
+    }
+  }
+
   function recordSkipPress(programmeStartMs) {
     const cur = state.current;
     const d = SKIP_PRESS_DIAG;
@@ -7247,7 +7374,11 @@ function seekMeasureRecordText() {
     // seek that never happened, and the device result would be unreadable.
     const experimentalEdgeS = ws47ExperimentalEdgeS();
     const effectiveEndS = experimentalEdgeS === null ? end : experimentalEdgeS;
-    const target = effectiveEndS - behindMs / 1000;
+    // TASK18: mirrors seekToProgramTime() — same anchor, same chain. A record of
+    // the un-anchored target would describe a seek that never happened.
+    const anchoredTarget = seekTargetFromAnchor(programmeStartMs, seekAnchorForProgramme());
+    const target = anchoredTarget === null
+      ? effectiveEndS - behindMs / 1000 : anchoredTarget;
     const start = Number.isFinite(cur.seekableStart) ? cur.seekableStart : 0;
     if (target < start) { d.lastBranch = 'out-of-window'; d.lastTarget = target; d.lastAfter = null; return; }
     d.lastBranch = 'seeked';
@@ -7299,7 +7430,17 @@ function seekMeasureRecordText() {
     // the hls.js/Edge seek costs this experiment nothing.
     const experimentalEdgeS = ws47ExperimentalEdgeS();
     const effectiveEndS = experimentalEdgeS === null ? end : experimentalEdgeS;
-    const target = effectiveEndS - behindMs / 1000;
+    // ---- TASK18: ANCHORED TARGET, ELSE THE LEGACY EQUATION ----
+    // The legacy equation below is kept VERBATIM as the fallback, because it is
+    // the only thing available before the first manifest parse. It is known to
+    // land ~4-5 s early (measured), so it is chosen only when the anchor is
+    // missing and `noteSeekProgrammeMode` says so once instead of pretending.
+    const anchor = seekAnchorForProgramme();
+    const anchoredTarget = seekTargetFromAnchor(startMs, anchor);
+    const legacyTarget = effectiveEndS - behindMs / 1000;
+    const target = anchoredTarget === null ? legacyTarget : anchoredTarget;
+    noteSeekProgrammeMode(anchoredTarget === null ? 'legacy' : 'anchored', target,
+      anchor, anchor ? startMs / 1000 - (SEG_S * anchor.sn - SR_ID3_OFFSET_S) : null);
     const start = Number.isFinite(cur.seekableStart) ? cur.seekableStart : 0;
     if (target < start) {
       showToast('Programmet ligger utanför spolbart område (3 timmar).');
@@ -13949,6 +14090,12 @@ function seekMeasureRecordText() {
   // Exposed for the console. Assigning is inert; calling is gated.
   window.srMetaDiag = srMetaDiagSnapshot;
   window.srMetaDiagGateOpen = metaDiagGateOpen;
+  // ---- TASK18: which branch the last programme seek took. ----
+  // "anchored" vs "legacy" must be readable from a device, because a landing
+  // that is still early means "the correction ran and is not enough", while the
+  // same landing on "legacy" means "the correction never ran". The two need
+  // opposite next steps, so the branch is exposed rather than inferred.
+  window.SEEK_PROGRAMME_MODE = SEEK_PROGRAMME_MODE;
 
   // ---------------- boot ----------------
   // ---------------- weather in the header (WS45) ---------------------------

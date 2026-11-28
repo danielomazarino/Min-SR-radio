@@ -159,7 +159,7 @@ test('the live DVR metadata lookup reads through the experimental timebase', () 
   assert.doesNotMatch(body, /const atMs = playheadWallMs\(\);/);
 });
 
-test('the seek equation still uses the old cached-edge model', () => {
+test('the seek equation still uses the old cached-edge model as its fallback', () => {
   // The experiment is deliberately scoped to METADATA. If someone extends it
   // to the seek without the owner's iPhone result, this goes red — which is the
   // point of putting it in a test rather than in a comment.
@@ -168,9 +168,11 @@ test('the seek equation still uses the old cached-edge model', () => {
   const body = APP_JS.slice(start, APP_JS.indexOf('\n  function ', start + 10));
   assert.match(body, /const end = cur\.seekableEnd;/);
   // WS47 SUPERSEDED the literal formula: the native edge is now derived from
-  // the element's TimeRanges. The cached read above is unchanged and is what
-  // this test still guards.
-  assert.match(body, /const target = effectiveEndS - behindMs \/ 1000;/);
+  // the element's TimeRanges. TASK18 then made the cached-edge equation the
+  // FALLBACK rather than the only path. What this test still guards is that
+  // the cached-edge model is still present and still reachable, and that the
+  // WS44 metadata experiment has not leaked into the seek.
+  assert.match(body, /const legacyTarget = effectiveEndS - behindMs \/ 1000;/);
   assert.doesNotMatch(body, /playheadWallMs44/);
 });
 

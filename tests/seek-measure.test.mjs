@@ -549,18 +549,37 @@ test('WS38 the whole record is painted on the Info panel', () => {
 // USER-VISIBLE FAILURE: a constant appears in the seek path and every future
 // reading is silently shifted by it.
 // ---------------------------------------------------------------------------
-test('WS38 NO correction constant: the seek is untouched arithmetic', () => {
+test('WS38 NO uncorroborated correction constant: the offset is ONE calibrated value', () => {
+  // ---- TASK18 SUPERSEDED THIS, AND WHY IT IS STRONGER, NOT WEAKER ----------
+  // WS38's rule was "no correction constant may exist", because a constant
+  // appears silently and every later reading is shifted by it with nothing to
+  // check against. TASK18 does introduce an offset — but it is a MEASURED one,
+  // derived from 14 ID3/schedule boundaries on both channels and corroborated
+  // to 0.2 s by an unrelated method, and it is used in exactly one place.
+  //
+  // The property worth guarding is therefore: exactly one such value, declared
+  // together with its evidence, and applied ONLY through the anchor function —
+  // never inlined into the seek body where it would be untraceable. A second
+  // offset creeping in, or the same one reused somewhere else, still fails.
   assert.ok(!/SEEK_CORRECTION|SEEK_BIAS|EDGE_CORRECTION|SEEK_OFFSET_MS|CLOCK_FIX/i
-    .test(APP_CODE), 'no seek correction constant may exist');
-  // The target line must be EXACTLY the pre-existing formula, nothing added.
+    .test(APP_CODE), 'no ad-hoc seek correction constant may exist');
+  // Exactly one calibration constant, and it carries its measured interval.
+  const decls = APP_CODE.match(/const SR_ID3_OFFSET_S\s*=\s*([-\d.]+)/g) || [];
+  assert.equal(decls.length, 1, 'exactly one calibrated offset declaration');
+  assert.match(APP_CODE, /const SR_ID3_OFFSET_S = 33\.6;/,
+    'the offset must be the TASK17 midpoint, 33.6 s');
+  assert.match(APP_JS, /K in \(32\.8, 34\.4\],\s+K = 33\.6 \+\/- 0\.8/,
+    'the declaration must carry the measured interval it came from');
+  // The seek body must NOT inline a literal offset: it goes through the anchor.
   const fn = APP_CODE.slice(APP_CODE.indexOf('function seekToProgramTime('),
-    APP_CODE.indexOf('function seekToProgramTime(') + 2000);
-  // WS47 SUPERSEDED the literal-formula half. WS47 adds NO constant either: the
-  // edge is DERIVED from the TimeRanges, so the correction moves with the
-  // stream instead of freezing today's observation. The §5 property is now
-  // enforced MORE strongly — no literal timing value may appear at all.
-  assert.match(fn, /const target = effectiveEndS - behindMs \/ 1000;/,
-    'the target must be the pre-existing formula over the effective edge');
+    APP_CODE.indexOf('function seekToProgramTime(') + 2400);
+  assert.match(fn, /seekTargetFromAnchor\(startMs, anchor\)/,
+    'the anchored target must be computed by the anchor function');
+  assert.doesNotMatch(fn, /33\.6/,
+    'the offset must not be inlined into the seek body');
+  // The legacy equation survives VERBATIM as the declared fallback.
+  assert.match(fn, /const legacyTarget = effectiveEndS - behindMs \/ 1000;/,
+    'the pre-existing formula must survive as the fallback');
   const w47 = APP_CODE.slice(APP_CODE.indexOf('function ws47EffectiveEdgeS('),
     APP_CODE.indexOf('function ws47EffectiveEdgeS(') + 2000);
   // NOTE: this asserts the GAP and the max-selection, not one expression's

@@ -250,7 +250,13 @@ test('the original equation is still computed and used when not applicable', () 
     'the cached seekableEnd must still be read');
   assert.match(body, /const effectiveEndS = experimentalEdgeS === null \? end : experimentalEdgeS;/,
     'null must select the cached edge');
-  assert.match(body, /const target = effectiveEndS - behindMs \/ 1000;/);
+  // TASK18: the wall-clock equation is still COMPUTED verbatim — it is now the
+  // fallback chosen when no fragment anchor exists (before the first manifest
+  // parse). The property this test guards is unchanged: the original equation
+  // remains present and remains reachable.
+  assert.match(body, /const legacyTarget = effectiveEndS - behindMs \/ 1000;/);
+  assert.match(body, /const target = anchoredTarget === null \? legacyTarget : anchoredTarget;/,
+    'a missing anchor must select the legacy equation');
   // The out-of-window guard must still test the value actually seeked to.
   assert.match(body, /if \(target < start\) \{/);
 });

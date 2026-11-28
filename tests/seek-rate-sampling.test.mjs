@@ -335,11 +335,12 @@ test('WS38-FIX the existing fetch is reused; no second fetch path, and the panel
 // ---------------------------------------------------------------------------
 test('WS38-FIX the seek calculation and the record semantics are UNCHANGED', () => {
   const seek = APP_CODE.slice(APP_CODE.indexOf('function seekToProgramTime('),
-    APP_CODE.indexOf('function seekToProgramTime(') + 2000);
-  // WS47: the formula now runs over the derived effective edge. The cached read
-  // is unchanged and is what this test still guards.
-  assert.match(seek, /const target = effectiveEndS - behindMs \/ 1000;/,
-    'the target must be the pre-existing formula over the effective edge');
+    APP_CODE.indexOf('function seekToProgramTime(') + 2400);
+  // TASK18: the legacy formula is still COMPUTED, now as the declared fallback.
+  // It must remain verbatim so the guarded property (the old arithmetic is
+  // recoverable and used when there is no anchor) survives the correction.
+  assert.match(seek, /const legacyTarget = effectiveEndS - behindMs \/ 1000;/,
+    'the pre-existing formula must survive as the fallback');
   assert.match(seek, /const end = cur\.seekableEnd;/,
     'the seek must still use the CACHED seekableEnd');
   assert.ok(!/SEEK_RATE_CLOCK_FRESH_MS/.test(seek),

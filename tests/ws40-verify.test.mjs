@@ -504,11 +504,12 @@ test('the PRODUCTION seek is untouched by WS40', () => {
       `${fn} must not reference any WS40 symbol`);
   }
   // And the production equation is still the production equation.
-  // WS47 SUPERSEDED the literal spelling. Restated to the property that still
-  // holds: the pre-existing arithmetic must still be COMPUTED over the cached
-  // edge, because that is the value every non-native transport seeks to.
-  assert.ok(/const target = effectiveEndS - behindMs \/ 1000;/.test(APP_JS),
-    'the production seek equation must survive over the effective edge');
+  // WS47 SUPERSEDED the literal spelling. TASK18 SUPERSEDED the assumption that
+  // the seek could only ever be the wall-clock equation. What still holds, and
+  // is what this test guards, is that the WS40 diagnostic reaches NO target:
+  // the anchored path is built from the hls.js fragment, never from WS40.
+  assert.ok(/const legacyTarget = effectiveEndS - behindMs \/ 1000;/.test(APP_JS),
+    'the production fallback equation must survive over the effective edge');
   assert.ok(/const end = cur\.seekableEnd;/.test(APP_JS),
     'the cached seekableEnd must still be read');
 });
@@ -783,13 +784,19 @@ test('GUARD: the cross-check is diagnostic-only and reaches no target', () => {
   const all = (APP_CODE.match(/ws40ProposedTarget\(/g) || []).length;
   assert.equal(all, 2, 'exactly one definition and one call site');
   // The production equation is untouched.
-  // WS47 SUPERSEDED the literal spelling. Restated to the property that still
-  // holds: the pre-existing arithmetic must still be COMPUTED over the cached
-  // edge, because that is the value every non-native transport seeks to.
-  assert.ok(/const target = effectiveEndS - behindMs \/ 1000;/.test(APP_JS),
-    'the production seek equation must survive over the effective edge');
+  // WS47 SUPERSEDED the literal spelling. TASK18 SUPERSEDED the assumption that
+  // the seek could only ever be the wall-clock equation. What still holds, and
+  // is what this test guards, is that the WS40 cross-check reaches NO target:
+  // the anchored path is built from the hls.js fragment, never from WS40.
+  assert.ok(/const legacyTarget = effectiveEndS - behindMs \/ 1000;/.test(APP_JS),
+    'the production fallback equation must survive over the effective edge');
   assert.ok(/const end = cur\.seekableEnd;/.test(APP_JS),
     'the cached seekableEnd must still be read');
+  // TASK18's own guard: the anchored path must not read a WS40 symbol either.
+  for (const fn of ['seekAnchorForProgramme', 'seekTargetFromAnchor']) {
+    assert.ok(!/WS40|ws40|playlistOrigin|originDelta/.test(grab(fn)),
+      `${fn} must not reference the WS40 cross-check`);
+  }
 });
 
 test('GUARD: the origin functions stay independent of each other', () => {
