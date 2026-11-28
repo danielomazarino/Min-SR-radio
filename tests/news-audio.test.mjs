@@ -317,3 +317,72 @@ test('this change touches no DVR, HLS or seek symbol', () => {
       `${fn} must not reference any DVR/HLS symbol`);
   }
 });
+
+// ---------------------------------------------------------------------------
+// 8. When SR is the reason, the message says so (owner, 2026-11-28)
+//
+// During SR's declared outage every clip redirected to their reserve page,
+// which is an HTML document. The element reports that as an UNSUPPORTED
+// SOURCE, and the app used to answer "Försök igen" — advice that cannot work
+// while the service is down. These tests pin the mapping from (track, error)
+// to wording. They execute the real extracted function.
+// ---------------------------------------------------------------------------
+
+function loadFailureWording() {
+  const decl = /const SR_OUTAGE_MESSAGE = (['"][^'"]*['"]);/.exec(APP_JS);
+  assert.ok(decl, 'SR_OUTAGE_MESSAGE must exist in app.js');
+  const outage = new Function(`return ${decl[1]};`)();
+  const factory = new Function(
+    `const SR_OUTAGE_MESSAGE = ${decl[1]}; ${grab('playbackFailureMessage')} return playbackFailureMessage;`
+  );
+  return { fn: factory(), outage };
+}
+
+const GENERIC_FAILURE = 'Kunde inte starta uppspelning. Försök igen.';
+const NEWS_CLIP = { kind: 'episode', isNewsBroadcast: true, audioUrl: 'https://example/x.m4a' };
+const PODCAST = { kind: 'episode', audioUrl: 'https://example/x.m4a' };
+
+test('a news clip whose source is not audio names SR instead of asking for a retry', () => {
+  const { fn, outage } = loadFailureWording();
+  const msg = fn(GENERIC_FAILURE, NEWS_CLIP, { name: 'NotSupportedError' }, { error: null });
+  assert.equal(msg, outage);
+  assert.notEqual(msg, GENERIC_FAILURE, 'the whole point: the wording must change');
+});
+
+test('MEDIA_ERR_SRC_NOT_SUPPORTED (code 4) on a news clip also names SR', () => {
+  const { fn, outage } = loadFailureWording();
+  assert.equal(fn(GENERIC_FAILURE, NEWS_CLIP, null, { error: { code: 4 } }), outage);
+});
+
+test('a network-style rejection on a news clip keeps the generic wording', () => {
+  // An outage is NOT assumed from every failure: only "this URL is not audio".
+  const { fn } = loadFailureWording();
+  assert.equal(fn(GENERIC_FAILURE, NEWS_CLIP, { name: 'AbortError' }, { error: { code: 2 } }), GENERIC_FAILURE);
+  assert.equal(fn(GENERIC_FAILURE, NEWS_CLIP, null, { error: { code: 2 } }), GENERIC_FAILURE);
+});
+
+test('a podcast failure is never labelled as an SR outage', () => {
+  // The scope is deliberate: podcasts and live radio come from other services,
+  // so the outage wording would misattribute a codec problem there.
+  const { fn, outage } = loadFailureWording();
+  const msg = fn(GENERIC_FAILURE, PODCAST, { name: 'NotSupportedError' }, { error: null });
+  assert.equal(msg, GENERIC_FAILURE);
+  assert.notEqual(msg, outage);
+});
+
+test('with no track there is nothing to attribute, so the generic wording stays', () => {
+  const { fn } = loadFailureWording();
+  assert.equal(fn(GENERIC_FAILURE, null, { name: 'NotSupportedError' }, { error: null }), GENERIC_FAILURE);
+});
+
+test('REACHABILITY: every playback-failure site asks the helper, not a literal', () => {
+  // A helper nobody calls would pass every test above. This is the property
+  // that makes the message reachable: no failure site may keep the bare toast.
+  const src = stripComments(APP_JS);
+  const calls = (src.match(/playbackFailureMessage\(/g) || []).length;
+  assert.ok(calls >= 6, `expected the helper at every failure site (definition + 6 calls), found ${calls}`);
+  assert.ok(!/showToast\('Kunde inte starta uppspelning\. Försök igen\.'\)/.test(src),
+    'a failure site still shows the bare generic toast');
+  assert.ok(!/showToast\('Uppspelningsfel\. Försök igen\.'\)/.test(src),
+    'the audio error listener still shows the bare generic toast');
+});

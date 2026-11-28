@@ -4468,9 +4468,18 @@ test('WS23: the earbud resume records its outcome instead of discarding it', () 
 test('WS23: a rejected resume shows the EXISTING wording, and changes nothing else', () => {
   // The toast must reuse the Swedish string every other play site already
   // uses. Inventing new copy here would make the next device test ambiguous.
+  //
+  // ---- 2026-11-28: SUPERSEDED BY STRENGTHENING, not weakened --------------
+  // The literal is still required VERBATIM, but it is now the fallback passed
+  // to the shared `playbackFailureMessage()` helper, which substitutes the
+  // SR-outage wording ONLY for a news clip whose source is not audio. Every
+  // other case — including this one — renders exactly the old string. The
+  // property being guarded ("the existing wording is reused") is unchanged and
+  // is now asserted through the one function that decides the wording, so a
+  // second copy of the copy cannot creep back in.
   const handler = stripComments(region("mediaSession.setActionHandler('play'",
     "mediaSession.setActionHandler('pause'", APP_JS));
-  assert.ok(handler.includes("showToast('Kunde inte starta uppspelning. Försök igen.')"),
+  assert.ok(/playbackFailureMessage\('Kunde inte starta uppspelning\. Försök igen\.'/.test(handler),
     'the rejection path must reuse the existing play-failure wording verbatim');
   assert.ok(/renderPlayer\(\)/.test(handler),
     'the rejection path must re-render so the UI matches the element');
