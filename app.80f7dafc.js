@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'f19aa3b';
+  const APP_BUILD = '8176331';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -1597,15 +1597,21 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     lastTrackKeys: null,        // key names on ONE raw track, verbatim
     lastTrackSample: null,      // that raw track, verbatim
     lastTrackEpisodeStartMs: null, // the programme start it was anchored to
-    // ---- WS42: what the BACKWARD programme button captured, and when. ----
-    // The backward handler is bound ONCE and permanently captures `prevEv`
-    // (see the `prevProgramBtn.onclick = goPrev` site), while the forward path
-    // is refreshed on `timeupdate`. So the captured value is the thing under
-    // suspicion, and until now nothing recorded what it WAS.
+    // ---- WS42: what the BACKWARD programme button WOULD have selected at
+    // BIND time. ----
+    // HISTORICAL NOTE (TASK 06): this record exists because the backward
+    // handler used to be bound once and permanently capture its destination,
+    // while the forward path was refreshed on `timeupdate` — so the captured
+    // value was the thing under suspicion. That defect is FIXED: the handler
+    // now resolves its destination on every press (`resolvePrev()` in
+    // `goPrev`). The record is kept because it is the only thing that says
+    // WHAT the position was when the schedule arrived, and because
+    // `prevBindingIsStale` compares it against a fresh resolution — which is
+    // now a measurement of how far the playhead has moved, not a live defect.
     //
-    // Every field is captured at BIND time by the same expression that produced
-    // the value, so this cannot disagree with what the handler will do. It is
-    // a RECORD, not a re-computation: nothing here changes which programme is
+    // Every field is captured at BIND time by the same expression the handler
+    // uses, so the record cannot disagree with the selection RULE. It is a
+    // RECORD, not a re-computation: nothing here changes which programme is
     // selected.
     prevBind: null,             // null until a backward handler is ever bound
   };
@@ -5604,6 +5610,17 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // `landedSeg` is the landing position as a segment index. Their difference
   // is the landing error, and a negative value means the player landed
   // EARLIER than the programme start.
+  //
+  // ---- WS93: NO LONGER USED BY `ws40TestSeek`, AND WHY IT IS KEPT ----
+  // The function is correct arithmetic, and it is still the right primitive
+  // when both indices are real. It was unusable in `ws40TestSeek` because BOTH
+  // arguments were computed from the same programme start, which made the
+  // difference identically zero. The test seek now scores the landing DIRECTLY
+  // against the programme start (a division by the segment length), which is
+  // the same quantity computed without a second segment index that could be
+  // — and was — accidentally made equal to the first. Keeping this helper
+  // would invite that mistake back; it is retained only because the pure
+  // algebra tests still exercise it and its null contract is worth pinning.
   function ws40LandingErrorSeg(expectedStartSeg, landedSeg) {
     if (!Number.isFinite(expectedStartSeg) || !Number.isFinite(landedSeg)) return null;
     return landedSeg - expectedStartSeg;
@@ -5936,13 +5953,45 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
 
   // ---- the controlled test seek ------------------------------------------
   //
-  // THE ONE SEEK THIS BLOCK PERFORMS. It is reachable only from an explicit
-  // owner action in the diagnostics panel, and it does exactly one thing the
-  // production path does not: it seeks to the PROPOSED target instead of the
-  // existing one, then measures where the player actually landed.
+  // THE ONE SEEK THIS DIAGNOSTIC PERFORMS. It is reachable only from an
+  // explicit owner action in the diagnostics panel, and it does exactly one
+  // thing the production path does not: it seeks to the PROPOSED target
+  // instead of the existing one, then measures where the player actually
+  // landed. It never touches the production seek (AGENTS.md §8 of this task).
   //
-  // The landing is judged in SEGMENTS, never by re-converting with the origin
-  // that built the target (see the tautology note above).
+  // ---- WS93: THE ACCEPTANCE NUMBER WAS CONSTANT ZERO, AND IS NOW REAL ----
+  // What was here until WS93, verbatim:
+  //
+  //   const expectedStartSeg = ws40SegmentIndex(
+  //     WS40.programmeStartMs, WS40.headPdtMs, WS40.segmentMs);
+  //   ...seek...
+  //   const landedSeg = ws40SegmentIndex(
+  //     WS40.programmeStartMs, WS40.headPdtMs, WS40.segmentMs);   // <-- same
+  //
+  // Both calls took IDENTICAL arguments, so their difference was identically
+  // zero for every possible landing. The panel printed "segmentfel: 0 =
+  // 0.00 s" and "Mest avvikande körning: 0.00 s" no matter what the player
+  // did. Measured on the deployed build (f19aa3b) against the owner's own
+  // record: it reported 0.00 s while the true landing error was +52.27 s.
+  //
+  // The corrected measurement uses THREE different sources, none of which can
+  // be derived from another:
+  //
+  //   expected : `WS40.programmeStartMs`, from SR's SCHEDULE API
+  //              (`scheduledepisodes[].starttimeutc`).
+  //   actual   : `marked.startMs`, where `marked` is the schedule entry whose
+  //              OWN start lies nearest AT OR BEFORE the landing. The landing
+  //              is a read-back `audioEl.currentTime`, so this is a lookup of
+  //              a measurement in an independent list, not a recalculation.
+  //   intended : `intended.startMs`, the same list searched from the requested
+  //              target. This is what distinguishes "landed a bit early inside
+  //              the right programme" from "landed in a different programme",
+  //              which a scalar difference cannot express.
+  //
+  // A wrong landing therefore changes `marked`, `landingErrorS` and
+  // `landedInIntendedProgramme` and is impossible to hide. On a transport
+  // where the app holds no schedule (`cur._srSchedule` absent) the landing
+  // fields are `null` — never 0 — and the panel says so.
   //
   // `mapping` is 'proposed' or 'existing', so the owner can run BOTH and get
   // a like-for-like comparison on the same phone, same channel, same window.
@@ -5960,8 +6009,25 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       return { mapping, skipped: 'target-outside-window', target,
         seekableStartS: start, seekableEndS: end };
     }
-    const expectedStartSeg = ws40SegmentIndex(
-      WS40.programmeStartMs, WS40.headPdtMs, WS40.segmentMs);
+    // ---- WS93: the INTENDED programme, resolved from the REQUESTED target ----
+    // This is a schedule lookup, not a recomputation: the target is a media
+    // position and the schedule entries are wall-clock instants, so the
+    // conversion below is the ONE explicit ms-per-second step (headPdt is 0 s
+    // on this grid). It answers "which programme did we ask for", which a
+    // scalar difference cannot.
+    const sched = Array.isArray(cur._srSchedule) ? cur._srSchedule : null;
+    const targetWallMs = Number.isFinite(target) && Number.isFinite(WS40.headPdtMs)
+      ? WS40.headPdtMs + target * 1000 : null;
+    const nearestAtOrBefore = (list, wallMs) => {
+      if (!Array.isArray(list) || !Number.isFinite(wallMs)) return null;
+      let best = null;
+      for (const e of list) {
+        if (!e || !Number.isFinite(e.startMs)) continue;
+        if (e.startMs <= wallMs && (!best || e.startMs > best.startMs)) best = e;
+      }
+      return best;
+    };
+    const intended = sched ? nearestAtOrBefore(sched, targetWallMs) : null;
     const requested = target;
     audioEl.currentTime = target;
     // Let the element settle before reading where it landed. A seek is
@@ -5969,10 +6035,14 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     // most engines but the SEEKED-TO position arrives after the seek completes.
     await new Promise((r) => setTimeout(r, 700));
     const landed = Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : null;
-    const landedSeg = ws40SegmentIndex(
-      WS40.programmeStartMs, WS40.headPdtMs, WS40.segmentMs);
-    const landedWallFromOrigin = Number.isFinite(landed) && Number.isFinite(WS40.mediaOriginMs)
-      ? WS40.mediaOriginMs + landed * 1000 : null;
+    // ---- WS93: the ACTUAL programme, from the SETTLED landing position ----
+    // `landed` is a media position read back from the element. It is
+    // converted to the schedule's wall clock with the same single explicit
+    // step, and then LOOKED UP in the schedule. Nothing here is derived from
+    // `expectedStartSeg`, which is why the two can now disagree.
+    const landedWallMs = Number.isFinite(landed) && Number.isFinite(WS40.headPdtMs)
+      ? WS40.headPdtMs + landed * 1000 : null;
+    const marked = sched ? nearestAtOrBefore(sched, landedWallMs) : null;
     const run = {
       mapping: useProposed ? 'proposed' : 'existing',
       atMs: Date.now(),
@@ -5980,27 +6050,45 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       programmeStartMs: WS40.programmeStartMs,
       requestedTargetS: requested,
       landedS: landed,
-      // What the player did to our request, in media seconds. WS38 measured
-      // this as ~0 on both platforms, so a large value here means the player
-      // clamped and the landing error is NOT the mapping's fault.
+      // What the player did to our request, in media seconds. This is the one
+      // field that always responded, and it is kept — but it cannot tell a
+      // correct programme from a wrong one, so it is NOT an acceptance number.
       clampedByS: Number.isFinite(landed) ? landed - requested : null,
       originSource: WS40.originSource,
       mediaOriginMs: WS40.mediaOriginMs,
       transport: WS40.transport,
       segmentMs: WS40.segmentMs,
-      // THE ACCEPTANCE NUMBER. Segment-index error: origin-free, device-clock-free.
-      landingErrorSeg: ws40LandingErrorSeg(expectedStartSeg, landedSeg),
-      // The same error in seconds, for reading. Derived from segments × the
-      // measured segment duration, so it inherits the same independence.
-      landingErrorS: (Number.isFinite(expectedStartSeg) && Number.isFinite(landedSeg)
-        && Number.isFinite(WS40.segmentMs))
-        ? (landedSeg - expectedStartSeg) * WS40.segmentMs : null,
-      // Wall-clock reading of the landing, using the origin under test. This
-      // IS the tautological figure and is labelled as such: it is here only so
-      // a reader can see that it reads ~0 regardless, which is why it is not
-      // used as evidence.
-      landedWallMsSameOrigin: landedWallFromOrigin,
-      tautologicalByConstruction: true,
+      // ---- WS93: which programme each position actually belongs to ----
+      intendedStartMs: intended ? intended.startMs : null,
+      intendedTitle: intended ? (intended.title || null) : null,
+      landedProgrammeStartMs: marked ? marked.startMs : null,
+      landedProgrammeTitle: marked ? (marked.title || null) : null,
+      // null when the app holds no schedule: "not measured", never 0.
+      landedInIntendedProgramme: (intended && marked)
+        ? (intended.startMs === marked.startMs) : null,
+      // ---- WS93: THE ACCEPTANCE NUMBER, now sensitive to the LANDING. ----
+      // The programme identity above answers "which programme"; this answers
+      // "how far from the boundary, inside it". They are different questions
+      // and a real seek test needs both.
+      //
+      // This was `segmentIndex(markedStart) - segmentIndex(programmeStart)`,
+      // which is 0 anywhere inside the intended programme and therefore
+      // cannot see a 64 s overshoot — the same blind spot as the original
+      // defect, one level down. Measured against the LANDING POSITION it is
+      // landing-sensitive, and still origin-free: both sides are converted
+      // with the same headPdt, so a shared-origin error cancels.
+      landingErrorSeg: (Number.isFinite(landedWallMs) && Number.isFinite(WS40.programmeStartMs)
+        && Number.isFinite(WS40.segmentMs) && WS40.segmentMs > 0)
+        ? (landedWallMs - WS40.programmeStartMs) / 1000 / WS40.segmentMs : null,
+      landingErrorS: (Number.isFinite(landedWallMs) && Number.isFinite(WS40.programmeStartMs))
+        ? (landedWallMs - WS40.programmeStartMs) / 1000 : null,
+      // ---- WS93: THE TAUTOLOGICAL FIELD IS GONE. ----
+      // `landedWallMsSameOrigin` re-converted the landing with the SAME origin
+      // that built the target, so it read ~0 for any landing. It was labelled
+      // "tautological, not evidence" — a warning on a number that cannot fail,
+      // which this task forbids: a reader who quotes the number does not read
+      // the label, and a field that always reports success is worse than no
+      // field. The honest measurements above replace it.
     };
     WS40.runs.push(run);
     if (WS40.runs.length > 12) WS40.runs.shift();
@@ -6050,11 +6138,20 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     lines.push(`   provets ålder: ${ms(n(WS40.playlistSampleAgeMs))}`);
     if (Number.isFinite(WS40.originDeltaS)) {
       lines.push('');
-      lines.push('   LÄS DETTA: spellistans kant LIGGER ~31 s EFTER verklig tid');
-      lines.push('   (SR publicerar spellistan en halv minut före). A_playlist');
-      lines.push('   är därför ~+31 s snedvriden, så ett PERFEKT getStartDate()');
-      lines.push('   ger en skillnad på ~−31 s, INTE ~0. Rätta för det innan');
-      lines.push('   du drar slutsatser.');
+      // ---- WS93: this advice was FALSE, and it was measured false. ----
+      // It used to read "spellistans kant LIGGER ~31 s EFTER verklig tid",
+      // i.e. that the playlist edge trails real time, and told the reader to
+      // expect a correct A to differ by −31 s. Measured on 2026-11-27 across
+      // P1/P2/P4/P2-Sápmi the edge runs 26-36 s AHEAD of the server's own
+      // clock (and the newest segment exists before its own PDT has elapsed),
+      // while P3 is near correct. The direction was inverted, and a single
+      // constant was wrong for a channel-dependent quantity. No number is
+      // substituted here: the bias is per channel and is not a constant.
+      lines.push('   LÄS DETTA: skillnaden ovan mäter HUR A OCH SPELLISTAN');
+      lines.push('   skiljer sig — den är inte i sig ett fel. SR:s spelisted');
+      lines.push('   tidsstämplar ligger olika långt från verklig tid beroende');
+      lines.push('   på kanal (uppmätt 2026-11-27: P1/P2/P4/P2 Sápmi 26–36 s');
+      lines.push('   FÖRE, P3 nära noll). Dra ingen slutsats av ett enda tal.');
     }
     lines.push('');
     lines.push('De två målen (beräknas, används INTE av produktionen)');
@@ -6068,7 +6165,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       return lines.join('\n');
     }
     lines.push('');
-    lines.push('RESULTAT — felet mäts i SEGMENT, utan ursprung och utan klocka');
+    lines.push('RESULTAT — landningen jämförs med SR:S PROGRAMTABLÅ');
     for (const r of WS40.runs) {
       lines.push(`   [${r.mapping}] ${r.programmeTitle || 'okänd'}`);
       if (r.skipped) {
@@ -6080,16 +6177,44 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       lines.push(`      begärde: ${sec(n(r.requestedTargetS))}`);
       lines.push(`      landade: ${sec(n(r.landedS))}`);
       lines.push(`      spelaren klippte: ${sec(n(r.clampedByS))}`);
-      lines.push(`      segmentfel: ${n(r.landingErrorSeg)} `
-        + `= ${sec(n(r.landingErrorS))}`);
+      // ---- WS93: name the programmes, and refuse to score a lookup that
+      // could not happen. The old panel printed "segmentfel: 0" here even when
+      // the landing was 52 s wrong, because both sides of the subtraction used
+      // the programme start. See the note on ws40TestSeek.
+      lines.push(`      avsett program: ${r.intendedTitle || 'okänd'} `
+        + `(start ${iso(r.intendedStartMs)})`);
+      lines.push(`      landat program: ${r.landedProgrammeTitle || 'okänd'} `
+        + `(start ${iso(r.landedProgrammeStartMs)})`);
+      if (r.landedInIntendedProgramme === null) {
+        lines.push('      RÄTT PROGRAM: okänd — programtablån saknas, '
+          + 'landningen kan inte placeras');
+      } else {
+        lines.push('      RÄTT PROGRAM: '
+          + (r.landedInIntendedProgramme ? 'JA' : 'NEJ'));
+      }
+      lines.push(`      tidsfel mot programstart: ${sec(n(r.landingErrorS))}`);
       lines.push(`      A-källa: ${r.originSource}`);
     }
-    const ok = WS40.runs.filter((r) => Number.isFinite(r.landingErrorSeg));
-    if (ok.length) {
-      const worst = Math.max(...ok.map((r) => Math.abs(r.landingErrorS || 0)));
+    // "Mest avvikande" is replaced by an explicit verdict. A single 0.00 s
+    // used to be presented here as a pass; it is now only a pass when the
+    // landing really is inside the programme that was asked for.
+    const judged = WS40.runs.filter((r) => !r.skipped
+      && r.landedInIntendedProgramme !== null);
+    const unknown = WS40.runs.filter((r) => !r.skipped
+      && r.landedInIntendedProgramme === null);
+    if (judged.length) {
+      const wrong = judged.filter((r) => r.landedInIntendedProgramme === false);
       lines.push('');
-      lines.push(`Mest avvikande körning: ${worst.toFixed(2)} s `
-        + `(${ok.length} körningar mätta)`);
+      lines.push(wrong.length
+        ? `OMDÖME: ${wrong.length} av ${judged.length} hopp landade i FEL program.`
+        : `OMDÖME: alla ${judged.length} hopp landade i det avsedda programmet.`);
+      const worstS = Math.max(...judged.map((r) => Math.abs(r.landingErrorS || 0)));
+      lines.push(`Största tidsfel mot programstart: ${worstS.toFixed(2)} s`);
+    }
+    if (unknown.length) {
+      lines.push('');
+      lines.push(`INTE MÄTT: ${unknown.length} körning(ar) kunde inte placeras `
+        + 'i programtablån. Det betyder okänt, inte godkänt.');
     }
     return lines.join('\n');
   }
@@ -6104,26 +6229,27 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // proposed target, or the device clock — so the difference from Safari's
   // anchor is a genuine CROSS-CHECK and not a restatement of it.
   //
-  // KNOWN BIAS, measured 2026-10-01 (n=6, range 29-34 s, mean 31.5 s):
-  // `trueEdgeWallMs` OVERSHOOTS real UTC, because summing every EXTINF runs
-  // past the last segment that has actually aired — SR publishes the playlist
-  // roughly half a minute ahead. So `A_playlist` inherits that overshoot and
-  // `A_playlist ~ A_true + 31.5 s`.
+  // ---- WS93: THE FORMER "KNOWN BIAS" WAS MEASURED FALSE, SIGN INCLUDED ----
+  // This block used to state, as fact, that `trueEdgeWallMs` OVERSHOOTS real
+  // UTC by ~31.5 s (from a 2026-10-01 sample of n=6 on ONE channel), and that
+  // a CORRECT origin should therefore read delta ~ −31.5 s, so the acceptance
+  // band had to be centred there. The panel repeated it to the owner.
   //
-  // CONSEQUENCE FOR READING `delta` — stated here so the number cannot be
-  // misread as a verdict:
+  // It is wrong in both direction and generality: measured again on
+  // 2026-11-27 with two independent references (the CDN's own HTTP Date, and
+  // a clock-free proof from publish order — a live `.ts` file cannot exist
+  // before its audio is captured, yet pdtEnd(newest segment) exceeded the
+  // response Date), three samples per channel:
   //
-  //     delta = A_safari - A_playlist = (A_safari - A_true) - 31.5 s
+  //     P1 +26..+36 s   P2 +29..+33 s   P4 Göteborg +30..+35 s
+  //     P2 Sápmi +30..+34 s             P3  −1..−7 s
   //
-  // A PERFECT `getStartDate()` therefore does NOT give delta ~ 0; it gives
-  // delta ~ -31.5 s. The acceptance band must be centred there, NOT on zero.
-  // A `getStartDate()` that is genuinely 25-37 s out gives a delta tens of
-  // seconds away from that band. The test still discriminates the two
-  // hypotheses by a wide margin; it just does not discriminate them by
-  // comparing against zero.
-  //
-  // Returns null unless both operands are finite. It is DIAGNOSTIC ONLY: see
-  // the guard test that forbids it reaching any production target.
+  // So the labels run AHEAD on four channels and slightly BEHIND on P3, the
+  // direction was inverted, and the size is CHANNEL-DEPENDENT — not a
+  // constant. Any band centred on a constant would have been wrong for P3 and
+  // off by several seconds for the others. `originDeltaS` is therefore
+  // reported as a raw difference and is NOT compared against any expected
+  // value; the panel says so.
   function ws40PlaylistOrigin(trueEdgeWallMs, seekableEndS) {
     if (!Number.isFinite(trueEdgeWallMs)) return null;
     if (!Number.isFinite(seekableEndS)) return null;
@@ -8254,14 +8380,46 @@ function seekMeasureRecordText() {
             || schedule.find((e) => e.endMs > est);
           return ev ? ev.startMs : est;
         };
-        // ---- WS42: capture posMs() ONCE and use it for both the record and the
-        // real selection. Storing the value changes NOTHING about the
-        // behaviour: `posMs()` is still evaluated exactly once here, it is
-        // simply kept. Calling it a second time for the record would sample a
-        // slightly later instant and could report a `prevEv` the handler does
-        // not actually make — a diagnostic that lies about its own subject.
+        // ---- TASK 06: the previous-button destination is resolved AT CLICK
+        // TIME, not captured here. ----
+        //
+        // THE DEFECT THIS REPLACES. Until TASK 06 this block captured
+        //   const bindPosMs = posMs();
+        //   const prevEv = programBoundary(schedule, bindPosMs, -1);
+        // and `goPrev` closed over `prevEv`. That block runs inside
+        // `fetchSchedule(...).then(...)` in renderPlayer(), and
+        // `prevProgramBtn.onclick` is assigned at exactly ONE site — so the
+        // value was frozen at the last render and never re-derived as the
+        // playhead advanced. Playback progress calls updateSeekableState(),
+        // which does not re-render, so nothing refreshed it. Verified by code
+        // trace in TASK 05: the SECOND press was fresh only because the first
+        // press triggers a render.
+        //
+        // NOTHING ELSE CHANGES. `resolvePrev()` does exactly what the old pair
+        // of lines did — `posMs()` then `programBoundary(…, -1)` — and it is
+        // the ONLY place that selection is computed, so there is no second,
+        // competing algorithm. The schedule is the one already held by this
+        // closure: no fetch, no render, no new network traffic on a click.
+        //
+        // `prevEvAtBind` is kept ONLY so the bind record below can still
+        // describe the moment it was written; the handler does not read it.
+        const resolvePrev = () => programBoundary(schedule, posMs(), -1);
+        // ---- TASK 09: `bindPosMs` MUST still be declared. ----
+        // TASK 06 removed `const bindPosMs = posMs();` together with the
+        // captured `prevEv`, but the bind RECORD below still reads it. The
+        // reference sits inside the `schedule.find(...)` arrow, which `find`
+        // invokes immediately, so it threw a ReferenceError HERE -- before
+        // `prevProgramBtn.onclick = goPrev` -- and the previous-programme
+        // button was never wired at all. Measured: on the TASK 06 build the
+        // button stayed `display:none` with `onclick === null` and
+        // `META_DIAG.prevBind` was absent for 40 consecutive polls; the
+        // pre-TASK-06 build wired it within 10. The suite stayed green
+        // because it asserts on source SHAPE, not on this block executing.
+        //
+        // The declaration is restored for the RECORD only. The handler still
+        // resolves at click time through `resolvePrev()` and never reads it.
         const bindPosMs = posMs();
-        const prevEv = programBoundary(schedule, bindPosMs, -1);
+        const prevEvAtBind = programBoundary(schedule, bindPosMs, -1);
         // Recorded AFTER the value it describes exists, and never read by the
         // handler. Pure observation.
         const bindEstMs = liveEdgeWallMs();
@@ -8275,8 +8433,8 @@ function seekMeasureRecordText() {
           containingTitle: bindEv ? (bindEv.title || null) : null,
           containingStartMs: bindEv && Number.isFinite(bindEv.startMs) ? bindEv.startMs : null,
           containingEndMs: bindEv && Number.isFinite(bindEv.endMs) ? bindEv.endMs : null,
-          prevStartMs: prevEv ? prevEv.startMs : null,
-          prevTitle: prevEv ? (prevEv.title || null) : null,
+          prevStartMs: prevEvAtBind ? prevEvAtBind.startMs : null,
+          prevTitle: prevEvAtBind ? (prevEvAtBind.title || null) : null,
           // The edge the estimate was seeded from. If this is the stale
           // cached edge, the same staleness that shifts the seek target also
           // shifts which programme `posMs()` lands in.
@@ -8286,10 +8444,37 @@ function seekMeasureRecordText() {
           currentTimeAtBind: Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : null,
           scheduleLength: Array.isArray(schedule) ? schedule.length : null,
         };
-        if (prevEv) {
+        if (prevEvAtBind) {
           prevProgramBtn.style.display = '';
           prevProgramBtn._srMode = 'programme';
-          const goPrev = () => seekToProgramTime(prevEv.startMs);
+          // ---- WS93: RECORD THE PRESS. ----
+          // Only the FORWARD button called recordSkipPress(), so a press of
+          // the BACKWARD button left `SKIP_PRESS_DIAG` at calls:0 — measured
+          // on the deployed build, where the record read
+          // `press: {calls: 0, lastBranch: null, lastTarget: null}` after a
+          // real press. That made the one button the owner reports as wrong
+          // the one button with no evidence at all. The record is read-only
+          // observation: it duplicates the guard arithmetic without performing
+          // a second seek, exactly as it does on the forward path.
+          //
+          // ---- TASK 06: resolve ONCE per press, and share the result. ----
+          // The destination is computed on the click, from the CURRENT
+          // playhead, and the SAME value is passed to both recordSkipPress()
+          // and seekToProgramTime(), so the record can never describe a
+          // different programme from the one the press seeks to. Resolving it
+          // twice would reintroduce exactly the mismatch this task removes,
+          // one microtask apart.
+          //
+          // If no preceding programme exists at click time (e.g. the playhead
+          // is now inside the first programme of the window), goPrev returns
+          // without seeking and without recording, matching the old
+          // "button not wired at all" behaviour for that case.
+          const goPrev = () => {
+            const destination = resolvePrev();
+            if (!destination) return;
+            recordSkipPress(destination.startMs);
+            seekToProgramTime(destination.startMs);
+          };
           goPrev._srMode = 'programme';
           prevProgramBtn.onclick = goPrev;
         }
@@ -8385,7 +8570,7 @@ function seekMeasureRecordText() {
             liveEdgeWallMs: liveEdgeWallMs(),
           };
         };
-        if (prevEv) syncNext();
+        if (prevEvAtBind) syncNext();
         // Keep next-button state fresh as playback moves. Paired with the
         // synchronous removal above, so exactly one such listener is ever
         // attached to audioEl.
@@ -10316,10 +10501,13 @@ function seekMeasureRecordText() {
     const DIAG_ACTIONS = [
       [ws40Pick, 'Väljer vilket PROGRAM du vill mäta. De fyra knapparna nedan '
         + 'mäter just det du valt här.', null], // a SELECT, not an action
-      [ws40Measure, 'Mäter tidsförskjutningen just nu, för programmet ovan.', 1],
-      [ws40SeekNew, 'Hoppar tillbaka en bit och mäter igen. Används för att se '
-        + 'om en förskjutning växer eller minskar.', 2],
-      [ws40SeekOld, 'Jämför mot den äldre mätningen från samma ställe.', 3],
+      [ws40Measure, 'Mäter tidsförskjutningen just nu, för programmet ovan. '
+        + 'Rör inte uppspelningen.', 1],
+      [ws40SeekNew, 'Hoppar till valt program enligt den FÖRESLAGNA formeln '
+        + 'och läser av var spelaren faktiskt hamnade. Resultatet visas som '
+        + '"RÄTT PROGRAM: JA/NEJ" och ett tidsfel i sekunder.', 2],
+      [ws40SeekOld, 'Samma hopp, men enligt formeln som används idag. '
+        + 'Jämför de två raderna: de ska ge samma "RÄTT PROGRAM".', 3],
       [ws40CopyBtn, 'Kopierar allt du just mätte. Gör detta sist, så finns '
         + 'hela mätningen kvar att skicka.', 4],
     ];
@@ -13535,8 +13723,16 @@ function seekMeasureRecordText() {
         },
         // ---- WS40: the device-verification record. DIAGNOSTIC ONLY. ----
         // Nothing here is read by the production seek path, and the two target
-        // positions are recorded, never used. The acceptance number is
-        // `landingErrorSeg` / `landingErrorS` on each run.
+        // positions are recorded, never used.
+        //
+        // WS93 CORRECTION, and it matters to anyone reading an older snapshot:
+        // `landingErrorSeg`/`landingErrorS` were identically 0 for every
+        // landing because both operands were computed from the SAME programme
+        // start. They are now a genuine comparison — the expected programme
+        // start from SR's schedule versus the programme the SETTLED landing
+        // position resolves to in that same schedule — and a run that could
+        // not be placed in the schedule reports null. `landedInIntendedProgramme`
+        // is the field to read for a pass/fail.
         ws40: {
           atMs: WS40.atMs,
           transport: WS40.transport,
@@ -13570,20 +13766,25 @@ function seekMeasureRecordText() {
             + 'MILLISECONDS; currentTimeS/seekableStartS/seekableEndS/'
             + 'existingTargetS/proposedTargetS/targetDeltaS are MEDIA SECONDS; '
             + 'segmentMs is the playlist segment duration in SECONDS. '
-            + 'landingErrorSeg is measured in SEGMENT INDICES and is the '
-            + 'acceptance number: it uses neither the device clock nor any '
-            + 'media origin, so a shared-origin error cannot hide in it. '
-            + 'landedWallMsSameOrigin IS tautological (it re-converts the '
-            + 'landing with the same origin that built the target) and is '
-            + 'included only so a reader can see it read ~0 regardless; it is '
-            + 'NOT evidence. playlistOriginMs/originDeltaS are the WS40b '
+            + 'landingErrorS is SECONDS between SR\'s scheduled programme '
+            + 'start and the wall clock of the SETTLED landing, obtained by '
+            + 'looking the landing up in the schedule; it is NOT derived from '
+            + 'the requested target, so a wrong landing cannot hide in it. '
+            + 'landedInIntendedProgramme compares the programme containing the '
+            + 'landing with the programme containing the requested target and '
+            + 'is the pass/fail field; null means the app held no schedule and '
+            + 'the landing could not be placed (not measured, never a pass). '
+            + 'WS93 REMOVED landedWallMsSameOrigin: it re-converted the '
+            + 'landing with the same origin that built the target and therefore '
+            + 'read ~0 for any landing, so it reported success unconditionally. '
+            + 'playlistOriginMs/originDeltaS are the WS40b '
             + 'cross-check: a second estimate of the media origin derived from '
-            + 'SR\'s playlist, sharing no input with getStartDate(). READ WITH '
-            + 'THE BIAS IN MIND: trueEdgeWallMs overshoots real UTC by ~31.5 s '
-            + '(measured n=6), so playlistOriginMs inherits that overshoot and '
-            + 'a PERFECT getStartDate() yields originDeltaS of about -31.5 s, '
-            + 'NOT about 0. Both fields are diagnostic and are read by no '
-            + 'production target. A null means NOT MEASURED, never 0.',
+            + 'SR\'s playlist, sharing no input with getStartDate(). WS93: the '
+            + 'former ~31.5 s bias figure and its sign were wrong and are no '
+            + 'longer used; the offset is channel-dependent (P1/P2/P4/P2-Sami '
+            + 'ahead, P3 near zero) and originDeltaS must not be compared '
+            + 'against any constant. Both fields are diagnostic and are read by '
+            + 'no production target. A null means NOT MEASURED, never 0.',
         },
         seekableDuration: cur?.seekableDuration ?? null,
         positionWallClockIso: positionWallClock,
