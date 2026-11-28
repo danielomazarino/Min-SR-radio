@@ -2392,11 +2392,26 @@ test('WS6 Part 2: the position no longer depends on seekableEnd', () => {
   // live edge. It is now derived from the schedule's own event boundaries.
   assert.ok(/const posMs = \(\) => \{/.test(SCHED_FETCH),
     'posMs must be a function');
-  // Its RESULT is a schedule start time, not a clock arithmetic result.
-  assert.ok(/return ev \? ev\.startMs : est;/.test(SCHED_FETCH),
-    'posMs must return the containing event\'s own startMs');
+  // Its RESULT is the PLAYHEAD, clamped up to the containing event's start.
+  //
+  // This test used to assert `return ev ? ev.startMs : est;` — i.e. that the
+  // result was always a programme start. That was the boundary defect: handing
+  // a programme START to programBoundary(…, -1) selects the programme BEFORE
+  // it, so the previous button skipped one programme. Measured on P2 at 22:16
+  // inside "Jazzradion": the press resolved to 19:00, 862 s outside the 3 h
+  // DVR window. The property asserted now is the stronger one — the position
+  // is the playhead, and the containing event only bounds it.
+  // HYBRID: the playhead, except when it is still within the restart margin of
+  // the programme start, where the start is reported so a repeat press steps
+  // back instead of re-selecting the same boundary.
+  assert.ok(/if \(est - ev\.startMs < PREV_RESTART_MARGIN_MS\) return ev\.startMs;/.test(SCHED_FETCH),
+    'posMs must report the event start only inside the restart margin');
+  assert.ok(/return Math\.max\(ev\.startMs, est\);/.test(SCHED_FETCH),
+    'posMs must otherwise return the PLAYHEAD, clamped to the event start');
+  assert.ok(!/return ev \? ev\.startMs : est;/.test(SCHED_FETCH),
+    'posMs must no longer return the containing event start as its result');
   assert.ok(/e\.startMs <= est && est < e\.endMs/.test(SCHED_FETCH),
-    'the containing event must be found by its [startMs, endMs) range');
+    'the containing event must still be found by its [startMs, endMs) range');
   // The stale edge may still SEED the estimate (it must -- the playhead\'s own
   // offset is needed to know which event it is in) but it is never compared
   // against a programme start.
@@ -2586,9 +2601,15 @@ test('WS7: out of scope -- seekBy, seekToLive, posMs, programBoundary, constants
     'the programBoundary forward margin must be byte-identical');
   assert.ok(PB.includes('const prev = [...schedule].reverse().find((ev) => ev.startMs < positionMs - 1000);'),
     'the programBoundary backward margin must be byte-identical');
-  // posMs(): kept, and it still returns a programme start.
-  assert.ok(/return ev \? ev\.startMs : est;/.test(POS_MS_WS7),
-    'posMs() must still return the containing event startMs');
+  // posMs(): kept, and it now returns the PLAYHEAD clamped to the containing
+  // event's start — not the event start itself. See the WS6 Part 2 test: the
+  // older form selected the programme BEFORE the one the playhead is in.
+  assert.ok(/if \(est - ev\.startMs < PREV_RESTART_MARGIN_MS\) return ev\.startMs;/.test(POS_MS_WS7),
+    'posMs() must report the event start only within the restart margin');
+  assert.ok(/return Math\.max\(ev\.startMs, est\);/.test(POS_MS_WS7),
+    'posMs() must otherwise return the playhead, clamped to the event start');
+  assert.ok(!/return ev \? ev\.startMs : est;/.test(POS_MS_WS7),
+    'posMs() must no longer return the containing event startMs as its result');
   assert.ok(/e\.startMs <= est && est < e\.endMs/.test(POS_MS_WS7),
     'posMs() must still locate the containing event by its range');
   // The WS3 diagnostic block keeps every field.

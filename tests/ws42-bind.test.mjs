@@ -38,7 +38,12 @@ const fakeAudio = (seekStart, seekEnd, currentTime) => ({
 function prevBindCollector({ bind, state, schedule, pwMs, audio }) {
   // `bind` is legitimately null before any handler is ever bound, so the
   // frozen instant must not be read off it unconditionally.
-  const api = new Function('Date', `${grab('ws42PrevBindFields')}
+  // The REAL restart margin is passed in from app.js rather than retyped, so
+  // the collector is compared against production's rule and not a parallel
+  // copy of it. It is a PARAMETER, not a re-declaration: declaring it inside
+  // the body would collide with the parameter name.
+  const api = new Function('Date', 'PREV_RESTART_MARGIN_MS',
+    `${grab('ws42PrevBindFields')}
     return ws42PrevBindFields;`);
   // The body calls BOTH `Date.now()` and `new Date(ms).toISOString()`, so a
   // plain stub object is not enough (it threw "Date is not a constructor") and
@@ -51,8 +56,17 @@ function prevBindCollector({ bind, state, schedule, pwMs, audio }) {
     constructor(...args) { super(...(args.length ? args : [frozenNow])); }
     static now() { return frozenNow; }
   }
-  return api(FrozenDate)(bind, state, schedule,
+  return api(FrozenDate, realRestartMargin())(bind, state, schedule,
     typeof pwMs === 'function' ? pwMs : () => pwMs, audio);
+}
+
+// Read the restart margin OUT of app.js so the collector under test cannot
+// drift from production. A harness that hard-codes 15000 would keep passing
+// if the app changed it.
+function realRestartMargin() {
+  const m = /const PREV_RESTART_MARGIN_MS = (\d+);/.exec(APP_JS);
+  assert.ok(m, 'app.js must declare PREV_RESTART_MARGIN_MS as a numeric literal');
+  return Number(m[1]);
 }
 
 const T = Date.parse('2026-10-01T00:00:00Z');
@@ -154,8 +168,12 @@ test('the record reports the CAPTURED decision beside what it would be NOW', () 
     scheduleLength: 4,
     __now: boundAt + 600_000,
   };
-  // NOW the playhead sits in P1 — so a fresh evaluation should pick nothing
-  // before P1, i.e. null, which is a different answer from the captured P2.
+  // NOW the playhead sits in P1. With the fixed position rule a fresh press
+  // restarts P1 itself (programBoundary takes the last boundary strictly
+  // before the playhead, and 15 m is past P1's 10 m start) — which is still a
+  // different answer from the captured P2, so the record still exposes the
+  // skip. It used to be null here because posMs() reported P1's START, which
+  // is not strictly before itself.
   const state = { current: { seekableEnd: 2000, seekableEndWrittenAtMs: boundAt + 599_000 } };
   const out = prevBindCollector({
     bind, state, schedule: sched, pwMs: T + 15 * 60_000,
@@ -174,16 +192,15 @@ test('the record reports the CAPTURED decision beside what it would be NOW', () 
   assert.equal(out.prevBindScheduleLength, 4);
   // The live comparison.
   assert.equal(out.prevLiveContainingTitle, 'P1', 'the live containing programme');
-  assert.equal(out.prevWouldSelectNowMs, null,
-    'nothing lies before P1, so a fresh backward press would find nothing');
-  // `prevBindingIsStale` compares two SELECTIONS. Here the fresh selection is
-  // null, so staleness is UNKNOWN rather than true -- and the field must say
-  // so rather than round "different" up to "stale". The evidence of staleness
-  // here is the CAPTURED value itself: it would send a press back to P2 while
-  // the playhead already sits in P1.
-  assert.equal(out.prevBindingIsStale, null,
-    'staleness is UNKNOWN when a fresh press finds nothing; it must not be '
-    + 'reported as a stale-true');
+  assert.equal(out.prevWouldSelectNowMs, T + 10 * 60_000,
+    'from inside P1 a fresh backward press restarts P1');
+  // `prevBindingIsStale` compares two SELECTIONS. Both are finite here and
+  // they differ, so the field reports a genuinely stale binding — the
+  // captured P2 would send a press one programme further back than the
+  // playhead's own programme. (It used to read null because the old position
+  // rule reported P1's START, which selects nothing.)
+  assert.equal(out.prevBindingIsStale, true,
+    'a captured P2 beside a fresh P1 IS a stale binding');
   assert.notEqual(out.prevBindCapturedStartMs, out.prevLivePosMs,
     'the captured selection must be shown to disagree with where the playhead '
     + 'is NOW — that disagreement IS the skip');
@@ -193,12 +210,13 @@ test('a FRESH binding reports itself as NOT stale', () => {
   // The counter-case. Without it, `prevBindingIsStale` could be stuck at true
   // and the field would be a constant rather than a measurement.
   const sched = scheduleOf([10, 20, 30, 40]);
-  // 35 m sits inside P3 (30-40 m), so a fresh backward press picks P2 (20 m).
+  // 35 m sits inside P3 (30-40 m), so a fresh backward press restarts P3 (30 m).
   const posNow = T + 35 * 60_000;
-  // The binding was made at the SAME position, and captured the same P2.
+  // The binding was made at the SAME position, and captured the same P3.
   const bind = {
-    boundAtMs: posNow, liveEdgeWallMs: posNow, posMs: T + 30 * 60_000,
-    prevStartMs: T + 20 * 60_000, prevTitle: 'P2',
+    boundAtMs: posNow, liveEdgeWallMs: posNow, posMs: posNow,
+    posMsWasEventStart: false,
+    prevStartMs: T + 30 * 60_000, prevTitle: 'P3',
     containingTitle: 'P3', containingStartMs: T + 30 * 60_000,
     seekableEndAtBind: 1000, currentTimeAtBind: 500, scheduleLength: 4,
     __now: posNow,
@@ -207,8 +225,8 @@ test('a FRESH binding reports itself as NOT stale', () => {
     bind, state: { current: { seekableEnd: 2000, seekableEndWrittenAtMs: posNow } },
     schedule: sched, pwMs: posNow, audio: fakeAudio(0, 2000, 1500),
   });
-  assert.equal(out.prevWouldSelectNowMs, T + 20 * 60_000,
-    'from inside P3 the previous programme is P2');
+  assert.equal(out.prevWouldSelectNowMs, T + 30 * 60_000,
+    'from inside P3 the previous programme restarts P3');
   assert.equal(out.prevBindingIsStale, false,
     'a binding made at the current position is not stale');
   assert.equal(out.prevSkippedCount, null,
@@ -217,7 +235,7 @@ test('a FRESH binding reports itself as NOT stale', () => {
 
 test('the skip is counted in WHOLE PROGRAMMES', () => {
   // "Skips several programmes" is the owner's phrase; this turns it into a
-  // number. Captured P1 while a fresh evaluation would pick P4 → two whole
+  // number. Captured P1 while a fresh evaluation would pick P5 → four whole
   // programmes sit between them.
   const sched = scheduleOf([10, 20, 30, 40, 50]);
   const posNow = T + 55 * 60_000;   // inside P5
@@ -231,9 +249,10 @@ test('the skip is counted in WHOLE PROGRAMMES', () => {
     bind, state: { current: { seekableEnd: 2, seekableEndWrittenAtMs: posNow } },
     schedule: sched, pwMs: posNow, audio: fakeAudio(0, 2, 1),
   });
-  assert.equal(out.prevWouldSelectNowMs, T + 40 * 60_000, 'fresh would pick P4');
+  assert.equal(out.prevWouldSelectNowMs, T + 50 * 60_000,
+    'a fresh press from inside P5 restarts P5');
   assert.equal(out.prevBindCapturedStartMs, T + 10 * 60_000, 'captured P1');
-  // Boundaries strictly after P4 (40m) and up to P1 (10m): none, because the
+  // Boundaries strictly after P5 (50m) and up to P1 (10m): none, because the
   // CAPTURE is BEHIND the fresh choice, so no programme sits in that
   // direction. Measured, not assumed -- the first draft of this test asserted
   // 1 and was wrong about which direction the skip runs.
@@ -487,6 +506,16 @@ const T06_SCHEDULE = [
   { startMs: 3_600_000, endMs: 4_500_000, title: 'C' },
 ];
 
+// WHAT "PREVIOUS" MEANS HERE. `posMs()` returns the PLAYHEAD, and
+// `programBoundary(…, -1)` selects the latest boundary strictly before it.
+// So a playhead inside B resolves to B's own start — restarting the current
+// programme — and a second press, now sitting ON that boundary, resolves to
+// A. This is the contract tests/dvr-transport.test.mjs already states
+// ('prev restarts the CURRENT programme'). Until the P2 fix `posMs()` returned
+// the containing programme's START, so the first press already skipped past
+// the current programme; that is why the destinations asserted below moved one
+// programme later.
+
 // Extract a `const NAME = () => ...;` declaration (expression-bodied OR block)
 // straight from app.js. `grab()` above only matches `function NAME(`, so it
 // silently misses every arrow const — the blind spot that made the first
@@ -531,6 +560,7 @@ function productionPrevHarness({ nowMs, seekableEnd, currentTime, schedule }) {
   const src = `
     ${grab('programBoundary')}
     ${grabConst('liveEdgeWallMs')}
+    ${grabConst('PREV_RESTART_MARGIN_MS')}
     ${grabConst('posMs')}
     ${grabConst('resolvePrev')}
     ${grabConst('goPrev')}
@@ -581,11 +611,11 @@ test('TASK 08: the SAME extracted goPrev, created before the playhead moved, res
   const boundGoPrev = h.goPrev;
   assert.equal(typeof boundGoPrev, 'function', 'the production handler must exist');
 
-  // Establish the bind-time destination: the programme preceding B is A.
+  // Establish the bind-time destination: a playhead inside B restarts B.
   const prevAtBind = h.resolvePrev();
   assert.ok(h.canary.posMs > 0, 'canary: the real posMs must have run');
   assert.ok(h.canary.programBoundary > 0, 'canary: the real programBoundary must have run');
-  assert.equal(prevAtBind.title, 'A', 'at bind the preceding programme is A');
+  assert.equal(prevAtBind.title, 'B', 'at bind a playhead inside B restarts B');
 
   // ---- The playhead advances into C, with NO new harness and NO re-bind. ----
   h.setClock(4_000_000);         // inside C (3,600,000–4,500,000)
@@ -604,14 +634,14 @@ test('TASK 08: the SAME extracted goPrev, created before the playhead moved, res
   assert.equal(h.canary.seekToProgramTime, seekBefore + 1,
     'seekToProgramTime called exactly once');
 
-  assert.deepEqual(h.sought, [T06_SCHEDULE[1].startMs],
-    'the press must seek to B — the programme preceding the playhead AT THE PRESS');
+  assert.deepEqual(h.sought, [T06_SCHEDULE[2].startMs],
+    'the press must seek to C — the programme the playhead is IN at the press');
   assert.deepEqual(h.recorded, h.sought,
     'recordSkipPress and seekToProgramTime must receive the SAME boundary');
   assert.notEqual(h.sought[0], prevAtBind.startMs,
-    'and it must differ from the bind-time destination A — that difference IS the fix');
-  assert.equal(T06_SCHEDULE.find((e) => e.startMs === h.sought[0]).title, 'B',
-    'the selected programme is B, not the bind-time A');
+    'and it must differ from the bind-time destination B — that difference IS the fix');
+  assert.equal(T06_SCHEDULE.find((e) => e.startMs === h.sought[0]).title, 'C',
+    'the selected programme is C, not the bind-time B');
 });
 
 test('TASK 07 NEGATIVE CONTROL: the OLD captured-value handler fails this harness', () => {
@@ -625,7 +655,7 @@ test('TASK 07 NEGATIVE CONTROL: the OLD captured-value handler fails this harnes
     nowMs: bindNow, seekableEnd: 1000, currentTime: 1000, schedule: T06_SCHEDULE,
   });
   const capturedPrevEv = bind.resolvePrev();
-  assert.equal(capturedPrevEv.title, 'A');
+  assert.equal(capturedPrevEv.title, 'B');
 
   const recorded = [];
   const sought = [];
@@ -635,16 +665,16 @@ test('TASK 07 NEGATIVE CONTROL: the OLD captured-value handler fails this harnes
   };
   oldGoPrev();
 
-  // The correct answer at click time is B.
+  // The correct answer at click time is C — the programme the playhead is in.
   const click = productionPrevHarness({
     nowMs: 4_000_000, seekableEnd: 1000, currentTime: 1000, schedule: T06_SCHEDULE,
   });
   click.goPrev();
 
-  assert.equal(T06_SCHEDULE.find((e) => e.startMs === sought[0]).title, 'A',
-    'the captured-value handler seeks to A');
-  assert.equal(T06_SCHEDULE.find((e) => e.startMs === click.sought[0]).title, 'B',
-    'the production handler seeks to B');
+  assert.equal(T06_SCHEDULE.find((e) => e.startMs === sought[0]).title, 'B',
+    'the captured-value handler seeks to B');
+  assert.equal(T06_SCHEDULE.find((e) => e.startMs === click.sought[0]).title, 'C',
+    'the production handler seeks to C');
   assert.notEqual(sought[0], click.sought[0],
     'the two must disagree, or the control proves nothing');
 });
@@ -668,6 +698,78 @@ test('TASK 07: the PRODUCTION goPrev handles an empty schedule', () => {
   h.goPrev();
   assert.equal(h.canary.seekToProgramTime, 0, 'no seek without a schedule');
   assert.deepEqual(h.sought, []);
+});
+
+// ---------------------------------------------------------------------------
+// The hybrid position rule (P2 boundary fix).
+//
+// THE DEFECT. `posMs()` returned the START of the programme the playhead was
+// in. `programBoundary(…, -1)` selects the latest boundary STRICTLY BEFORE the
+// position it is given, so a press mid-programme selected the programme BEFORE
+// the current one. Measured on P2 at 22:16 inside "Jazzradion" (22:00–00:00):
+// the press resolved to 19:00 "Opera i P2" — 862 s older than the oldest point
+// in the 3 h DVR window — and seekToProgramTime's `target < start` guard turned
+// it into "Programmet ligger utanför spolbart område".
+//
+// THE FIX. Report the playhead, EXCEPT within PREV_RESTART_MARGIN_MS of the
+// containing programme's start, where the start is reported so a repeat press
+// steps back. These tests run the real extracted `posMs` and `goPrev`, so a
+// regression in either shows up as a wrong destination rather than a wrong
+// string.
+test('P2 FIX: a press MID-programme restarts that programme, not the one before', () => {
+  // 30 min into B (2,700,000–3,600,000) — well past the restart margin.
+  const h = productionPrevHarness({
+    nowMs: 3_000_000, seekableEnd: 1000, currentTime: 1000, schedule: T06_SCHEDULE,
+  });
+  h.goPrev();
+  assert.deepEqual(h.sought, [T06_SCHEDULE[1].startMs],
+    'a mid-programme press must land on the CURRENT programme start (B)');
+  assert.equal(T06_SCHEDULE.find((e) => e.startMs === h.sought[0]).title, 'B',
+    'the destination is B, the programme the playhead is in');
+  // The programme before B must NOT be selected: that is the reported bug.
+  assert.ok(!h.sought.includes(T06_SCHEDULE[0].startMs),
+    'the programme BEFORE the current one must not be selected');
+});
+
+test('P2 FIX: a press AT the programme start steps back one programme', () => {
+  // PLAYHEAD sits ON B's start. Reporting the bare playhead would make
+  // programBoundary's 1000 ms margin select... B again, so repeated presses
+  // would stick. Measured in Chrome before this rule: three presses 3.5 s
+  // apart all landed on the same boundary.
+  const h = productionPrevHarness({
+    nowMs: T06_SCHEDULE[1].startMs, seekableEnd: 1000, currentTime: 1000,
+    schedule: T06_SCHEDULE,
+  });
+  assert.equal(h.posMs(), T06_SCHEDULE[1].startMs,
+    'at a boundary posMs must report the boundary itself');
+  h.goPrev();
+  assert.deepEqual(h.sought, [T06_SCHEDULE[0].startMs],
+    'from a boundary the press must step back to the previous programme (A)');
+});
+
+test('P2 FIX: repeated presses WALK backwards instead of sticking', () => {
+  // The property the button must have: press, settle, press, settle — each
+  // press moves at least one programme further back. Simulated with the ONE
+  // handler instance and a moved clock, exactly as production resolves on each
+  // click.
+  const h = productionPrevHarness({
+    nowMs: T06_SCHEDULE[2].startMs + 5 * 60_000,  // 5 min into C
+    seekableEnd: 1000, currentTime: 1000, schedule: T06_SCHEDULE,
+  });
+  h.goPrev();
+  assert.deepEqual(h.sought, [T06_SCHEDULE[2].startMs], 'first press restarts C');
+  // The seek settled ON the boundary the first press requested.
+  h.setClock(T06_SCHEDULE[2].startMs + 1200);
+  h.goPrev();
+  assert.deepEqual(h.sought, [T06_SCHEDULE[2].startMs, T06_SCHEDULE[1].startMs],
+    'second press, now on C\'s start, must move back to B');
+  h.setClock(T06_SCHEDULE[1].startMs + 1200);
+  h.goPrev();
+  assert.deepEqual(h.sought,
+    [T06_SCHEDULE[2].startMs, T06_SCHEDULE[1].startMs, T06_SCHEDULE[0].startMs],
+    'third press must move back to A');
+  assert.equal(new Set(h.sought).size, 3,
+    'every press of the walk must pick a DIFFERENT boundary');
 });
 
 test('TASK 07: the extraction really targets app.js (guards the blind spot)', () => {
@@ -739,6 +841,7 @@ test('TASK 09: the bind block EXECUTES and really assigns the previous handler',
   const src = `
     ${grab('programBoundary')}
     ${grabConst('liveEdgeWallMs')}
+    ${grabConst('PREV_RESTART_MARGIN_MS')}
     ${grabConst('posMs')}
     ${block}
     // goPrev is block-scoped inside the if (prevEvAtBind) wrapper, so it is
@@ -776,14 +879,22 @@ test('TASK 09: the bind block EXECUTES and really assigns the previous handler',
   // 3. The record was written, and it describes the bind moment.
   assert.ok(api.prevBind && Number.isFinite(api.prevBind.posMs),
     'the bind record must carry a finite posMs');
-  assert.equal(api.prevBind.posMs, 2_700_000,
-    'posMs must be the START of the programme containing the playhead');
-  assert.equal(api.prevBind.prevStartMs, 1_800_000,
-    'the bind record must describe the preceding programme');
+  // The playhead sits at 3,000,000 — INSIDE B (2,700,000–3,600,000) — so
+  // posMs() reports that position, not B's start. It used to report the start,
+  // which made programBoundary(…, -1) skip back past the programme the
+  // listener is actually in (the P2 defect).
+  assert.equal(api.prevBind.posMs, 3_000_000,
+    'posMs must be the PLAYHEAD position, not the containing programme start');
+  assert.equal(api.prevBind.posMsWasEventStart, false,
+    'the record must report that posMs is no longer pinned to an event start');
+  assert.equal(api.prevBind.containingStartMs, 2_700_000,
+    'the containing event must still be identified and recorded');
+  assert.equal(api.prevBind.prevStartMs, 2_700_000,
+    'the bind record must describe the programme the playhead is in');
   // 4. And the assigned handler is the click-time resolver, not a captured value.
   prevProgramBtn.onclick();
-  assert.deepEqual(recorded, [1_800_000], 'the press must record the preceding programme');
-  assert.deepEqual(sought, [1_800_000], 'the press must seek to the same boundary');
+  assert.deepEqual(recorded, [2_700_000], 'the press must record the current programme start');
+  assert.deepEqual(sought, [2_700_000], 'the press must seek to the same boundary');
 });
 
 test('TASK 09 NEGATIVE CONTROL: the TASK 06 defect makes the block throw', () => {
@@ -817,6 +928,7 @@ test('TASK 09 NEGATIVE CONTROL: the TASK 06 defect makes the block throw', () =>
   const src = `
     ${grab('programBoundary')}
     ${grabConst('liveEdgeWallMs')}
+    ${grabConst('PREV_RESTART_MARGIN_MS')}
     ${grabConst('posMs')}
     ${broken}
     return { goPrev: prevProgramBtn.onclick };

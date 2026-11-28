@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'b731c4f';
+  const APP_BUILD = 'c1eb295';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -5790,7 +5790,17 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       ? (list.find((e) => e.startMs <= pwNow && pwNow < e.endMs)
         || list.find((e) => e.endMs > pwNow) || null)
       : null;
-    const posNow = evNow ? evNow.startMs : pwNow;
+    // The SAME position rule the button uses (posMs): the playhead, clamped up
+    // to the containing event's start, and reported AS that start when the
+    // playhead is still within PREV_RESTART_MARGIN_MS of it. This used to be
+    // `evNow.startMs` alone — the very defect the button had — so this record
+    // would have reported a stale binding as fresh.
+    const posNow = (evNow && !Number.isFinite(pwNow))
+      ? evNow.startMs
+      : (evNow
+        ? ((pwNow - evNow.startMs) < PREV_RESTART_MARGIN_MS
+          ? evNow.startMs : Math.max(evNow.startMs, pwNow))
+        : pwNow);
     // What the backward handler WOULD select if it re-evaluated. Recomputed
     // here ONLY for comparison; the real handler still uses the captured
     // value, so this cannot change what a press does.
@@ -6950,6 +6960,16 @@ function seekMeasureRecordText() {
   // of the previous/next programme. If the schedule API is unavailable
   // (it has had outages), the buttons simply don't render.
   const SEEK_STEP_S_DVR = SEEK_STEP_S; // 15 s, same as on-demand
+
+  // How close to a programme's start the playhead must be before the
+  // previous-programme button treats that programme as ALREADY restarted and
+  // steps back one further. Without it the button would re-seek to the same
+  // boundary for as long as the listener stays in the programme, so repeated
+  // presses could never walk backwards. It is deliberately larger than
+  // programBoundary's own 1000 ms selection margin: the playhead has to be
+  // genuinely at the start, not merely near it, or a listener who just
+  // skipped forward would be pushed back past the programme they wanted.
+  const PREV_RESTART_MARGIN_MS = 15000;
 
   function seekBy(deltaSeconds) {
     const cur = state.current;
@@ -8540,15 +8560,54 @@ function seekMeasureRecordText() {
           if (!ev) return est;
           return ev.startMs;
         };
-        // Position used for boundary lookups: the START of the programme the
-        // playhead is inside. Comparing a programme's start against another
-        // programme's start is exact — no clock, no buffered range, no
-        // tolerance drift.
+        // Position used for boundary lookups: the PLAYHEAD itself.
+        //
+        // THE DEFECT THIS FIXES. This used to return `ev.startMs`, the start
+        // of the programme the playhead sits in. `programBoundary(…, -1)`
+        // selects the latest boundary STRICTLY BEFORE the position it is
+        // given, so handing it a programme start selects the programme
+        // BEFORE that one: the button restarted the previous programme
+        // instead of the current one. Measured on P2 at 22:16 inside
+        // "Jazzradion" (22:00–00:00): the press resolved to 19:00
+        // "Opera i P2", 862 s older than the oldest point in the 3 h DVR
+        // window, and seekToProgramTime's `target < start` guard turned it
+        // into "Programmet ligger utanför spolbart område". The same skew
+        // applies on every channel; it was only noticed when the shifted
+        // programme happened to fall outside the window.
+        //
+        // THE HYBRID RULE — restart, or step back. Reporting the bare
+        // playhead would make the button restart the current programme for as
+        // long as the listener stays in it, and a second press would select
+        // the same boundary again — the button could never walk backwards.
+        // (Measured: three presses 3.5 s apart all landed on the same
+        // boundary.) So a playhead still sitting within
+        // PREV_RESTART_MARGIN_MS of a boundary is reported AS that boundary,
+        // and programBoundary's 1000 ms margin then selects the programme
+        // before it. That is the conventional podcast-app behaviour and it
+        // keeps both properties:
+        //   * mid-programme  -> restart the programme the playhead is in;
+        //   * at its start   -> go to the one before, so repeated presses
+        //                       walk backwards instead of sticking.
+        //
+        // WHY NOT A CLOCK TIME. `est` is the buffered edge translated
+        // backwards (liveEdgeWallMs), which is exactly what the schedule's
+        // own notion of "now" is for. It is used to place the playhead, never
+        // as the value compared against another programme's start.
+        //
+        // The containing-event lookup is kept as a CLAMP, not as the result:
+        // an estimate earlier than every scheduled event (stale schedule,
+        // drifting device clock) is pulled up to the first boundary rather
+        // than being allowed to fall off the front of the window.
         const posMs = () => {
           const est = liveEdgeWallMs();
           const ev = schedule.find((e) => e.startMs <= est && est < e.endMs)
             || schedule.find((e) => e.endMs > est);
-          return ev ? ev.startMs : est;
+          if (!ev) return est;
+          if (!Number.isFinite(est)) return ev.startMs;
+          // Already at (or barely into) this programme's start: report the
+          // boundary itself so the search steps back to the previous one.
+          if (est - ev.startMs < PREV_RESTART_MARGIN_MS) return ev.startMs;
+          return Math.max(ev.startMs, est);
         };
         // ---- TASK 06: the previous-button destination is resolved AT CLICK
         // TIME, not captured here. ----
@@ -8671,15 +8730,15 @@ function seekMeasureRecordText() {
           //                            so seekToProgramTime()'s `behindMs < 0`
           //                            guard cannot fire from this button.
           //
-          // Note this is the playhead's own position, NOT posMs()'s value
-          // (which is the containing programme's START). Comparing against
-          // the programme start asks for a boundary after the current
-          // programme began -- i.e. the NEXT programme -- which has not
-          // started yet, so that form finds nothing for the whole duration of
-          // every programme and silently turns the button into "Till Direkt".
-          // Both forms avoid a dead press; only this one keeps offering a real
-          // forward skip. posMs() itself is untouched and still used below for
-          // the backwards button, where it is correct.
+          // Note this is the playhead's own position, not the containing
+          // programme's START. Comparing against the programme start asks for
+          // a boundary after the current programme began -- i.e. the NEXT
+          // programme -- which has not started yet, so that form finds nothing
+          // for the whole duration of every programme and silently turns the
+          // button into "Till Direkt". Both forms avoid a dead press; only
+          // this one keeps offering a real forward skip. `posMs()` now
+          // returns the playhead too, but this branch keeps its own named
+          // value so the forward rule stays readable independently of it.
           //
           // programBoundary() keeps its contract; the +1000 margin is NOT
           // widened and no threshold is retuned.
