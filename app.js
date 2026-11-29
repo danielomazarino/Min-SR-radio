@@ -869,6 +869,10 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       audioUrl,
       id: Number.isInteger(e.trackId) ? e.trackId : null,
       artwork: extArtwork(e.artworkUrl600),
+      // WS95: the episode's OWN page, as the feed names it (Apple Podcasts
+      // for an iTunes episode). Carried so the episode card can share the
+      // episode instead of the series — see episodeSharePayload().
+      link: safeStr(e.trackViewUrl, 800) || null,
     };
   }
 
@@ -9303,6 +9307,9 @@ function seekMeasureRecordText() {
         description: ep.description || pod.description || null,
         programName: pod.name,
         image: pod.image || null,
+        // WS95: the episode's own page, so a share from the player names the
+        // episode the player is showing.
+        url: ep.url || null,
       });
     } catch (err) {
       showToast(err.message || 'Kunde inte hämta avsnittet.');
@@ -9367,6 +9374,8 @@ function seekMeasureRecordText() {
         description: ep.description || pod.description || null,
         programName: pod.name,
         image: pod.image || null,
+        // WS95: the episode's own page from the feed.
+        url: ep.link || null,
       });
     } catch (err) {
       showToast(err.message || 'Kunde inte hämta avsnittet.');
@@ -11456,6 +11465,9 @@ function seekMeasureRecordText() {
                       // track, so the player's preview describes THIS
                       // episode, not the series.
                       description: ep.description || ev.description || null,
+                      // WS95: the episode's own page, so a share from the
+                      // player names the episode.
+                      url: ep.url || null,
                     });
                   } catch { showToast('Kunde inte hämta avsnittet.'); }
                 };
@@ -11488,6 +11500,9 @@ function seekMeasureRecordText() {
                       publishDateUtc: parseSrDate(full.publishdateutc) ?? ev.startMs,
                       duration,
                       artwork: full.imageurl || ev.image || channel.image,
+                      // WS95: the episode's own page, so the card can share
+                      // the episode rather than the programme.
+                      url: full.url || null,
                     };
                     if (audioUrl) {
                       playArgs = () => ({
@@ -11500,6 +11515,7 @@ function seekMeasureRecordText() {
                         // track, so the player's preview describes THIS
                         // episode, not the series.
                         description: full.description || ev.description || null,
+                        url: full.url || null,
                       });
                     }
                   } catch { /* the schedule row's own data still shows */ }
@@ -11601,6 +11617,82 @@ function seekMeasureRecordText() {
     else header.appendChild(star);
   }
 
+  // ---------------- WS95: native episode sharing ----------------
+
+  /**
+   * The share glyph: an arrow leaving a box — the mark iOS and Android users
+   * both read as "share".
+   */
+  const SHARE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 15V3"/><path d="m8 7 4-4 4 4"/><path d="M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/></svg>';
+
+  /**
+   * OWNER, 2026-11-29: "build a episode sharing icon that works natively with
+   * sharing to apps on iphone and android on the episode card for both radio
+   * channels and podcasts."
+   *
+   * What an episode card shares is the EPISODE's own page — never the app's
+   * address, never the series page. Two sources, both verified live
+   * 2026-11-29:
+   *   - SR episodes carry `url` (`https://www.sverigesradio.se/avsnitt/<id>`)
+   *     on both `episodes/index` rows and `episodes/get`;
+   *   - iTunes episodes carry `trackViewUrl` (their Apple Podcasts page),
+   *     mapped to `link` in mapExtEpisode().
+   *
+   * Returns null when the episode has no address: a share that cannot name
+   * the episode would be worse than no button, so the caller renders none.
+   */
+  function episodeSharePayload(ep, pod) {
+    const url = typeof ep?.url === 'string' ? ep.url.trim() : '';
+    if (!/^https?:\/\//i.test(url)) return null;
+    const title = ep.title || pod?.name || '';
+    if (!title) return null;
+    // The show name rides along so a recipient reading only the message knows
+    // which programme the episode belongs to. Omitted when it would just
+    // repeat the title.
+    const program = pod?.name && pod.name !== title ? ` – ${pod.name}` : '';
+    return { title, text: `${title}${program}`, url };
+  }
+
+  /**
+   * Share through the platform's OWN sheet — `navigator.share`, which is what
+   * puts Messages, WhatsApp, Mail and the rest in front of the user on iPhone
+   * and Android. It is called while the tap is still being handled: nothing
+   * is awaited before it, because iOS rejects a share that arrives after the
+   * gesture has ended.
+   *
+   * A cancelled sheet rejects with AbortError. That is the user saying no and
+   * must stay silent. Any OTHER failure — no share support, a desktop
+   * browser, a rejected gesture — falls back to copying the link, so the
+   * button always does something.
+   */
+  async function shareEpisode(payload) {
+    if (!payload) return;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share(payload);
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(payload.url);
+      showToast('Länk kopierad');
+    } catch {
+      showToast('Kunde inte dela länken.');
+    }
+  }
+
+  /** The share icon for an episode card header. */
+  function buildShareButton(payload) {
+    return el('button', {
+      class: 'pod-share-btn', type: 'button',
+      'aria-label': 'Dela avsnitt',
+      html: SHARE_SVG,
+      onclick: () => { shareEpisode(payload); },
+    });
+  }
+
   /**
    * The episode information card. Long-press on an episode row opens it;
    * a tap on the row still plays (addLongPress isolates hold from tap).
@@ -11678,6 +11770,10 @@ function seekMeasureRecordText() {
         publishDateUtc: null,
         duration: Number.isFinite(cur.duration) ? cur.duration : null,
         artwork: cur.artwork || null,
+        // WS95: the episode's own page, carried on the track by the play
+        // path that started it. Live-channel programmes have none, so the
+        // player's card shows no share icon for them.
+        url: typeof cur.url === 'string' ? cur.url : null,
       };
     }
     const schedule = Array.isArray(cur._srSchedule) ? cur._srSchedule : [];
@@ -11734,6 +11830,9 @@ function seekMeasureRecordText() {
       duration: info.duration,
       artwork: info.artwork,
       showNoAudioNote: false,
+      // WS95: only an episode has one; a live programme passes null and the
+      // card renders no share icon.
+      url: info.url || null,
     }, { name: info.programName }, null, playerTop);
   }
 
@@ -11741,12 +11840,23 @@ function seekMeasureRecordText() {
     const when = formatTime(ep.publishDateUtc) || null;
     const dur = Number.isFinite(ep.duration) && ep.duration > 0 ? fmtDur(ep.duration) : null;
     const meta = [when, dur].filter(Boolean).join(' · ');
+    // WS95: resolved ONCE, before the card is built, so the header button and
+    // the card can never disagree about what would be shared.
+    const share = episodeSharePayload(ep, pod);
     openContextCard({
       title: ep.title || pod.name,
       subtitle: pod.name,
       image: ep.artwork || pod.image || null,
       maxHeightPx,
-      buildBody: (body, close) => {
+      buildBody: (body, close, header) => {
+        // WS95: the share icon rides in the card header, in the same slot the
+        // favourite star uses (LEFT of the close button). Rendered only when
+        // the episode has its own address — see episodeSharePayload().
+        if (share) {
+          const closeBtn = header.querySelector('.sheet-close');
+          if (closeBtn) header.insertBefore(buildShareButton(share), closeBtn);
+          else header.appendChild(buildShareButton(share));
+        }
         const info = el('div', { class: 'epi-info' });
         const paras = descriptionParagraphs(ep.description);
         if (paras.length) {
@@ -11819,6 +11929,9 @@ function seekMeasureRecordText() {
                 // WS88: the EPISODE's description travels with the track, so
                 // the player's preview describes THIS episode, not the series.
                 description: ep.description || null,
+                // WS95: the episode's own page, so a share from the player
+                // names the episode.
+                url: ep.url || null,
               }) : null;
             if (audioUrl) {
               row.onclick = () => {
@@ -11834,6 +11947,9 @@ function seekMeasureRecordText() {
               publishDateUtc: parseSrDate(ep.publishdateutc),
               duration,
               artwork: pod.image,
+              // WS95: SR's own episode address, from the same row the tap
+              // plays — so the card shares the episode it describes.
+              url: ep.url || null,
             }, pod, playArgs));
             list.appendChild(row);
           }
@@ -11889,6 +12005,8 @@ function seekMeasureRecordText() {
                 provider: 'itunes',
                 // WS88: the EPISODE's description travels with the track.
                 description: ep.description || null,
+                // WS95: the episode's own page from the feed.
+                url: ep.link || null,
               }) : null;
             if (ep.audioUrl) {
               row.onclick = () => {
@@ -11903,6 +12021,9 @@ function seekMeasureRecordText() {
               publishDateUtc: ep.publishDateUtc,
               duration: ep.duration,
               artwork: ep.artwork || pod.image,
+              // WS95: the episode's own page (Apple Podcasts), mapped from
+              // the feed's trackViewUrl in mapExtEpisode().
+              url: ep.link || null,
             }, pod, playArgs));
             list.appendChild(row);
           }
