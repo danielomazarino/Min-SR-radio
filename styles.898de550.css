@@ -2475,6 +2475,44 @@ body.player-gesture-lock {
 }
 .card-list { display: flex; flex-direction: column; }
 
+/* ---- WS96: the episode filter box ----
+ *
+ * OWNER (relaying the tester), 2026-11-30: a free-text box on top of the
+ * podcast episode cards, because P3 Dokumentär's list is long enough that old
+ * episodes are hard to find by scrolling.
+ *
+ * It sits ABOVE `.card-list` and INSIDE `.card-body`, deliberately not in the
+ * sticky band: the band and every descendant carry `touch-action: none`
+ * (WS55/WS63), which is what makes swipe-to-close reliable — and which would
+ * take native text selection and scrolling away from an input placed there.
+ *
+ * It IS sticky, though, at `--card-fixed-h` — the measured height of grab zone
+ * + header, the same offset the tablå card's day labels use. MEASURED at
+ * 390x844 on P3 Dokumentär: the card is 8986px of scroll, so a filter that
+ * scrolled away would have to be scrolled back to — 681 rows — before it could
+ * be used, which is the friction the box exists to remove. Sticky keeps it
+ * under the header at every scroll position.
+ *
+ * `z-index: 2` puts it UNDER the header (3) and OVER the rows, and the opaque
+ * background is what makes rows read as passing beneath it rather than
+ * colliding with the text.
+ *
+ * The input reuses `.search-input` (16px font so iOS does not zoom on focus,
+ * 44px min-height for the touch target). Only the wrapper's spacing is new.
+ */
+.episode-filter-wrap {
+  position: sticky;
+  top: var(--card-fixed-h, 0px);
+  z-index: 2;
+  background: var(--bg);
+  padding: 4px 0 0;
+}
+.episode-filter { margin-bottom: 8px; }
+/* A filtered-out row must not keep its 44px slot. `hidden` is the attribute the
+ * filter sets; `display: flex` on `.card-row` would otherwise override the UA's
+ * `[hidden] { display: none }`, so it is restated here at higher specificity. */
+.card-row[hidden] { display: none; }
+
 /* ---- WS52: the tablå card scrolls like a fixed sheet, not a free list. ----
  *
  * THE OWNER'S TWO SCREENSHOTS showed two different symptoms that looked like one

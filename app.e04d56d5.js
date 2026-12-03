@@ -679,6 +679,16 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   const EXT_SEARCH_MIN_CHARS = 3;
   const EXT_SEARCH_LIMIT = 20;
   const EXT_EPISODE_LIMIT = 20;
+  // WS96: the episode CARD asks for more, because its filter is useless over
+  // 20 rows. Apple caps `lookup` at 201 results whatever limit is sent
+  // (MEASURED: limit=200/300/500 all return resultCount 201), so 200 is the
+  // honest ceiling — the oldest episodes of a long-running podcast are simply
+  // not reachable through this endpoint, and the filter cannot change that.
+  // The other two callers keep the cheap 20: playExternalPodcast only needs
+  // the newest episode, and favouriteLatestUtc only needs the newest date —
+  // making them pay 155 KB / ~2.2 s for rows they discard would be a latency
+  // regression on tap-to-play.
+  const EXT_EPISODE_LIMIT_CARD = 200;
   // Episode lists change on a podcast's own schedule (daily at best), so a
   // 30 min cache is generous and keeps repeat opens cheap.
   const EXT_EPISODE_TTL_MS = 30 * 60 * 1000;
@@ -883,15 +893,19 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
    * UI must word that state truthfully rather than calling the podcast
    * invalid.
    */
-  async function extEpisodes(collectionId) {
+  async function extEpisodes(collectionId, limit = EXT_EPISODE_LIMIT) {
     const id = Number(collectionId);
     if (!Number.isInteger(id) || id <= 0) return [];
-    const hit = extEpisodeCache.get(id);
+    // WS96: the cache key carries the limit. Without it, a card that asked for
+    // 200 rows would be served the 20 rows a tap-to-play had already cached
+    // (or vice versa), and the filter would silently see a truncated list.
+    const cacheKey = `${id}:${limit}`;
+    const hit = extEpisodeCache.get(cacheKey);
     if (hit && (Date.now() - hit.at) < EXT_EPISODE_TTL_MS) return hit.episodes;
     let episodes = [];
     try {
       const res = await fetch(
-        `${ITUNES_API}/lookup?id=${id}&entity=podcastEpisode&country=SE&limit=${EXT_EPISODE_LIMIT}`
+        `${ITUNES_API}/lookup?id=${id}&entity=podcastEpisode&country=SE&limit=${limit}`
       );
       if (res.ok) {
         const data = await res.json();
@@ -903,7 +917,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     } catch {
       episodes = []; // silent: caller renders the empty state
     }
-    extEpisodeCache.set(id, { at: Date.now(), episodes });
+    extEpisodeCache.set(cacheKey, { at: Date.now(), episodes });
     return episodes;
   }
 
@@ -11881,6 +11895,71 @@ function seekMeasureRecordText() {
     });
   }
 
+  /**
+   * Fold a string for the episode filter: lowercase, and the Swedish letters
+   * reduced to their base form.
+   *
+   * Without this, typing "dokumentar" finds nothing in "P3 Dokumentär" — the
+   * tester's own example — because `å`/`ä`/`ö` are distinct code points, not
+   * accented `a`/`o`. `é` is folded too: SR titles carry names like "André".
+   */
+  function foldForSearch(s) {
+    return String(s == null ? '' : s)
+      .toLowerCase()
+      .replace(/[åä]/g, 'a')
+      .replace(/ö/g, 'o')
+      .replace(/é/g, 'e');
+  }
+
+  /**
+   * WS96: a free-text filter above an episode list.
+   *
+   * OWNER (relaying the tester), 2026-11-30: "on the cards for podcast episodes
+   * ... a free text filtering box on top that narrows down the episode list
+   * when many in the list. P3 dokumentär has 400 of them ... and some old ones
+   * are hard to find when scrolling."
+   *
+   * `entries` is `[{ row, haystack }]`, built by the caller as it creates the
+   * rows. The rows are built ONCE and shown/hidden, never rebuilt per
+   * keystroke: a rebuild would drop every long-press handler and re-run the
+   * whole row construction on each character typed.
+   *
+   * The box is mounted ABOVE `.card-list`, inside `.card-body` — NOT in the
+   * sticky band. The band and every descendant carry `touch-action: none`
+   * (WS55/WS63), which is what makes swipe-to-close reliable; an input inside
+   * it would lose native text selection and scrolling on iOS.
+   *
+   * Shown for every list, with no length threshold. A threshold would make the
+   * box appear and disappear for reasons the owner cannot see, and one 44px row
+   * is cheaper than that question.
+   */
+  function mountEpisodeFilter(body, list, entries) {
+    const input = el('input', {
+      class: 'search-input episode-filter', type: 'search',
+      placeholder: 'Filtrera avsnitt…', 'aria-label': 'Filtrera avsnitt',
+      autocomplete: 'off', autocorrect: 'off', autocapitalize: 'none', spellcheck: 'false',
+    });
+    // A distinct message from "Inga avsnitt hittades.": the list is not empty,
+    // the filter is simply too narrow. Saying "no episodes" would be a claim
+    // the data does not support.
+    const noMatch = el('div', { class: 'state-msg', text: 'Inga avsnitt matchar filtret.' });
+    noMatch.hidden = true;
+    body.insertBefore(el('div', { class: 'episode-filter-wrap' }, input), list);
+    body.insertBefore(noMatch, list);
+    input.addEventListener('input', () => {
+      const q = foldForSearch(input.value.trim());
+      let shown = 0;
+      for (const { row, haystack } of entries) {
+        const hit = !q || haystack.includes(q);
+        row.hidden = !hit;
+        if (hit) shown++;
+      }
+      noMatch.hidden = shown > 0;
+      list.hidden = shown === 0;
+    });
+    return input;
+  }
+
   function openPodcastCard(pod) {
     // An external podcast has no SR programme id, so the SR endpoint below
     // would 404. Split FIRST, before any SR call is made -- otherwise an
@@ -11897,18 +11976,41 @@ function seekMeasureRecordText() {
         addStarToHeader(header, buildFavStarButton(pod, 'podcasts', 'sr'));
         body.appendChild(el('div', { class: 'card-loading', text: 'Hämtar avsnitt…' }));
         (async () => {
-          let eps = [];
-          for (const page of [1, 2]) {
-            const data = await apiFetch(`${SR_API}/episodes/index?format=json&programid=${pod.id}&size=10&page=${page}`);
-            eps = Array.isArray(data?.episodes) ? data.episodes : [];
-            if (eps.length) break;
-          }
+          // WS96: the WHOLE episode list, in ONE request.
+          //
+          // The card used to fetch `size=10&page=1` (with page 2 as a retry),
+          // i.e. ten rows. A filter over ten rows cannot find an old episode,
+          // which is the entire request — so the list had to become complete
+          // before the box could mean anything.
+          //
+          // MEASURED against api.sr.se, 2026-11-30, with `Origin` set and
+          // `--compressed`: `pagination=false` returns the complete list in one
+          // response and is NOT capped at the page size — P3 Dokumentär
+          // (programid 2519) returns all 681 rows, 175 KB on the wire, ~1.1 s.
+          // The worst case across 348 `haspod` programmes is 447 KB / ~1.0 s
+          // (programid 2024), comfortably inside FETCH_TIMEOUT_MS (10 s).
+          //
+          // The server DOES cap at 1600 rows for very large feeds (33 of the
+          // 348 programmes hit it). That is SR's limit, not a number chosen
+          // here, and it is stated rather than hidden: the oldest episodes of
+          // those feeds are not in the response at all.
+          //
+          // There is no server-side text search to use instead: `search=`,
+          // `q=`, `title=` and `filter=` all returned the identical unfiltered
+          // 681 hits, so the filtering has to be client-side.
+          //
+          // The rows are built ONCE and the filter shows/hides them. Rebuilding
+          // per keystroke would drop every long-press handler and re-run the
+          // whole construction on each character typed.
+          const data = await apiFetch(`${SR_API}/episodes/index?format=json&programid=${pod.id}&pagination=false`);
+          const eps = Array.isArray(data?.episodes) ? data.episodes : [];
           body.textContent = '';
           if (!eps.length) {
             body.appendChild(el('div', { class: 'state-msg', text: 'Inga avsnitt hittades.' }));
             return;
           }
           const list = el('div', { class: 'card-list', role: 'list' });
+          const entries = [];
           for (const ep of eps) {
             const { audioUrl, duration } = episodeAudioFields(ep);
             const row = el('button', {
@@ -11952,8 +12054,17 @@ function seekMeasureRecordText() {
               url: ep.url || null,
             }, pod, playArgs));
             list.appendChild(row);
+            // WS96: the filter's haystack is the row's own text plus the
+            // description, so a search can match a word that is not in the
+            // title. Built here, where the row is built, so the two cannot
+            // drift apart.
+            entries.push({
+              row,
+              haystack: foldForSearch(`${ep.title || ''} ${ep.description || ''}`),
+            });
           }
           body.appendChild(list);
+          mountEpisodeFilter(body, list, entries);
         })().catch(() => {
           body.textContent = '';
           body.appendChild(el('div', { class: 'state-msg', text: 'Avsnitten kunde inte hämtas.' }));
@@ -11974,7 +12085,7 @@ function seekMeasureRecordText() {
         addStarToHeader(header, buildFavStarButton(pod, 'podcasts', 'itunes'));
         body.appendChild(el('div', { class: 'card-loading', text: 'Hämtar avsnitt…' }));
         (async () => {
-          const eps = await extEpisodes(pod.id);
+          const eps = await extEpisodes(pod.id, EXT_EPISODE_LIMIT_CARD);
           body.textContent = '';
           // Worded as "none found", NOT "not found": a bad collectionId
           // returns HTTP 200 with resultCount 0, i.e. an empty list, and
@@ -11985,6 +12096,7 @@ function seekMeasureRecordText() {
             return;
           }
           const list = el('div', { class: 'card-list', role: 'list' });
+          const entries = [];
           for (const ep of eps) {
             const row = el('button', {
               class: `card-row${ep.audioUrl ? '' : ' no-audio'}`,
@@ -12026,8 +12138,14 @@ function seekMeasureRecordText() {
               url: ep.link || null,
             }, pod, playArgs));
             list.appendChild(row);
+            // WS96: same filter, same haystack rule as the SR card.
+            entries.push({
+              row,
+              haystack: foldForSearch(`${ep.title || ''} ${ep.description || ''}`),
+            });
           }
           body.appendChild(list);
+          mountEpisodeFilter(body, list, entries);
         })().catch(() => {
           body.textContent = '';
           body.appendChild(el('div', { class: 'state-msg', text: 'Avsnitten kunde inte hämtas.' }));
