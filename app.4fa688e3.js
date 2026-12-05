@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'd2afdcf';
+  const APP_BUILD = 'dae8979';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -3027,19 +3027,52 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // the SAME timeline through the SAME dedupe-by-start-time rule, so a song the
   // poll already knows is not duplicated, and the poll keeps writing the
   // on-air fields exactly as before.
-  const dayPlaylistCache = new Map(); // "channelId|date" -> true (fetched)
+  // ---- WS109 (owner, 2026-12-05): ONE ATTEMPT WAS NOT ENOUGH ----
+  // OWNER: "the album cover to attached song shows randomly, so it is
+  // apparently in the search result but it is annoying that it is so flaky in
+  // the app that i can't be sure found artcovers are shown at all times."
+  //
+  // MEASURED, and this was the cause. The day playlist was fetched ONCE per
+  // page load, and the cache was set BEFORE the await:
+  //
+  //     if (dayPlaylistCache.has(key)) return;
+  //     dayPlaylistCache.set(key, true);   // <-- before the request
+  //     const data = await apiFetch(...);
+  //     if (seq !== nowPlayingSeq) return; // <-- superseded: nothing retries
+  //
+  // So a single attempt that was SUPERSEDED (the seq guard fires whenever a
+  // second poll starts, which happens on every channel tap and every seek) or
+  // that FAILED (one flaky request) marked the day as done forever. The
+  // timeline then stayed empty for the rest of the session, every historical
+  // position resolved no song, and no cover could be looked up -- which is
+  // exactly "found covers are not shown at all times".
+  //
+  // MEASURED: after a reload the request IS made; on a later channel tap it is
+  // NOT, because the first attempt had already poisoned the cache.
+  //
+  // THE FIX: the cache records SUCCESS, not an attempt. A superseded or failed
+  // attempt leaves the key unset so the next poll tries again. A short
+  // in-flight guard stops two polls racing the same request, and it is cleared
+  // in `finally` so a failure cannot wedge it.
+  const dayPlaylistCache = new Map(); // "channelId|date" -> true (SUCCEEDED)
+  const dayPlaylistInFlight = new Set(); // "channelId|date" (request running)
   async function fetchDayPlaylist(channelId, seq) {
     if (!channelId) return;
     const date = localDateStr();
     const key = `${channelId}|${date}`;
-    if (dayPlaylistCache.has(key)) return;
-    dayPlaylistCache.set(key, true); // set BEFORE the await: one attempt per day
+    if (dayPlaylistCache.has(key)) return; // already have the day
+    if (dayPlaylistInFlight.has(key)) return; // a request is already running
+    dayPlaylistInFlight.add(key);
     try {
       const data = await apiFetch(
         `${SR_API}/playlists/getplaylistbychannelid?id=${channelId}&format=json&size=100&date=${date}`);
-      if (seq !== nowPlayingSeq) return; // channel changed meanwhile
+      // A superseded response is DISCARDED but must not mark the day as done:
+      // the next poll has to try again, or the timeline stays empty.
+      if (seq !== nowPlayingSeq) return;
       const songs = Array.isArray(data?.song) ? data.song : [];
       if (!songs.length) return;
+      // Only now is the day genuinely fetched.
+      dayPlaylistCache.set(key, true);
       let added = 0;
       for (const s of songs) {
         const startMs = parseSrDate(s.starttimeutc);
@@ -3067,6 +3100,13 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       // thing the owner was actually looking at.
       resolveMetadataForPosition(state.current);
     } catch { /* the day playlist is an enhancement; the poll still works */ }
+    finally {
+      // ALWAYS release the in-flight guard, on every path. Without this a
+      // single failure would wedge the key and the day would never be fetched
+      // -- the same class of defect as the cache-before-await bug above, just
+      // moved one line down.
+      dayPlaylistInFlight.delete(key);
+    }
   }
 
   async function fetchNowPlaying(channelId, seq) {
@@ -8978,7 +9018,6 @@ function seekMeasureRecordText() {
     const prevProgramBtn = isDvr ? el('button', {
       class: 'player-btn dvr-program-btn', type: 'button',
       'aria-label': 'Till föregående programs start',
-      style: 'display:none;',
       html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>',
     }) : null;
 
@@ -9000,7 +9039,14 @@ function seekMeasureRecordText() {
     const nextProgramBtn = isDvr ? el('button', {
       class: 'player-btn dvr-program-btn', type: 'button',
       'aria-label': 'Till nästa programs start',
-      style: 'display:none;',
+      // ---- WS109: NOT BUILT HIDDEN ----
+      // It used to be built `display:none` and revealed by `syncNext`. But
+      // `syncNext` is only CALLED when `prevEvAtBind` is truthy, so on a
+      // channel with no preceding programme the button was never revealed and
+      // the row was missing it for the whole session. Measured in the browser:
+      // 1 of 2 programme buttons visible. It is now always in the row and
+      // DISABLED until `syncNext` gives it an action.
+      disabled: true,
       html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>',
     }) : null;
 
@@ -9267,8 +9313,16 @@ function seekMeasureRecordText() {
           currentTimeAtBind: Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : null,
           scheduleLength: Array.isArray(schedule) ? schedule.length : null,
         };
+        // ---- WS109: THE BACKWARD BUTTON IS ALWAYS IN THE ROW ----
+        // It used to be built `display:none` and revealed only if a preceding
+        // programme existed AT BIND TIME. So on a channel whose schedule had
+        // not resolved yet, the row was missing a button and then gained one
+        // later -- the same shape-changing transport the owner reported on the
+        // forward side. It is now always present and DISABLED when there is
+        // nowhere to go, so the row never changes shape.
+        prevProgramBtn.style.display = '';
         if (prevEvAtBind) {
-          prevProgramBtn.style.display = '';
+          prevProgramBtn.disabled = false;
           prevProgramBtn._srMode = 'programme';
           // ---- WS93: RECORD THE PRESS. ----
           // Only the FORWARD button called recordSkipPress(), so a press of
@@ -9300,6 +9354,13 @@ function seekMeasureRecordText() {
           };
           goPrev._srMode = 'programme';
           prevProgramBtn.onclick = goPrev;
+        } else {
+          // No preceding programme: the button stays in the row, disabled, so
+          // the transport never changes shape (WS109).
+          prevProgramBtn.disabled = true;
+          prevProgramBtn.title = 'Inget tidigare program';
+          prevProgramBtn.setAttribute('aria-label', 'Inget tidigare program');
+          prevProgramBtn.onclick = null;
         }
         const syncNext = () => {
           // ---- WS7 FIX: the NEAREST started boundary, not the first one ----
@@ -9362,6 +9423,7 @@ function seekMeasureRecordText() {
             };
             goNext._srMode = 'programme';
             nextProgramBtn.onclick = goNext;
+            nextProgramBtn.disabled = false;
           } else if (behindLive) {
             // No started boundary ahead of the playhead, but behind live: go to
             // live. Before WS4 this case HID the button entirely, leaving no
@@ -9377,9 +9439,33 @@ function seekMeasureRecordText() {
             };
             goLive._srMode = 'direct';
             nextProgramBtn.onclick = goLive;
+            nextProgramBtn.disabled = false;
           } else {
-            // Already live: hide it, so there is no button that does nothing.
-            nextProgramBtn.style.display = 'none';
+            // ---- WS109 (owner, 2026-12-05): DO NOT HIDE IT AT THE EDGE ----
+            // OWNER: "the programme skip buttons on the album view disappeared
+            // when i had clicked multiple times on the +15 s button."
+            //
+            // MEASURED, and it is a regression I introduced. Pressing +15 s
+            // repeatedly walks the playhead to the live edge. At the edge this
+            // branch set `display: none`, so the forward button VANISHED --
+            // and because `syncNext` runs on every `timeupdate`, it vanished
+            // and came back as the playhead drifted. The owner saw the row
+            // change shape under his finger.
+            //
+            // WHY IT WAS HIDDEN: "so there is no button that does nothing". At
+            // the live edge there is no later programme to skip to, so the
+            // button had no action. That reasoning is sound about the ACTION
+            // and wrong about the LAYOUT: a transport row that loses a button
+            // when you press its neighbour is a row you cannot aim at.
+            //
+            // THE FIX keeps both properties. The button stays in the row, so
+            // the layout is stable, and it is DISABLED rather than removed, so
+            // it still cannot do anything. A disabled control is honest; a
+            // disappearing one is not.
+            nextProgramBtn.style.display = '';
+            nextProgramBtn.disabled = true;
+            nextProgramBtn.title = 'Inget senare program';
+            nextProgramBtn.setAttribute('aria-label', 'Inget senare program');
             nextProgramBtn.onclick = null;
           }
           // Expose the inputs the branch decision used, for the snapshot.
@@ -9393,7 +9479,14 @@ function seekMeasureRecordText() {
             liveEdgeWallMs: liveEdgeWallMs(),
           };
         };
-        if (prevEvAtBind) syncNext();
+        // ---- WS109: ALWAYS RUN IT ONCE ----
+        // `syncNext` used to be called only when a preceding programme existed
+        // at bind time. That left the forward button with no action AND no
+        // label on every other channel, and it is the same "a gate that reads
+        // a value nothing has written yet cannot fire" shape as WS21/WS26.
+        // Running it once unconditionally gives the button its real state
+        // immediately; the `timeupdate` listener keeps it fresh afterwards.
+        syncNext();
         // Keep next-button state fresh as playback moves. Paired with the
         // synchronous removal above, so exactly one such listener is ever
         // attached to audioEl.
