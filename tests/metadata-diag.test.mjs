@@ -804,9 +804,27 @@ test('WS1: no user-visible programme-skip behaviour was dropped', () => {
     'the behind-live test must survive');
   assert.ok(/cur\.seekableEnd - \(audioEl\.currentTime \|\| 0\) > 60/.test(PROGRAM_SKIP_CODE),
     'the >60s behind-live threshold must survive');
-  assert.ok(/nextProgramBtn\.style\.display = '';/.test(PROGRAM_SKIP_CODE)
-    && /nextProgramBtn\.style\.display = 'none';/.test(PROGRAM_SKIP_CODE),
-    'both button-visibility branches must survive');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05, WS109 ----
+  // WHAT IT USED TO SAY: both branches must exist, one showing the button and
+  // one setting `display: 'none'`.
+  //
+  // WHY IT CHANGED: the owner reported "the programme skip buttons on the album
+  // view disappeared when i had clicked multiple times on the +15 s button".
+  // MEASURED: pressing +15 s repeatedly walks the playhead to the live edge, and
+  // the `display: 'none'` branch then REMOVED the forward button -- so the
+  // transport row changed shape under his finger, on every `timeupdate`.
+  //
+  // THE PROPERTY IT PROTECTED IS KEPT. The requirement was "there must be no
+  // button that does nothing". That still holds: the button is now DISABLED
+  // rather than removed, which is the same guarantee without the layout jump.
+  // Asserted both ways -- the row must keep the button, and it must be disabled.
+  assert.ok(/nextProgramBtn\.style\.display = '';/.test(PROGRAM_SKIP_CODE),
+    'the button must stay in the row, so the transport never changes shape');
+  assert.ok(/nextProgramBtn\.disabled = true;/.test(PROGRAM_SKIP_CODE),
+    'and it must be DISABLED when it has no action, so it still does nothing');
+  assert.ok(!/nextProgramBtn\.style\.display = 'none';/.test(PROGRAM_SKIP_CODE),
+    'the button must never be removed from the row -- that is the regression the '
+    + 'owner reported');
   assert.ok(/nextProgramBtn\.title = nextEv\.title \|\| 'Nästa program';/.test(PROGRAM_SKIP_CODE),
     'the button title must survive');
   // Assert the seek TARGETS, not the handler syntax. WS6 replaced the inline
@@ -843,11 +861,24 @@ test('WS1: no user-visible programme-skip behaviour was dropped', () => {
   assert.ok(/nextProgramBtn\.onclick = goNext;/.test(PROGRAM_SKIP_CODE)
     && /const goNext = \(\) => \{\s*recordSkipPress\(nextEv\.startMs\);\s*seekToProgramTime\(nextEv\.startMs\);\s*\};/.test(PROGRAM_SKIP_CODE),
     'the next-programme button must still seek to nextEv.startMs');
-  // TASK 06 renamed the bind-time value to `prevEvAtBind`; the property — the
-  // forward button gets one initial sync once a previous boundary exists — is
-  // unchanged.
-  assert.ok(/if \(prevEvAtBind\) syncNext\(\);/.test(PROGRAM_SKIP_CODE),
-    'the initial sync call must survive');
+  // ---- WS109 SUPERSEDES THIS, AND THE OLD FORM WAS THE DEFECT ----
+  // TASK 06 renamed the bind-time value to `prevEvAtBind`, and the property was
+  // stated as "the forward button gets one initial sync ONCE A PREVIOUS
+  // BOUNDARY EXISTS". That condition is what broke it: `syncNext` is the only
+  // thing that gives the forward button its action and its label, so on a
+  // channel with no preceding programme it never ran and the button stayed at
+  // its built `display:none` for the whole session. MEASURED in the browser:
+  // 1 of 2 programme buttons visible, and pressing +15 s to the live edge left
+  // the forward one hidden.
+  //
+  // The property is now STRONGER, not weaker: the initial sync is
+  // UNCONDITIONAL. Asserted positively, and the old gated form is asserted
+  // ABSENT so a revert cannot pass.
+  assert.ok(/\bsyncNext\(\);\s*metaDiagCountAdd\('timeupdate'\)/.test(PROGRAM_SKIP_CODE),
+    'the initial sync call must survive, and must be UNCONDITIONAL');
+  assert.ok(!/if \(prevEvAtBind\) syncNext\(\);/.test(PROGRAM_SKIP_CODE),
+    'the initial sync must NOT be gated on a preceding programme: that gate is '
+    + 'what left the forward button hidden on channels that have none');
   // The catch body is asserted on CODE, so only the statement shape remains —
   // its explanatory comment is stripped. What matters is that the promise is
   // still terminated and the buttons are left hidden on failure.
@@ -1617,8 +1648,16 @@ test('WS3 Part 3: the verified-correct MediaSession code is untouched', () => {
 // =====================================================================
 
 const SEEK_BY = stripComments(region('function seekBy(deltaSeconds)', '// Fetch today', APP_JS));
+// ---- WS109: THE END MARKER MOVED, AND THE REASON IS THE FIX ----
+// This region used to end at `if (prevEvAtBind) syncNext();`. That line WAS the
+// defect: `syncNext` is the only thing that gives the forward programme button
+// its state, and gating it on a preceding programme left the button with no
+// action and no label on every channel that had none. Measured in the browser:
+// 1 of 2 programme buttons visible. The call is now unconditional, so the
+// region ends at the listener registration that follows it. The assertions
+// below are unchanged and still run against the same function body.
 const SYNC_NEXT = stripComments(region(
-  'const syncNext = () => {', 'if (prevEvAtBind) syncNext();', APP_JS));
+  'const syncNext = () => {', "metaDiagCountAdd('timeupdate');", APP_JS));
 const DVR_BAR = stripComments(region(
   "class: 'seek-bar dvr-bar'", '// Drag state', APP_JS));
 
@@ -1653,10 +1692,22 @@ test('WS4 Item 1: the skip button becomes "Till Direkt" when behind live with no
     'the programme-skip title must be unchanged');
   assert.ok(SYNC_NEXT.includes("nextProgramBtn.setAttribute('aria-label', 'Till nästa programs start')"),
     "the skip case must set its own aria-label, distinct from 'Till Direkt'");
-  // NOT behind live must still hide it — no button that does nothing.
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05, WS109 ----
+  // WHAT IT USED TO SAY: not behind live must still HIDE the button.
+  //
+  // WHY IT CHANGED: hiding it is the regression. Pressing +15 s repeatedly
+  // reaches the live edge, and the button vanished -- the owner's "the
+  // programme skip buttons on the album view disappeared when i had clicked
+  // multiple times on the +15 s button".
+  //
+  // THE PROPERTY IT PROTECTED IS KEPT: "no button that does nothing". The
+  // button is now DISABLED instead of removed, which is the same guarantee
+  // without the row changing shape.
   const hideBranch = SYNC_NEXT.slice(SYNC_NEXT.lastIndexOf('else {'));
-  assert.ok(hideBranch.includes("nextProgramBtn.style.display = 'none'"),
-    'the button must still be hidden when already live');
+  assert.ok(hideBranch.includes('nextProgramBtn.disabled = true'),
+    'the button must be DISABLED when already live, so it still does nothing');
+  assert.ok(!hideBranch.includes("nextProgramBtn.style.display = 'none'"),
+    'and it must NOT be removed from the row');
   assert.ok(!hideBranch.includes('seekToLive'),
     'the hidden branch must not wire a live action');
   // The owner explicitly rejected a separate live button.
@@ -2606,10 +2657,12 @@ test('WS5b Item 4: nothing out of scope changed', () => {
 // The snapshot helper and the syncNext body, as CODE.
 const NEXT_DIAG = stripComments(region(
   'function metaDiagNextProgram()', '// Build the snapshot.', APP_JS));
+// WS109: the end marker moved because the gated call WAS the defect. See the
+// note on SYNC_NEXT above; the assertions are unchanged.
 const SYNC_WS6 = stripComments(region(
-  'const syncNext = () => {', 'if (prevEvAtBind) syncNext();', APP_JS));
+  'const syncNext = () => {', "metaDiagCountAdd('timeupdate');", APP_JS));
 const SCHED_FETCH = stripComments(region(
-  'fetchSchedule(cur.id).then((schedule) => {', 'if (prevEvAtBind) syncNext();', APP_JS));
+  'fetchSchedule(cur.id).then((schedule) => {', "metaDiagCountAdd('timeupdate');", APP_JS));
 
 test('WS6 Part 1: the snapshot exposes the programme-skip button', () => {
   // Present in the `dom` section, so one snapshot carries it.
@@ -2790,7 +2843,7 @@ const SKIP_PRESS = stripComments(region(
   'function recordSkipPress(programmeStartMs)', 'function seekToProgramTime(startMs)',
   APP_JS));
 const SYNC_WS7 = stripComments(region(
-  'const syncNext = () => {', 'if (prevEvAtBind) syncNext();', APP_JS));
+  'const syncNext = () => {', "metaDiagCountAdd('timeupdate');", APP_JS));
 const POS_MS_WS7 = stripComments(region(
   'const posMs = () => {', 'const prevEv = programBoundary', APP_JS));
 
@@ -2824,7 +2877,7 @@ test('WS7: the forward lookup returns the NEAREST started boundary, not the firs
   // region. Slicing the wrong span is how an assertion silently stops checking
   // anything.
   const SCHED_WS7 = stripComments(region(
-    'fetchSchedule(cur.id).then((schedule) => {', 'if (prevEvAtBind) syncNext();', APP_JS));
+    'fetchSchedule(cur.id).then((schedule) => {', "metaDiagCountAdd('timeupdate');", APP_JS));
   assert.ok(PREV_LOOKUP_REQUIREMENT.test(SCHED_WS7),
     'the previous-programme lookup must be untouched (WS42: named position arg)');
 });
@@ -2983,7 +3036,7 @@ test('WS9: out of scope -- every seek function and the DVR constants are byte-id
     'the out-of-window toast must be untouched in WS9');
   assert.ok(/if \(target < start\) \{/.test(SPT), 'the out-of-window guard must be byte-identical');
   // The programme-skip lookup and its window-free semantics are unchanged.
-  const SYNC = stripComments(region('const syncNext = () => {', 'if (prevEvAtBind) syncNext();', APP_JS));
+  const SYNC = stripComments(region('const syncNext = () => {', "metaDiagCountAdd('timeupdate');", APP_JS));
   assert.ok(/ev\.startMs > playheadMs\s*\n?\s*&& ev\.startMs <= nowMs/.test(SYNC),
     'the programme-skip lookup must be byte-identical (not fixed in WS9)');
   // posMs and liveEdgeWallMs unchanged.
@@ -3263,7 +3316,7 @@ test('WS10: out of scope -- playback, seek, metadata and DVR are byte-identical'
     'the superseded guard must be unchanged');
   assert.ok(/keep\(pl\.previoussong\)/.test(APP_CODE), 'the song timeline must be unchanged');
   // The skip lookup and its guards.
-  const SYNC = stripComments(region('const syncNext = () => {', 'if (prevEvAtBind) syncNext();', APP_JS));
+  const SYNC = stripComments(region('const syncNext = () => {', "metaDiagCountAdd('timeupdate');", APP_JS));
   assert.ok(/ev\.startMs > playheadMs\s*\n?\s*&& ev\.startMs <= nowMs/.test(SYNC),
     'the programme-skip lookup must be byte-identical');
   const SPT = stripComments(region('function seekToProgramTime(startMs)', "['waiting', 'stalled'].forEach", APP_JS));
@@ -3693,7 +3746,7 @@ test('WS11: out of scope -- every seek and position function is byte-identical',
   // The WS9 position machinery and the working skip lookup are untouched.
   assert.ok(/function playheadWallMs\(\)/.test(APP_CODE), 'playheadWallMs must be untouched');
   assert.ok(/function pickByPosition\(entries, atMs\)/.test(APP_CODE), 'pickByPosition must be untouched');
-  const SYNC = stripComments(region('const syncNext = () => {', 'if (prevEvAtBind) syncNext();', APP_JS));
+  const SYNC = stripComments(region('const syncNext = () => {', "metaDiagCountAdd('timeupdate');", APP_JS));
   assert.ok(/ev\.startMs > playheadMs\s*\n?\s*&& ev\.startMs <= nowMs/.test(SYNC),
     'the programme-skip lookup must be byte-identical -- the button works');
   assert.ok(PREV_LOOKUP_REQUIREMENT.test(APP_CODE),

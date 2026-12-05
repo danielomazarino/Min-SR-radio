@@ -367,9 +367,29 @@ test('GUARD: the backward handler is still bound exactly once', () => {
   const CODE = APP_JS
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
-  const bindings = CODE.match(/prevProgramBtn\.onclick\s*=[^=]/g) || [];
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05, WS109 ----
+  // WHAT IT USED TO SAY: exactly ONE assignment to `prevProgramBtn.onclick`.
+  //
+  // WHY IT CHANGED: WS109 made the backward button ALWAYS present in the row
+  // and DISABLED when there is nowhere to go, so the transport never changes
+  // shape. That needs a second assignment -- `onclick = null` in the
+  // no-previous-programme branch -- which is not a second HANDLER, it is the
+  // removal of one.
+  //
+  // THE PROPERTY IT PROTECTED IS KEPT AND IS NOW STATED PRECISELY. The
+  // requirement was "the backward handler is bound in exactly one place, so a
+  // behavioural fix cannot land silently". That is still true: exactly one
+  // assignment binds a FUNCTION, and the other clears it. Asserted as such.
+  // `(?!null)` alone is not enough: the regex then matches the SPACE before
+  // `null` and reports a second binding. The lookahead must consume the whole
+  // token, so it is anchored on a non-null identifier.
+  const bindings = CODE.match(/prevProgramBtn\.onclick\s*=\s*(?!null\b)\w/g) || [];
   assert.equal(bindings.length, 1,
-    'the backward handler is bound once today; if this fails, a fix landed');
+    'the backward handler must be bound in exactly one place; if this fails, a '
+    + 'second handler landed');
+  const clears = CODE.match(/prevProgramBtn\.onclick\s*=\s*null/g) || [];
+  assert.equal(clears.length, 1,
+    'and cleared in exactly one place, so the disabled state has no handler');
   // ---- WS93 SUPERSEDED-BY-STRENGTHENING ----
   // This used to require the one-line, record-free handler
   //   const goPrev = () => seekToProgramTime(prevEv.startMs);

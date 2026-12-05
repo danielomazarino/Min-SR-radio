@@ -389,3 +389,105 @@ test('WS108 2: the pill does not claim LIVE while the stream is behind', () => {
     'the delay must not be added to the playhead arithmetic -- it widens the '
     + 'LIVE window, it does not move the playhead');
 });
+
+// ============================================================================
+// WS109 (owner, 2026-12-05): "the programme skip buttons on the album view
+// disappeared when i had clicked multiple times on the +15 s button."
+// And: "the album cover ... shows randomly ... i can't be sure found artcovers
+// are shown at all times."
+// ============================================================================
+
+test('WS109 1: the transport row never changes shape', () => {
+  // THE FAILURE THIS CATCHES: pressing +15 s repeatedly walks the playhead to
+  // the live edge, and the `display: 'none'` branch then REMOVED the forward
+  // programme-skip button. `syncNext` runs on every `timeupdate`, so the row
+  // changed shape under the owner's finger.
+  //
+  // MEASURED before the fix: 1 of 2 skip buttons visible, and the forward one
+  // flickering as the playhead drifted.
+  const body = fnDecl('renderPlayer');
+  const skip = body.slice(body.indexOf('const syncNext = () => {'));
+  assert.ok(skip.length > 0, 'syncNext must exist');
+  assert.ok(!/nextProgramBtn\.style\.display = 'none'/.test(skip),
+    'the forward button must never be removed from the row -- that is the '
+    + 'regression the owner reported');
+  assert.ok(/nextProgramBtn\.disabled = true/.test(skip),
+    'it must be DISABLED when it has no action, so it still does nothing');
+  // Scoped to the goLive branch: `disabled = false` also appears in the
+  // programme branch, so a function-wide check passed when the mutation
+  // removed it from the branch that actually needs it.
+  const goLiveBranch = skip.slice(skip.indexOf("goLive._srMode = 'direct'"),
+    skip.indexOf('} else {', skip.indexOf("goLive._srMode = 'direct'")));
+  assert.ok(goLiveBranch.length > 0, 'the goLive branch must exist');
+  assert.ok(/nextProgramBtn\.disabled = false/.test(goLiveBranch),
+    'the forward button must be RE-ENABLED in the goLive branch, or it stays '
+    + 'dead after the playhead leaves the live edge');
+  // The backward button must be present from the start, not revealed later.
+  // Asserted on the CONSTRUCTION, not on the whole function: a mutation that
+  // merely moved the reveal line still passed the function-wide check.
+  const prevDecl = body.slice(body.indexOf('const prevProgramBtn = isDvr'),
+    body.indexOf('const playPause = el('));
+  assert.ok(prevDecl.length > 0, 'the backward button declaration must exist');
+  // Asserted POSITIVELY: the declaration must not carry a `style` at all, and
+  // the reveal must be unconditional. A negative check for `display:'none'`
+  // passed when the mutation simply DELETED the style line, which is the same
+  // defect by another route.
+  assert.ok(!/style:/.test(prevDecl),
+    'the backward button must not be BUILT with an inline style, or the row '
+    + 'gains a button once the schedule resolves');
+  assert.ok(/prevProgramBtn\.style\.display = '';\s*\n\s*if \(prevEvAtBind\)/.test(body),
+    'the reveal must be UNCONDITIONAL, before the prevEvAtBind check');
+  assert.ok(/prevProgramBtn\.disabled = true/.test(body),
+    'it must be disabled when there is no preceding programme');
+
+  // ---- THE FORWARD BUTTON, SAME DEFECT, FOUND IN THE BROWSER ----
+  // MEASURED after the first version of this fix: pressing +15 s to the live
+  // edge still left the forward button at `display: none`, because it was
+  // BUILT hidden and `syncNext` -- the only thing that reveals it -- was
+  // called only when `prevEvAtBind` was truthy. On a channel with no preceding
+  // programme it therefore never ran, and the row was missing the button for
+  // the whole session. The source-text guard above passed throughout.
+  const nextDecl = body.slice(body.indexOf('const nextProgramBtn = isDvr'),
+    body.indexOf('const fwdBtn = el('));
+  assert.ok(nextDecl.length > 0, 'the forward button declaration must exist');
+  assert.ok(!/style:/.test(nextDecl),
+    'the forward button must not be BUILT with an inline style, or it stays '
+    + 'hidden on any channel where syncNext is never called');
+  assert.ok(/disabled: true/.test(nextDecl),
+    'and it must start DISABLED, so it cannot be pressed before it has an action');
+  // The unconditional first run. `if (prevEvAtBind) syncNext();` is the exact
+  // shape that left the button dead.
+  assert.ok(!/if \(prevEvAtBind\) syncNext\(\);/.test(body),
+    'syncNext must run unconditionally once, or the forward button has no '
+    + 'state on a channel with no preceding programme');
+  // Anchored on CODE, not on a comment: `fnDecl` returns the comment-stripped
+  // source, so a comment-anchored pattern can never match.
+  assert.ok(/\bsyncNext\(\);\s*metaDiagCountAdd\('timeupdate'\)/.test(body),
+    'syncNext must be called once before the timeupdate listener is attached');
+});
+
+test('WS109 2: the day playlist is retried, not attempted once', () => {
+  // THE FAILURE THIS CATCHES: the cache was set BEFORE the await, so a single
+  // attempt that was SUPERSEDED (the seq guard fires on every channel tap and
+  // every seek) or that FAILED marked the day as done forever. The timeline
+  // then stayed empty for the session, every historical position resolved no
+  // song, and no cover could be looked up -- the owner's "found covers are not
+  // shown at all times".
+  //
+  // MEASURED: after a reload the request IS made; on a later channel tap it is
+  // NOT, because the first attempt had poisoned the cache.
+  const body = fnDecl('fetchDayPlaylist');
+  // The success marker must come AFTER the supersede check, not before the
+  // request.
+  const cacheSet = body.indexOf('dayPlaylistCache.set(key, true)');
+  const seqCheck = body.indexOf('if (seq !== nowPlayingSeq) return;');
+  assert.ok(cacheSet > seqCheck && seqCheck !== -1,
+    'the day must be marked fetched only AFTER the response is accepted, or a '
+    + 'superseded attempt blocks every retry');
+  // A separate in-flight guard, released on every path.
+  assert.ok(/dayPlaylistInFlight\.add\(key\)/.test(body),
+    'a second poll must not race the same request');
+  assert.ok(/finally\s*\{[\s\S]{0,300}?dayPlaylistInFlight\.delete\(key\)/.test(body),
+    'the in-flight guard must be released in `finally`, or one failure wedges '
+    + 'the key and the day is never fetched');
+});

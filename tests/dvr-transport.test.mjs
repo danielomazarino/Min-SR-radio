@@ -227,11 +227,26 @@ test('program seek: older than the 3-h window → out-of-window (toast, no seek)
   assert.equal(programSeekTarget(startMs, now, 10880, 0), 'out-of-window');
 });
 
-test('schedule fetch degrades gracefully: buttons hidden until schedule resolves', () => {
-  assert.ok(APP_JS.includes("style: 'display:none;'"), 'program buttons start hidden');
+test('schedule fetch degrades gracefully: buttons DISABLED until schedule resolves', () => {
+  // ---- WS109 SUPERSEDES "buttons start hidden" ----
+  // The old assertion was `APP_JS.includes("style: 'display:none;'")`, i.e. it
+  // required the buttons to be BUILT hidden. That is the defect the owner
+  // reported: a button built hidden is only revealed by `syncNext`, and
+  // `syncNext` was gated on a preceding programme existing, so on a channel
+  // with none the forward button never appeared at all. MEASURED in the
+  // browser: 1 of 2 programme buttons visible.
+  //
+  // The property is now STRONGER: the buttons are always in the row and are
+  // DISABLED until the schedule resolves, so the transport never changes shape
+  // and a button that has no action still cannot be pressed.
+  assert.ok(!APP_JS.includes("style: 'display:none;'"),
+    'program buttons must NOT be built hidden -- a hidden button is only '
+    + 'revealed by syncNext, which does not run on every channel');
+  assert.ok(APP_JS.includes('disabled: true'),
+    'program buttons must start DISABLED instead');
   assert.ok(APP_JS.includes('fetchSchedule(cur.id)'), 'schedule fetch wired');
   assert.ok(APP_JS.includes('value = parsed.length ? parsed : null;'),
-    'empty/failed schedule → null (buttons stay hidden)');
+    'empty/failed schedule → null (buttons stay disabled)');
 });
 
 test('schedule fetch uses the SR scheduledepisodes endpoint with channelid+date', () => {
