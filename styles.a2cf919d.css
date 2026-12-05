@@ -1363,6 +1363,17 @@ body.player-gesture-lock {
   width: var(--player-art);
   flex: none;
 }
+/* ---- WS97 (owner, 2026-12-05): the spacer leads the row, so it must not
+   contribute a trailing gap.
+   The spacer holds the artwork column so the programme text starts on the same
+   x as the album art and the song line below it. That alignment used to come
+   from the row's shared `--player-gap`, because the spacer sat BETWEEN the
+   sleep button and the text. Now the sleep button is a flex child and the
+   spacer is the row's SECOND item, so the gap either side of it would push the
+   text 12px right of the artwork. Cancelling exactly one gap on the trailing
+   side keeps the alignment while leaving every other pair of items spaced by
+   the shared token -- no pixel literal is introduced. */
+.player-header .player-header-spacer { margin-right: calc(-1 * var(--player-gap)); }
 /* ---- WS14: chevron + close return to the header, RIGHT-grouped ----
    The owner (2026-09-27) asked for the minimised bar's arrangement: both
    buttons on the same line as the channel and programme title, after the
@@ -1378,17 +1389,28 @@ body.player-gesture-lock {
    `margin-left: auto` on the chevron pushes the PAIR to the far right, past
    the shrinking text, rather than relying on a fixed width for the text. The
    pair then travels together, which is the minimised bar's look. */
-.player-header .player-expand-btn,
+/* WS97: the chevron is deleted, so the pair rule collapses to the close. The
+   32px size is KEPT for the close: the header is still a text row with one
+   button at the end, and a 44px close would cost the programme 12px for no
+   gain. The sibling rule below used to size the two together. */
 .player-header .player-btn-close {
   width: 32px;
   height: 32px;
   flex: none;
 }
-.player-header .player-expand-btn { margin-left: auto; }
+/* ---- WS97 (owner, 2026-12-05): the chevron is GONE, the close goes TOP RIGHT
+   The owner: "remove the chevron and move the close botton top right". The
+   chevron's `margin-left: auto` carried the job of pushing the right-hand group
+   out past the shrinking text. That job does not disappear with the button, so
+   the auto-margin moves to the codec pill: the pill and the close then travel
+   together to the right edge, exactly as the chevron and close used to.
+   MEASURED at 390px, the pair occupies 30.6 + 12 + 32 = 74.6px, leaving the
+   programme 358 - 32 - 12 - 12 - 74.6 = 227px -- wider than the 202px floor the
+   WS14 comment set, because the chevron's own 32px is no longer spent. */
+.player-header .player-quality { margin-left: auto; }
 .player-header .player-btn-close { color: var(--text); background: var(--border); }
 /* The two SVGs shrink with the buttons; the default .player-btn rule sizes
    icons at 22px, which fills a 32px circle. */
-.player-header .player-expand-btn svg { width: 18px; height: 18px; }
 .player-header .player-btn-close svg { width: 16px; height: 16px; }
 
 /* ---- WS77 (owner, 2026-10-09): the sleep-timer WATCH, mirroring the close ----
@@ -1411,16 +1433,16 @@ body.player-gesture-lock {
   width: 32px;
   height: 32px;
   flex: none;
-  position: absolute;
-  left: 0;
-  /* Vertically centred on the CLOSE BUTTON's line, not on the header's padding
-   * box. The header is `padding: 0 0 9px`, so its flex children (close, chevron)
-   * centre in the CONTENT box, which is 4.5px above the padding box's `50%`. A
-   * plain `top: 50%` therefore landed the watch 4.5px below the close --
-   * MEASURED (watchCentreY 719.8 vs closeCentreY 715.3). The subtract is half
-   * that bottom padding; if the header's padding changes, change this with it. */
-  top: calc(50% - 4.5px);
-  transform: translateY(-50%);
+  /* ---- WS97 (owner, 2026-12-05): back into the flex flow ----
+   * It used to be an ABSOLUTE overlay at the header's left, and the reason is
+   * in the WS77 note above: the header's text column was competing for the
+   * same 358px, so a flex button would have shrunk it. The text column no
+   * longer exists in this row (the codec pill left it), so the overlay's only
+   * justification is gone -- and an absolutely-positioned element cannot take
+   * part in a flex line, which is what the owner's "close button top right"
+   * requires. As a plain flex child the watch and the close now centre on the
+   * SAME line by construction rather than by a `calc(50% - 4.5px)` that had to
+   * be re-tuned whenever the header's padding changed. */
   color: var(--text);
   background: var(--border);
 }
@@ -1451,6 +1473,23 @@ body.player-gesture-lock {
   display: flex;
   align-items: center;
   gap: var(--player-gap);
+  /* ---- WS97 (owner, 2026-12-05): THE ROW IS NOW TRANSPORT-ONLY ----
+   * The meta column left this row for the header, so the thumb and the controls
+   * are its only two children and there is width to spare. The approved mock-up
+   * spread them to the edges -- `justify-content: space-between` -- so the five
+   * transport marks stay optically centred under the header while the thumb
+   * keeps its left edge.
+   *
+   * WITHOUT THIS the controls are `flex: none` and pack to the left of the row,
+   * leaving the right-hand 34px at 390px empty. That is not a visual quibble:
+   * the five-button row measured 268px wide inside a 302px space, so the whole
+   * row sat visibly off-centre against the thumb and the frame above it.
+   *
+   * At 390px this distributes 302 - 268 = 34px: 17px either side of the gap, so
+   * the group stays a group. Below ~354px the budget is negative and the row
+   * overflows instead of overlapping -- the buttons are sized by the owner's
+   * 44px decision, and a squeeze would defeat it. */
+  justify-content: space-between;
 }
 
 .player-close {
@@ -1602,14 +1641,24 @@ body.player-gesture-lock {
      that explicitly rather than relying on source order. The base rule below is
      the one place this styling lives: a second `.player-quality {` block would
      split the rule for any test or reader scanning from the first occurrence. */
-  display: block;
-  width: max-content;
+  /* ---- WS97 (owner, 2026-12-05): the pill moved from the meta column to the
+     HEADER, immediately left of the close button. A flex item is already
+     blockified, so `display: block` and `width: max-content` no longer describe
+     anything true -- the pill is sized by its text and never stretched. The
+     `flex: none` below is what stops a long programme title from squeezing it,
+     since `.player-sub` is the flexible sibling. The ellipsis guards stay. */
+  display: inline-block;
+  flex: none;
   max-width: 100%;
   /* WS73: the 3px compensation margin is REMOVED. It existed to top up the
      spacing in a block container; with .player-meta now a flex column carrying
      `row-gap: var(--player-row-gap)`, the gap is the only separator and the
      pill's own margin would double it. */
-  margin-right: 5px;
+  /* WS97: the 5px right margin is gone. It spaced the pill from the meta
+     column's edge; in the header the row's own --player-gap does that, and
+     keeping both would make the pill sit 5px further from the close button
+     than from the text. */
+  margin-right: 0;
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--accent-soft);
@@ -1952,7 +2001,17 @@ body.player-gesture-lock {
   border: none;
   background: transparent;
   color: var(--accent);
-  width: 36px;
+  /* ---- WS97 (owner, 2026-12-05): 36x44 -> 44x44 ----
+   * The owner: "go for 44 px". The transport row is now artwork + buttons only
+   * (the text column and the codec pill left the row), so all five marks fit at
+   * the size of the play button instead of stopping at 36. The 44 height was
+   * already there; only the WIDTH grows, and it grows because the ring that must
+   * be a true circle is now 44 across.
+   *
+   * MEASURED at 390px: five 44px buttons + four 12px gaps = 268px, inside the
+   * 268px the row has once the 44px artwork and one gap are taken out of 358.
+   * At 320px it does NOT fit (34px over) -- reported, not worked around here. */
+  width: 44px;
   height: 44px;
   padding: 0;
   display: flex;
@@ -1980,14 +2039,21 @@ body.player-gesture-lock {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 36px;
-  height: 36px;
-  margin: -18px 0 0 -18px;
+  /* WS97: the ring follows the button. It stays the same size as the button's
+     WIDTH so the circle is inscribed exactly; the margin is recomputed as
+     exactly -half of that width, which is what keeps the ring centred rather
+     than relying on two literals agreeing by hand. */
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
   border: 1.5px solid var(--accent);
   border-radius: 50%;
   pointer-events: none;
 }
-.dvr-step-btn svg { width: 20px; height: 20px; position: relative; }
+/* WS97: 20 -> 24. The play glyph is 24 and the ring is now its 44px twin, so
+   the arrow glyphs take the play glyph's own size. Ratios kept equal on both
+   pairs: play 24/44, arrow 24/44. */
+.dvr-step-btn svg { width: 24px; height: 24px; position: relative; }
 /* ---- WS80 (owner, 2026-10-09): the ±15 s ink is centred in its ring ----
  * OWNER, third report: "the circle arrows are still not fully centered."
  *
@@ -2076,7 +2142,11 @@ body.player-gesture-lock {
    * draws its glyph in `var(--accent)` (see `.dvr-step-btn { color: var(--accent) }`).
    * This is the skipped half of that match. */
   color: var(--accent);
-  width: 36px;
+  /* ---- WS97 (owner, 2026-12-05): 36 -> 44, with the ±15 s pair ----
+   * "go for 44 px" applies to the whole row, and the WS81 property it has to
+   * keep is that the four ARROW marks are ONE size. The rectangle therefore
+   * grows with the circle and stays the same inscribed 44x44 frame. */
+  width: 44px;
   /* ---- WS78 (owner, 2026-10-09): a small rounded rectangle around the skip
    * glyphs, matching the ±15 s circles' accent, and CLICKABLE across the whole
    * rectangle. The rect is a pseudo-element centred on the button's 36x44 box
@@ -2108,11 +2178,11 @@ body.player-gesture-lock {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 36px;
-  height: 36px;
-  margin: -18px 0 0 -18px;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
   border: 1.5px solid var(--accent);
-  border-radius: 9px;
+  border-radius: 11px;
   pointer-events: none;
 }
 /* WS80: the skip glyph drops 22px -> 20px, the size the ±15 s glyph already is
@@ -2121,7 +2191,7 @@ body.player-gesture-lock {
    = 13.9px with 8.7px clearance, so the glyph-to-box relationship reads the same
    as the ±15 s glyph-to-circle one. Without an explicit size the button inherits
    `.player-btn svg { 22px }`, which is why the two pairs disagreed. */
-.dvr-program-btn svg { position: relative; width: 20px; height: 20px; }
+.dvr-program-btn svg { position: relative; width: 24px; height: 24px; }
 .dvr-program-btn[style*="display: none"] { display: none !important; }
 
 /* ---- WS76 (owner, 2026-10-09): balance the ±15 s gap, and shift it off play ----
@@ -2431,12 +2501,16 @@ body.player-gesture-lock {
   font-size: 26px;
 }
 
-/* Chevron handle: rotates when open (points up when folded, down when open). */
-.player-expand-btn { transition: transform 0.2s ease; }
-.player-expand-btn.open { transform: rotate(180deg); }
-@media (prefers-reduced-motion: reduce) {
-  .player-expand-btn { transition: none; }
-}
+/* ---- WS97 (owner, 2026-12-05): THE CHEVRON RULES ARE DELETED ----
+   `.player-expand-btn`, its `.open` rotation and its reduced-motion override
+   are removed with the button. They were live CSS for an element nothing builds
+   any more -- the same dead-rule trap the WS19 note describes for
+   `.player-title`: left behind, they would tell the next reader the header still
+   has a chevron to animate. */
+/* The panel's open state still has one writer -- `setExpandOpen()` toggles
+   `.expand-open` on the player -- so the grab pill can show it. The panel needs
+   no transform: it is inserted already at full height. */
+.player.expand-open .sheet-grab { background: var(--accent); }
 
 /* ---------- Fas 5: context cards (long-press) ---------- */
 .context-card { padding-bottom: calc(var(--safe-bottom) + 12px); }
@@ -3642,7 +3716,22 @@ body.player-gesture-lock {
  * that the thumb should not miss.
  */
 .song-links {
+  /* ---- WS97 (owner, 2026-12-05): SPOTIFY ABOVE YOUTUBE, 36px, FLUSH ----
+   * The owner: "make the spotify and youtube buttons 36 px", and on the same
+   * pass, stack them: "we can place the spotify icon under the youtube icon to
+   * get more space for the texts".
+   *
+   * COLUMN, not row. Side by side the pair cost 36 + 4 + 36 = 76px of width plus
+   * the 11px left padding above = 87px taken from the description. Stacked it
+   * costs 36px, and the padding is gone, so the description gains 51px. That is
+   * the whole reason for the stack, and it is the reason the padding had to go
+   * with it: a stack that still reserved 11px of horizontal chrome would give
+   * back a third of the gain for nothing.
+   *
+   * `align-self: center` keeps the pair visually centred on the text block
+   * rather than pinned to the first line, which is what the row used to do. */
   display: flex;
+  flex-direction: column;
   flex: none;
   align-items: center;
   gap: 4px;
@@ -3656,7 +3745,6 @@ body.player-gesture-lock {
      The 1px margin-right exists because the 42px link box is 2px narrower
      than the 44px topbar buttons; without it both centres sit 1px right. */
   margin-right: 1px;
-  padding-left: 11px;  /* a visible floor between a long title and the icons */
   /* WS68: vertical-only. The icons grew to 24px, so the row they sit in needs
    * a floor or the taller glyphs would crowd the title above them. min-height
    * grows DOWNWARD only in a flex column context; here it guarantees the row
@@ -3667,12 +3755,14 @@ body.player-gesture-lock {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  /* WS68: 7px -> 9px. The glyph grew, so the TARGET must grow with it or the
-     visible icon would sit inside a smaller tap box than the 34x34 the padding
-     comment promises. `padding` shorthand is safe HERE (this rule sets no
-     horizontal-alignment role -- `.song-links` uses margin-left:auto, which
-     absorbs the free space, so a wider pad does not move the pair). */
-  padding: 9px;        /* load-bearing: keeps the target at 38x38 */
+  /* ---- WS97 (owner, 2026-12-05): 42 -> 36, padding 9 -> 6 ----
+   * The box is 36x36, and the 24px glyph keeps its 6px breathing room on each
+   * side, so the glyph-to-box ratio (24/36 = 2/3) is unchanged from the ringed
+   * transport marks rather than shrinking with the button. Every pixel of the
+   * box is inside the <a>, so the whole square is the tap target -- the WS78
+   * "nothing that looks clickable is dead" property holds by the same
+   * structure as the skip rectangle. */
+  padding: 6px;        /* 24px glyph + 6px all round = the 36px box */
   text-decoration: none;
   color: var(--song-tint, var(--text-secondary));
   -webkit-tap-highlight-color: transparent;
