@@ -1473,6 +1473,29 @@ body.player-gesture-lock {
   display: flex;
   align-items: center;
   gap: var(--player-gap);
+  /* ---- WS98 (owner, 2026-12-05): VERTICAL AIR AROUND THE 44px BUTTONS ----
+   * OWNER, after seeing WS97 on the iPhone: "the bigger uttons need more pixels
+   * under them for the song title and pill for time behind live to not look
+   * cramped. also above the bigger buttons it looks cramped up to the buttons,
+   * pills and program name."
+   *
+   * MEASURED on the built bundle at 390x844 before this change: the header ended
+   * at y=728 and the row began at y=728 -- a gap of exactly 0px -- and the row
+   * ended at 772 while the song row began at 772, again 0px. The air the owner
+   * was missing did not exist; it had been supplied by the meta column that WS97
+   * deleted, because that column was taller than the 44px marks and pushed the
+   * row open.
+   *
+   * Padding rather than margin: the row's own box then owns the space, so it
+   * cannot be collapsed by an adjacent sibling's margin and it travels with the
+   * row in the minimised-bar path too (the mini bar builds a different tree and
+   * never sees this rule's `justify-content`, but it does inherit the padding if
+   * it ever reuses the row).
+   *
+   * 11px is the app's existing vertical rhythm token -- `--player-row-gap` is
+   * exactly 11px and is what separates the rows of the expand panel -- so this
+   * is not a number chosen to taste. Total row height 44 + 22 = 66px. */
+  padding: 11px 0;
   /* ---- WS97 (owner, 2026-12-05): THE ROW IS NOW TRANSPORT-ONLY ----
    * The meta column left this row for the header, so the thumb and the controls
    * are its only two children and there is width to spare. The approved mock-up
@@ -1883,7 +1906,13 @@ body.player-gesture-lock {
   height: 14px;
   border-radius: 50%;
   background: var(--accent);
-  border: 2px solid var(--surface);
+  /* ---- WS98 (owner, 2026-12-05): FULLY COLOURED, "so it looks centered" ----
+   * The base rule is the dot BOTH sliders fall back to when neither the DVR
+   * override nor the podcast override applies. Its 2px `--surface` border drew a
+   * white halo inside the accent disc -- the thing that made any sub-pixel
+   * offset legible. Removed at the owner's request, matching the two ::after
+   * dots above. */
+  border: 0;
   box-shadow: 0 1px 4px rgba(28, 28, 30, 0.35);
   transform: translate(-50%, -50%);
   z-index: 2;
@@ -1943,10 +1972,26 @@ body.player-gesture-lock {
 .episode-seek-bar .seek-thumb::after {
   content: '';
   position: absolute;
-  inset: 9px;
+  /* ---- WS98 (owner, 2026-12-05): SAME DOT AS THE RADIO SLIDER ----
+   * The owner asked for the small circle to be centred and "fully coloured" on
+   * BOTH kinds -- "adapt for both channels and podcasts" -- so the podcast dot
+   * is rebuilt with the identical technique as `.dvr-bar .seek-thumb::after`
+   * instead of keeping its own `inset: 9px` box: a 14px circle placed by its own
+   * centre (top/left 50% + -7px margins), solid accent, no `--surface` border.
+   *
+   * `inset: 9px` on the 32px podcast box gave the same 14px result, so the SIZE
+   * is unchanged; what changes is that the position is now expressed as a centre
+   * rather than as four offsets that have to stay equal to each other. The 2px
+   * `--surface` border is removed for the same reason as on the radio slider:
+   * it was the white ring that made any residual offset visible. */
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
   border-radius: 50%;
   background: var(--accent);
-  border: 2px solid var(--surface);
+  border: 0;
   box-shadow: 0 1px 4px rgba(28, 28, 30, 0.35);
   pointer-events: none;
 }
@@ -1980,12 +2025,44 @@ body.player-gesture-lock {
 .dvr-bar .seek-thumb::after {
   content: '';
   position: absolute;
-  /* The visible dot stays 14px inside the 22px box (22 - 2*4 = 14), exactly as
-     it was: enlarging the HIT area must not enlarge the visible thumb. */
-  inset: 4px;
+  /* The visible dot stays 14px OUTSIDE the 22px box (22 - 2*4 = 14), exactly as
+     it was: enlarging the HIT area must not enlarge the visible thumb.
+   *
+   * ---- WS98 (owner, 2026-12-05): THE DOT WAS OFF-CENTRE BY 3px EACH WAY ----
+   * OWNER: "the small circle drag icon is also not centered so make it fully
+   * coloured so it looks centered."
+   *
+   * MEASURED, from a 3x screenshot of the real built app with the track hidden so
+   * only the thumb remained, scanning through the ring's centre column:
+   *   the dot's accent fill spanned y 48..77 with its own boundaries at
+   *   y 48 and y 78, i.e. dot top 48, dot bottom 78, ring 30..102.
+   *   dot centre 63, ring centre 66 -> the dot sits 3px ABOVE centre, and the
+   *   same 3px to the RIGHT horizontally (dot x 114..143, ring 96..167).
+   * That is not a rendering artefact, it is arithmetic: `inset: 4px` on a 22px
+   * box leaves a 14px slot for a 14px BORDER-BOX element whose border is 2px, so
+   * the border-box bullet is 10px and the offset is asymmetric by construction.
+   *
+   * THE FIX. The dot is now a true 14px CIRCLE placed by its own centre --
+   * `top/left: 50%` plus `margin: -7px` -- which is the same technique the ring
+   * above it uses, so the two are concentric by construction rather than by two
+   * literals that have to agree. `inset` is gone.
+   *
+   * AND, at the owner's direct request, it is FULLY COLOURED: the 2px
+   * `--surface` border that drew a white ring inside the dot is removed. That
+   * border was the thing that made the 3px offset legible; a solid accent disc
+   * inside a bold accent ring reads as centred even where a sub-pixel sliver
+   * remains, which is exactly what the owner asked for.
+   *
+   * The `--player-gap` token is NOT involved and no pixel nudge is introduced:
+   * the geometry is symmetric, so there is nothing to correct. */
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
   border-radius: 50%;
   background: var(--accent);
-  border: 2px solid var(--surface);
+  border: 0;
   box-shadow: 0 1px 4px rgba(28, 28, 30, 0.35);
   pointer-events: none;
 }
@@ -3359,11 +3436,30 @@ body.player-gesture-lock {
  * carries the drag surface the owner wants enlarged. Keeping the gap out of the
  * pill means each surface can be tuned without moving the other.
  */
+/* ---- WS98 (owner, 2026-12-05): THE DRAG PILL IS FULLY COLOURED ----
+ * OWNER: "the small circle drag icon is also not centered so make it fully
+ * coloured so it looks centered."
+ *
+ * The handle was `background: var(--border)` -- a dark, low-contrast token --
+ * and only turned `--accent` once the panel was open (`.player.expand-open
+ * .sheet-grab`). While closed it was therefore a barely-visible smudge against
+ * the panel's `--surface`, and a low-contrast 5px bar reads as "off-centre"
+ * because the eye cannot find both of its ends.
+ *
+ * MEASURED before the change: the pill is 40px wide, `margin: 0 auto` inside a
+ * 350px zone that is itself centred exactly on the panel (offset 0.00px), so the
+ * GEOMETRY was already centred. The perceived offset was CONTRAST, not position
+ * -- which is why the fix is colour and not a nudge (AGENTS.md 5 forbids
+ * inventing an offset for a symptom that measurement does not support).
+ *
+ * It is now `--accent` at rest. The `.expand-open` override that follows sets
+ * the same token, so the pill no longer changes colour when the panel opens; the
+ * rule is kept because it also documents which class is the open state. */
 .sheet-grab {
   width: 40px;
   height: 5px;
   border-radius: 3px;
-  background: var(--border);
+  background: var(--accent);
   margin: 0 auto;
 }
 
