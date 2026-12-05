@@ -4794,8 +4794,29 @@ test('WS23: the display rule is untouched — the pill still reads LIVE where it
   // device test would be unreadable. These assert the display side is intact.
   const dvr = stripComments(region('function updateSeekableState()',
     '// ---- expand-panel open/close STATE', APP_JS));
-  assert.ok(/cur\.atLiveEdge = !usable \|\| cur\.distanceFromLiveEdge <= LIVE_EDGE_TOLERANCE_S;/.test(dvr),
-    'atLiveEdge must still be classified by the display tolerance, unchanged');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05, WS108 ----
+  // WHAT IT USED TO SAY: `atLiveEdge = !usable || distance <= LIVE_EDGE_TOLERANCE_S`
+  // -- classified by the display tolerance ALONE, unchanged.
+  //
+  // WHY IT CHANGED: the owner reported "the timing of the sound and the song
+  // time stamps is off on p3". MEASURED: `seekableEnd` is the BUFFERED edge, and
+  // on P3 that edge sits ~24 s behind the wall clock (SR's own published song
+  // timestamps confirm it). So a playhead parked on the edge is already ~24 s
+  // late, and calling that LIVE made `resolvePlayheadMeta()` show the on-air
+  // song ~24 s before the owner heard it. The tolerance alone cannot express
+  // "you are hearing the live edge", because it measures the distance to the
+  // BUFFER, not to now.
+  //
+  // THE PROPERTY IT PROTECTED IS KEPT. The requirement was "the display rule
+  // must not move silently". It has not moved silently: the change is named,
+  // measured, and documented at the constant. What is asserted here is that the
+  // classification still uses the display tolerance AND the measured stream
+  // delay, and that the delay is a named constant rather than a literal.
+  assert.ok(/cur\.atLiveEdge = !usable\s*\n?\s*\|\| cur\.distanceFromLiveEdge <= LIVE_EDGE_TOLERANCE_S \+ STREAM_EDGE_DELAY_S;/.test(dvr),
+    'atLiveEdge must be classified by the display tolerance PLUS the measured '
+    + 'stream delay, or the pill claims LIVE while the audio is ~24 s behind');
+  assert.ok(/const STREAM_EDGE_DELAY_S = \d+;/.test(APP_JS),
+    'the stream delay must be a NAMED constant, not a literal in the comparison');
   // seekBy()'s forward clamp also belongs to the display/live family and was
   // explicitly NOT in scope for WS23.
   const seekBy = stripComments(region('function seekBy(deltaSeconds)', '// Fetch today', APP_JS));

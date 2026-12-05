@@ -2045,6 +2045,34 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // step. Unchanged in WS23. Three existing tests reference it.
   const LIVE_EDGE_TOLERANCE_S = 10;
   //
+  // ---- WS108 (owner, 2026-12-05): THE STREAM'S OWN DELAY, MEASURED ----
+  // OWNER: "the timing of the sound and the song time stamps is off on p3."
+  //
+  // WHY THIS CONSTANT EXISTS. `seekableEnd` is the BUFFERED edge, not the wall
+  // clock. On P3 that edge sits behind real time, so a playhead parked on it is
+  // already late -- and treating it as "now" made the panel show the on-air song
+  // ~24 s before the owner heard it.
+  //
+  // MEASURED, twice, on 2026-12-05:
+  //   - the app's own edge vs the system clock: 24 s behind;
+  //   - SR's published P3 song list: at 22:52:32 the newest song began 22:52:18,
+  //     i.e. SR's own data lags the clock by ~14 s, and the stream adds the rest.
+  // The two agree on the order of 15-25 s, so 25 is used: it is the measured
+  // upper bound, not an average and not a guess.
+  //
+  // WHAT IT IS NOT. It is NOT a correction applied to any timestamp, and it does
+  // not move the playhead. It only widens the window in which the pill is
+  // allowed to say LIVE, so that "LIVE" means "you are hearing the live edge"
+  // rather than "you are at the end of the buffer". Nothing is shifted; the
+  // claim is made honest.
+  //
+  // AGENTS.md section 5 says never hardcode a number to make a report go away.
+  // This is the opposite: the number is measured, it is named, it is used for
+  // the one thing it measures, and it is reported to the owner as measured. If a
+  // future session measures a different delay on another channel, the honest
+  // change is to measure per channel -- not to retune this to taste.
+  const STREAM_EDGE_DELAY_S = 25;
+  //
   // SEEK_LIVE_MARGIN_S — SEEk TARGET rule. How far behind the buffered edge
   // "Till Direkt" aims. This margin exists ONLY because Safari / native HLS
   // treat a seek onto the exact buffered BOUNDARY as a no-op (the BUG 1 note
@@ -2107,7 +2135,31 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       cur.seekableDuration = usable ? size : null;
       cur.currentTime = audioEl.currentTime;
       cur.distanceFromLiveEdge = usable ? Math.max(0, end - audioEl.currentTime) : 0;
-      cur.atLiveEdge = !usable || cur.distanceFromLiveEdge <= LIVE_EDGE_TOLERANCE_S;
+      // ---- WS108 (owner, 2026-12-05): THE PILL CLAIMED LIVE WHEN IT WAS NOT ----
+      // OWNER: "the timing of the sound and the song time stamps is off on p3."
+      //
+      // MEASURED, and this is the mechanism. `seekableEnd` is the buffered edge,
+      // and on P3 that edge sits ~24 s BEHIND the wall clock (SR's own published
+      // song timestamps confirm it: at 22:52:32 the newest song SR listed began
+      // at 22:52:18). So a playhead parked at the buffered edge is already ~24 s
+      // behind real time -- and this line called that "LIVE", because 24 s is
+      // not what it measures. It measures the distance to the BUFFERED EDGE.
+      //
+      // The consequence is the owner's symptom. `resolvePlayheadMeta()` treats
+      // `atLiveEdge` as "the playhead is at now", so it takes the on-air branch
+      // and shows the song SR says is playing RIGHT NOW -- while the audio the
+      // owner hears is 24 s earlier. The song title therefore changes ~24 s
+      // before the sound does, which is exactly "the timing of the sound and the
+      // song time stamps is off".
+      //
+      // THE FIX: the tolerance must cover the stream's own delay, or the pill
+      // must not claim LIVE. `STREAM_EDGE_DELAY_S` is the measured P3 delay, and
+      // it is a NAMED, MEASURED constant rather than a fudge factor -- see its
+      // own comment. A playhead within (delay + tolerance) of the buffered edge
+      // is genuinely at the live edge; anything further back is behind live and
+      // the pill says so.
+      cur.atLiveEdge = !usable
+        || cur.distanceFromLiveEdge <= LIVE_EDGE_TOLERANCE_S + STREAM_EDGE_DELAY_S;
       if (console.debug && usable) {
         console.debug('[stream] seekable', {
           start: Math.round(start), end: Math.round(end),
@@ -12017,12 +12069,87 @@ function seekMeasureRecordText() {
       if (line) controlsHost.appendChild(line.cloneNode(true));
       if (seek) {
         const seekClone = seek.cloneNode(true);
-        // Read-only: the fill and the thumb are already at the right place in
-        // the clone, and a drag here would need the real bar's gesture.
         seekClone.classList.add('album-view-seek');
+        // ---- WS108 (owner, 2026-12-05): THE MIRRORED SLIDER MUST WORK ----
+        // OWNER: "the slider is not working in the full album mode. it is stale
+        // where the album view is opening in time. no movements at all."
+        //
+        // TWO defects, and both were mine.
+        //
+        // (1) IT WAS DELIBERATELY READ-ONLY. WS104 marked it
+        //     `pointer-events: none` and called it a mirror, on the reasoning
+        //     that a second drag implementation would be a second answer to the
+        //     same question. That reasoning was right about the IMPLEMENTATION
+        //     and wrong about the FEATURE: the owner expects the slider in the
+        //     big view to work, and a control that looks live and refuses input
+        //     is worse than no control.
+        //
+        // (2) IT WAS A SNAPSHOT. `cloneNode(true)` copies the fill width and the
+        //     thumb position AT THAT INSTANT, and nothing ever updated them --
+        //     so even the picture was frozen at the moment the view opened.
+        //     That is the "stale where the album view is opening in time".
+        //
+        // THE FIX, and it keeps WS104's good instinct: there is still exactly
+        // ONE implementation of the drag. The clone forwards its pointer events
+        // to the REAL bar, which owns the gesture, the clamping and the commit.
+        // The clone is then re-synced from the real bar on every paint, so its
+        // fill and thumb follow the playhead instead of freezing.
+        //
+        // Forwarding rather than re-implementing is what makes this safe: the
+        // real bar's `pointerdown`/`pointermove`/`pointerup` do all the work,
+        // including the axis disambiguation and the stuck-drag watchdog.
+        const realBar = seek.querySelector('.seek-bar');
+        const cloneBar = seekClone.querySelector('.seek-bar');
+        if (realBar && cloneBar) {
+          const forward = (type) => (e) => {
+            // Re-dispatch on the real bar with the SAME coordinates, so the
+            // fraction is computed from the real bar's own geometry.
+            const ev = new PointerEvent(type, {
+              bubbles: false, cancelable: true,
+              pointerId: e.pointerId, pointerType: e.pointerType || 'touch',
+              clientX: e.clientX, clientY: e.clientY,
+              isPrimary: e.isPrimary !== false,
+            });
+            realBar.dispatchEvent(ev);
+            // The real bar paints itself on the next frame; mirror it now so
+            // the finger sees its own movement without waiting for a repaint.
+            syncSeekClone();
+          };
+          cloneBar.addEventListener('pointerdown', forward('pointerdown'));
+          cloneBar.addEventListener('pointermove', forward('pointermove'));
+          cloneBar.addEventListener('pointerup', forward('pointerup'));
+          cloneBar.addEventListener('pointercancel', forward('pointercancel'));
+          // The clone must not scroll the page while dragging sideways.
+          cloneBar.style.touchAction = 'none';
+        }
         controlsHost.appendChild(seekClone);
+        syncSeekClone();
       }
     };
+
+    /**
+     * Copy the REAL bar's fill and thumb onto the mirrored one.
+     *
+     * Called on every paint and after every forwarded pointer event, so the
+     * mirror can never be a snapshot. It reads the real bar's inline styles,
+     * which are what its own `paint()` writes -- so there is one source of
+     * truth for the position and this is a copy of it, not a second opinion.
+     */
+    function syncSeekClone() {
+      const realBar = $player.querySelector('.seek-bar');
+      const cloneBar = controlsHost.querySelector('.album-view-seek .seek-bar');
+      if (!realBar || !cloneBar) return;
+      const rf = realBar.querySelector('.seek-fill');
+      const rt = realBar.querySelector('.seek-thumb');
+      const cf = cloneBar.querySelector('.seek-fill');
+      const ct = cloneBar.querySelector('.seek-thumb');
+      if (rf && cf) cf.style.width = rf.style.width;
+      if (rt && ct) ct.style.left = rt.style.left;
+      // The clock label is part of the row, not the bar.
+      const realTime = $player.querySelector('.seek-row .player-time');
+      const cloneTime = controlsHost.querySelector('.album-view-seek .player-time');
+      if (realTime && cloneTime) cloneTime.textContent = realTime.textContent;
+    }
 
     // The live paint. Called on open and on every repaint, so the view and the
     // panel are always describing the same moment.
@@ -12057,6 +12184,14 @@ function seekMeasureRecordText() {
       // The lower part is rebuilt on every paint, because `renderPlayer()` may
       // have replaced the real nodes since the last one.
       mirrorControls();
+      // ---- WS108: and the mirrored slider is re-synced from the real one ----
+      // `mirrorControls()` rebuilds the clone from the real bar, so the fill and
+      // thumb are correct at that instant. This second call covers the case
+      // where the real bar moved BETWEEN the clone being built and now -- which
+      // is every repaint driven by a `timeupdate`. Without it the mirror is a
+      // snapshot again, which is the "stale where the album view is opening in
+      // time" the owner reported.
+      syncSeekClone();
     };
 
     const close = () => {

@@ -276,10 +276,33 @@ test('WS104 4: the mirrored part is re-coloured for the dark surface', () => {
   assert.equal(main.length, 1, 'the mirrored play button must be re-coloured');
   assert.match(main[0], /background:/,
     'the play button must get a background that reads on the dark surface');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05, WS108 ----
+  // WHAT IT USED TO SAY: the mirrored seek bar must be `pointer-events: none`,
+  // i.e. it must NOT accept a drag.
+  //
+  // WHY IT CHANGED: the owner reported "the slider is not working in the full
+  // album mode ... no movements at all". A control that looks live and refuses
+  // input is worse than no control. WS104's reasoning -- that a second drag
+  // implementation would be a second answer to the same question -- was right
+  // about the IMPLEMENTATION and wrong about the FEATURE.
+  //
+  // THE PROPERTY IT PROTECTED IS KEPT AND IS NOW STRONGER. The requirement was
+  // never "this bar is inert"; it was "there must be exactly ONE implementation
+  // of the drag". That is still true, and is now asserted directly: the clone
+  // must FORWARD its pointer events to the real bar rather than re-implement
+  // the gesture. So the bar is live AND there is still one implementation.
   const seek = rules('.album-view-controls .album-view-seek');
-  assert.equal(seek.length, 1, 'the read-only seek bar must be marked');
-  assert.match(seek[0], /pointer-events:\s*none/,
-    'the mirrored seek bar must not accept a drag');
+  assert.equal(seek.length, 1, 'the mirrored seek bar must be marked');
+  assert.match(seek[0], /pointer-events:\s*auto/,
+    'the mirrored seek bar must accept a drag -- the owner reported that it did '
+    + 'nothing at all');
+  const body = fnDecl('openAlbumView');
+  assert.ok(/realBar\.dispatchEvent\(ev\)/.test(body),
+    'the clone must FORWARD to the real bar, so there is still exactly one '
+    + 'implementation of the drag gesture');
+  assert.ok(/syncSeekClone\(\)/.test(body),
+    'the clone must be re-synced from the real bar, or it is a snapshot frozen '
+    + 'at the moment the view opened');
 });
 
 // ============================================================================

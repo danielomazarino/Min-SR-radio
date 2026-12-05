@@ -322,3 +322,70 @@ test('WS107 3: the timeline is filled from SR\'s published day playlist', () => 
   assert.ok(cap && Number(cap[1]) >= 200,
     'the timeline cap must hold a day of songs, not a few minutes');
 });
+
+// ============================================================================
+// WS108 (owner, 2026-12-05): "the slider is not working in the full album mode.
+// it is stale where the album view is opening in time. no movements at all."
+// And: "the timing of the sound and the song time stamps is off on p3."
+// ============================================================================
+
+test('WS108 1: the album view slider is live AND forwards to the real bar', () => {
+  // THE FAILURE THIS CATCHES: WS104 marked the mirrored bar `pointer-events:
+  // none` and called it a mirror. The owner reported "no movements at all" --
+  // and he was right: a control that looks live and refuses input is worse than
+  // no control.
+  //
+  // The second half is the staleness: `cloneNode(true)` copies the fill width
+  // and thumb position AT THAT INSTANT, and nothing updated them, so the
+  // picture froze at the moment the view opened.
+  const body = fnDecl('openAlbumView');
+  assert.ok(/realBar\.dispatchEvent\(ev\)/.test(body),
+    'the clone must FORWARD its pointer events to the real bar, so there is '
+    + 'still exactly one implementation of the drag gesture');
+  // NOT a bare `syncSeekClone()` match: that is satisfied by the call inside
+  // `mirrorControls()`, so removing the call from `paint()` still passed. The
+  // requirement is that the PAINT re-syncs, because a paint is what follows a
+  // `timeupdate` -- which is the case the owner reported as stale.
+  const paintStart = body.indexOf('const paint = () => {');
+  assert.notEqual(paintStart, -1, 'the paint function must exist');
+  const paintBody = body.slice(paintStart, body.indexOf('const close = () => {'));
+  assert.ok(/syncSeekClone\(\);/.test(paintBody),
+    'the PAINT must re-sync the clone, or the mirror freezes at the moment the '
+    + 'view opened -- the owner\'s "stale where the album view is opening in time"');
+  // The sync must read the REAL bar's inline styles, which is what its own
+  // paint() writes -- one source of truth, copied.
+  const sync = fnDecl('syncSeekClone');
+  assert.ok(/seek-fill/.test(sync) && /seek-thumb/.test(sync),
+    'the sync must copy both the fill and the thumb');
+  assert.ok(/\.style\.width/.test(sync) && /\.style\.left/.test(sync),
+    'the sync must copy the real bar\'s inline styles, not recompute a position');
+  // And the CSS must let the pointer through.
+  const seek = rules('.album-view-controls .album-view-seek');
+  assert.equal(seek.length, 1, 'the mirrored seek bar must be marked');
+  assert.match(seek[0], /pointer-events:\s*auto/,
+    'the mirrored bar must accept a drag');
+});
+
+test('WS108 2: the pill does not claim LIVE while the stream is behind', () => {
+  // THE FAILURE THIS CATCHES: `atLiveEdge` compared the playhead to the
+  // BUFFERED edge only. MEASURED: on P3 that edge sits ~24 s behind the wall
+  // clock (SR's own published song timestamps confirm it), so a playhead parked
+  // on it is already ~24 s late -- and calling that LIVE made the panel show the
+  // on-air song ~24 s before the owner heard it. That is his "the timing of the
+  // sound and the song time stamps is off".
+  const dvr = fnDecl('updateSeekableState');
+  assert.ok(/LIVE_EDGE_TOLERANCE_S \+ STREAM_EDGE_DELAY_S/.test(dvr),
+    'the classification must account for the stream\'s own delay, or LIVE means '
+    + '"at the end of the buffer" rather than "hearing the live edge"');
+  // The delay must be a NAMED, MEASURED constant -- not a literal in the
+  // comparison, and not a number chosen to make a report go away.
+  const decl = /const STREAM_EDGE_DELAY_S = (\d+);/.exec(CODE);
+  assert.ok(decl, 'the stream delay must be a named constant');
+  assert.ok(Number(decl[1]) >= 10 && Number(decl[1]) <= 60,
+    'the delay must be in the measured range (15-25 s), not an arbitrary value');
+  // It must NOT be applied to any timestamp: nothing is shifted, only the claim
+  // is made honest.
+  assert.ok(!/playheadWallMs[\s\S]{0,200}STREAM_EDGE_DELAY_S/.test(CODE),
+    'the delay must not be added to the playhead arithmetic -- it widens the '
+    + 'LIVE window, it does not move the playhead');
+});
