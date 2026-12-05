@@ -341,10 +341,37 @@ test('WS78: the DVR thumb is grabbable and its box covers the whole ring', () =>
   // growing the hit area did not inflate the visible thumb.
   const dot = STYLES.match(/^\.dvr-bar \.seek-thumb::after\s*\{([^}]*)\}/m);
   assert.ok(dot, 'the DVR dot must be drawn by ::after, as the podcast slider does');
-  const inset = dot[1].match(/inset:\s*([\d.]+)px/);
-  assert.ok(inset, 'the dot must be inset from its oversized box');
-  assert.ok(Number(inset[1]) > 0,
-    'the dot must be inset, or the "larger hit area" also enlarged the visible thumb');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: the dot must declare `inset: Npx` (> 0) so it is
+  // smaller than its oversized box.
+  //
+  // WHY IT CHANGED: `inset: 4px` on a 22px box left a 14px slot for a 14px
+  // BORDER-BOX element carrying a 2px border, so the painted bullet came out
+  // 10px wide and landed 3px above and 3px right of the ring centre. The owner
+  // saw exactly that: "the small circle drag icon is also not centered". WS98
+  // replaced the inset with explicit centring (`top/left: 50%` + half-size
+  // negative margins), the same technique the ring itself uses.
+  //
+  // The requirement is kept and made STRONGER: the dot must still be smaller
+  // than the box it sits in (or the "larger hit area" would have enlarged the
+  // visible thumb), and it must now ALSO be concentric by construction -- which
+  // `inset` alone never guaranteed.
+  const boxW = Number((thumb[1].match(/width:\s*([\d.]+)px/) || [])[1]);
+  const dotW = Number((dot[1].match(/width:\s*([\d.]+)px/) || [])[1]);
+  assert.ok(dotW && boxW, 'the dot and its box must both declare a width');
+  assert.ok(dotW < boxW,
+    `the dot (${dotW}px) must be smaller than the grabbable box (${boxW}px), or `
+    + 'the "larger hit area" also enlarged the visible thumb');
+  assert.match(dot[1], /top:\s*50%/, 'the dot must be centred vertically on the box');
+  assert.match(dot[1], /left:\s*50%/, 'the dot must be centred horizontally on the box');
+  const dm = dot[1].match(/margin:\s*-?([\d.]+)px 0 0 -?([\d.]+)px/);
+  assert.ok(dm, 'the dot must be offset by a shorthand margin to sit on that centre');
+  assert.equal(Number(dm[1]), dotW / 2,
+    'the dot top margin must be half its height, or it is not on the centre');
+  assert.equal(Number(dm[2]), dotW / 2,
+    'the dot left margin must be half its width, or it is not on the centre');
+  assert.ok(!/inset:/.test(dot[1]),
+    'the old inset must be gone -- it was the asymmetry that produced the 3px offset');
   assert.match(dot[1], /background:\s*var\(--accent\)/,
     'the dot must still be the accent-coloured thumb the owner recognises');
 });

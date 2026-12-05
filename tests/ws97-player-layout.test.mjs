@@ -255,3 +255,103 @@ test('WS97 7: the sleep button is back in the flex flow, with no pixel nudge', (
   assert.ok(!/calc\(50% - 4\.5px\)/.test(joined),
     'the 4.5px overlay correction must be gone with the overlay it corrected');
 });
+// ---------------------------------------------------------------------------
+// WS98 (owner, 2026-12-05, after seeing WS97 on the iPhone)
+// ---------------------------------------------------------------------------
+//
+// OWNER, verbatim:
+//   "i thouht we said the close button should move up to the explanded, but
+//    don't change is now. the bigger uttons need more pixels under them for the
+//    song title and pill for time behind live to not look cramped. also above
+//    the bigger buttons it looks cramped up to the buttons, pills and program
+//    name. the small circle drag icon is also not centered so make it fully
+//    coloured so it looks centered. adapt for both channels and podcasts."
+//
+// Note the first sentence is a DECISION TO LEAVE the close button in the header.
+// It is recorded here so a later session does not "restore" the move to the
+// expanded panel on the strength of the earlier mock-up.
+
+test('WS98 1: the transport row owns vertical air above and below the 44px marks', () => {
+  // THE FAILURE THIS CATCHES, and it is the owner's exact words. MEASURED on the
+  // built bundle before this change: the header ended at y=728 and the row began
+  // at y=728 -- a 0px gap -- and the row ended at 772 while the song row began at
+  // 772, again 0px. The air had come from the meta column WS97 deleted.
+  //
+  // A guard on "there is some padding" would pass on 1px, so the assertion pins
+  // the value to the app's OWN vertical rhythm token rather than to a number
+  // invented here: --player-row-gap is 11px and is what separates the expand
+  // panel's rows.
+  const row = rules('.player-row');
+  assert.equal(row.length, 1, '.player-row must have exactly one rule');
+  const pad = row[0].match(/padding:\s*(\d+)px\s+0/);
+  assert.ok(pad, '.player-row must declare vertical padding and zero horizontal '
+    + 'padding -- the horizontal budget is 44*5 + 4 gaps and must not be spent');
+  const rhythm = STYLES_RAW.match(/--player-row-gap:\s*(\d+)px/);
+  assert.ok(rhythm, '--player-row-gap must still be defined');
+  assert.equal(Number(pad[1]), Number(rhythm[1]),
+    `the row's vertical padding (${pad[1]}px) must equal the app's own vertical `
+    + `rhythm token --player-row-gap (${rhythm[1]}px), not a number chosen here`);
+  assert.ok(Number(pad[1]) >= 8,
+    'the owner reported the buttons "look cramped"; a sub-8px pad cannot fix that');
+  // Horizontal padding must be 0 or the five 44px marks stop fitting at 390px.
+  assert.match(pad[0], /^padding:\s*\d+px\s+0$/,
+    'horizontal padding must stay 0 -- the row budget is fully spent on the marks');
+});
+
+test('WS98 2: both slider dots are centred by construction and fully coloured', () => {
+  // THE FAILURE THIS CATCHES: the dot drifting off the ring centre again, which
+  // the owner has now reported twice in this file's history (WS80 "not fully
+  // centered", WS98 "also not centered"). MEASURED before the fix, from a 3x
+  // screenshot of the built app with the track hidden: owned dot centre was 3px
+  // above and 3px right of the ring centre, exactly (it is now 0.0 / 0.0).
+  //
+  // The cause was `inset: 4px` on a border-box element with a 2px border, so the
+  // guard pins the REPLACEMENT rather than the absence: both dots must be placed
+  // by a centre, which is the only formulation that cannot be asymmetric.
+  const dvr = rules('.dvr-bar .seek-thumb::after');
+  const ep = rules('.episode-seek-bar .seek-thumb::after');
+  assert.equal(dvr.length, 1, 'the DVR dot must have exactly one rule');
+  assert.equal(ep.length, 1, 'the podcast dot must have exactly one rule');
+  for (const [name, body] of [['DVR', dvr[0]], ['podcast', ep[0]]]) {
+    assert.ok(!/inset:/.test(body),
+      `${name} dot: the inset formulation must be gone -- it produced the offset`);
+    assert.match(body, /top:\s*50%/, `${name} dot must be centred vertically`);
+    assert.match(body, /left:\s*50%/, `${name} dot must be centred horizontally`);
+    const w = Number((body.match(/width:\s*([\d.]+)px/) || [])[1]);
+    const h = Number((body.match(/height:\s*([\d.]+)px/) || [])[1]);
+    assert.equal(w, h, `${name} dot must be square or it renders as an ellipse`);
+    const m = body.match(/margin:\s*-?([\d.]+)px\s+0\s+0\s+-?([\d.]+)px/);
+    assert.ok(m, `${name} dot must be offset by a shorthand margin onto that centre`);
+    assert.equal(Number(m[1]), w / 2, `${name} dot top margin must be half its height`);
+    assert.equal(Number(m[2]), w / 2, `${name} dot left margin must be half its width`);
+    // FULLY COLOURED, the owner's own remedy: no --surface halo inside the disc.
+    assert.match(body, /background:\s*var\(--accent\)/, `${name} dot must be accent-filled`);
+    assert.ok(!/border:\s*[1-9]/.test(body),
+      `${name} dot must carry no visible border -- the white halo is what made the `
+      + 'offset legible; the owner asked for "fully coloured"');
+  }
+  // The base rule both sliders fall back to must be solid too.
+  const base = rules('.seek-thumb');
+  assert.equal(base.length, 1, '.seek-thumb must have exactly one rule');
+  assert.ok(!/border:\s*[1-9]/.test(base[0]),
+    'the base thumb must carry no visible border either, or one slider keeps a halo');
+});
+
+test('WS98 3: the grab pill is accent-coloured at rest, and centred', () => {
+  // THE FAILURE THIS CATCHES: the owner read the pill as off-centre because it
+  // was a low-contrast `--border` smudge, not because it was mispositioned.
+  // MEASURED: 40px wide, `margin: 0 auto`, and the zone it sits in is centred on
+  // the panel to 0.00px. So the fix is colour, and the guard must therefore pin
+  // the COLOUR while keeping the centring mechanism honest -- an agent that
+  // "fixed" this with a pixel offset would pass a colour-only assertion.
+  const grab = rules('.sheet-grab');
+  assert.equal(grab.length, 1, '.sheet-grab must have exactly one rule');
+  assert.match(grab[0], /background:\s*var\(--accent\)/,
+    'the grab pill must be accent-coloured at rest, so both ends are legible');
+  assert.ok(!/background:\s*var\(--border\)/.test(grab[0]),
+    'the low-contrast --border fill is what made the pill read as off-centre');
+  assert.match(grab[0], /margin:\s*0 auto/,
+    'the pill must be centred by auto margins, not by a pixel offset');
+  assert.ok(!/margin-left:\s*-?[1-9]/.test(grab[0]),
+    'no nudge may be introduced -- the geometry was already centred at 0.00px');
+});
