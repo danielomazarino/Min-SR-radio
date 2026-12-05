@@ -138,10 +138,29 @@ test('WS103 3 (RESTATED WS104): no image, no view', () => {
     'the view must ask the resolver what to show, not receive a snapshot');
   assert.ok(/if \(!first \|\| !first\.src\) return;/.test(body),
     'the album view must refuse to open without an image');
-  // And the live paint must close rather than show a stale picture.
-  assert.ok(/if \(!now \|\| !now\.src\) \{ close\(\); return; \}/.test(body),
-    'if the image goes away while the view is open, it must close rather than '
-    + 'leave a stale cover under a new title');
+  // ---- RESTATED AGAIN (AGENTS.md 7b), owner 2026-12-05, WS105 ----------
+  // WHAT IT USED TO SAY: "if the image goes away while the view is open, it
+  // must close rather than leave a stale cover under a new title."
+  //
+  // WHY IT CHANGED, and this is a SUPERSEDED requirement, not a weakened one.
+  // The owner reported the consequence of that rule as a defect: "when a song
+  // is ended the album view dies, and doesn't sustain flipping to the next song
+  // or the radio channel or podcast cover." Closing on a gap IS the death he
+  // described -- a song boundary is a moment, not an ending.
+  //
+  // THE PROPERTY IT PROTECTED IS KEPT, and is now asserted where it actually
+  // lives. The old rule protected "never a stale cover under a new title". That
+  // is now guaranteed by the RESOLVER, which returns the picture and the words
+  // from the SAME source -- a song's cover with the song's title, or the
+  // channel's image with the programme's name -- so the two cannot disagree.
+  // WS105 1 and WS105 2 below assert exactly that, and they can fail.
+  //
+  // What is asserted here is the part that did NOT change: the view must still
+  // refuse to OPEN with no image at all.
+  assert.ok(!/close\(\);/.test(body.slice(body.indexOf('const paint = () => {'),
+      body.indexOf('const close = () => {'))),
+    'the paint must not close the view on a gap -- the owner reported that as '
+    + 'the view dying at every song boundary');
 });
 
 test('WS103 4: the view is sized from the mock-up and capped by the viewport', () => {
@@ -261,4 +280,78 @@ test('WS104 4: the mirrored part is re-coloured for the dark surface', () => {
   assert.equal(seek.length, 1, 'the read-only seek bar must be marked');
   assert.match(seek[0], /pointer-events:\s*none/,
     'the mirrored seek bar must not accept a drag');
+});
+
+// ============================================================================
+// WS105 (owner, 2026-12-05): "when a song is ended the album view dies, and
+// doesn't sustain flipping to the next song or the radio channel or podcast
+// cover."
+//
+// THE DEFECT THESE GUARD, and it was introduced by WS104: the resolver returned
+// `null` whenever the playing song had no resolved cover, and the paint treated
+// `null` as "close the view". So the view vanished at every song boundary --
+// exactly the moment the owner was watching it.
+//
+// MEASURED IN THE BROWSER before the fix: with the view open on a live channel,
+// a song boundary closed it. After the fix, the same driven run kept it open and
+// flipped the picture from the song's cover to the channel's, labelled with the
+// programme. These guards assert the SHAPE that makes that possible; the
+// behaviour was measured separately and is reported as browser-proven.
+// ============================================================================
+
+test('WS105 1: a song with no cover falls back to the channel image, not to null', () => {
+  // THE FAILURE THIS CATCHES: `if (!src) return null;` inside the song branch.
+  // That single line is the whole defect -- it turns "this song's cover has not
+  // arrived yet" into "there is nothing to show", and the paint then closes.
+  const body = fnDecl('resolveAlbumViewContent');
+  assert.ok(!/if \(!src\) return null;/.test(body),
+    'the song branch must NOT return null when the cover is missing -- that is '
+    + 'the line that killed the view at every song boundary');
+  // The fallback must be the channel/podcast image, which is always present.
+  assert.ok(/cur\.artwork/.test(body),
+    'the resolver must fall back to the channel / podcast image');
+  // And the song branch must be gated on the cover EXISTING, so a song without
+  // one falls THROUGH to the fallback rather than returning early.
+  assert.ok(/song && song\.title && songCover/.test(body),
+    'the song branch must require the cover, so a coverless song falls through '
+    + 'to the channel image instead of ending the view');
+});
+
+test('WS105 2: the fallback labels the channel image with the PROGRAMME, never the song', () => {
+  // THE FAILURE THIS CATCHES: reusing the song's title under the channel's
+  // picture. That is R6 in a new place -- the right words under a stranger's
+  // face -- and it is the one way this fallback could be worse than closing.
+  const body = fnDecl('resolveAlbumViewContent');
+  // The fallback return must be built from `cur`, not from `song`.
+  const fallback = body.slice(body.indexOf('if (!cur.artwork) return null;'));
+  assert.ok(fallback.length > 0, 'the fallback branch must exist');
+  assert.ok(/src: cur\.artwork/.test(fallback),
+    'the fallback picture must be the channel / podcast image');
+  // NOT a literal `title: song.title` check. A first version of this guard
+  // asserted exactly that string, and the mutation `title: (song && song.title)
+  // || title` sailed through it -- a guard that names one spelling of a mistake
+  // only catches that spelling. The property is "the fallback does not consult
+  // the song AT ALL", so that is what is asserted.
+  assert.ok(!/\bsong\b/.test(fallback),
+    'the fallback must not consult the song at all -- the picture is the '
+    + 'channel\'s, so every word beside it must come from the channel too');
+  assert.ok(/cur\.title/.test(fallback),
+    'the fallback must label the channel image with the programme / podcast name');
+});
+
+test('WS105 3: a gap in the data does not close the view', () => {
+  // THE FAILURE THIS CATCHES: `if (!now || !now.src) { close(); return; }`.
+  // A song boundary is a moment, not an ending: the next paint almost always
+  // has something, and a surface that dismisses itself is a surface the owner
+  // cannot trust to stay open. The view is closed by the USER only.
+  const body = fnDecl('openAlbumView');
+  const paintStart = body.indexOf('const paint = () => {');
+  assert.notEqual(paintStart, -1, 'the paint function must exist');
+  const paint = body.slice(paintStart, body.indexOf('const close = () => {'));
+  assert.ok(!/close\(\);/.test(paint),
+    'the paint must never close the view -- only the user closes it');
+  // It must still do the useful work when there is nothing new to draw.
+  assert.ok(/if \(!now \|\| !now\.src\) \{[\s\S]*?mirrorControls\(\);[\s\S]*?return;/.test(paint),
+    'a paint with no picture must still rebuild the mirror and return, so the '
+    + 'transport stays live while the artwork catches up');
 });
