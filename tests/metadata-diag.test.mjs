@@ -1689,8 +1689,31 @@ test('WS4 Item 2: seekBy clamps to the live edge as well as the window start', (
   // The step size and the guard must be untouched.
   assert.ok(/if \(!cur \|\| !cur\.dvrAvailable\) return;/.test(SEEK_BY),
     'the dvrAvailable guard must survive');
-  assert.ok(/updateSeekableState\(\);/.test(SEEK_BY) && /renderPlayer\(\);/.test(SEEK_BY),
-    'the update+render sequence must remain');
+  assert.ok(/updateSeekableState\(\);/.test(SEEK_BY),
+    'the seekable state must still be refreshed after the seek');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05, WS106 ----
+  // WHAT IT USED TO SAY: `updateSeekableState(); renderPlayer();` -- the
+  // "update+render sequence must remain".
+  //
+  // WHY IT CHANGED: the owner reported "the skip buttons are flicking with the
+  // +- 15s buttons are clicked on". `renderPlayer()` wipes the player subtree
+  // and rebuilds it, and the two programme-skip buttons are built HIDDEN and
+  // only reappear once the schedule resolves -- so every ±15 s press made them
+  // vanish and come back. The rebuild was the defect.
+  //
+  // THE PROPERTY IT PROTECTED IS KEPT, and is asserted at least as strongly.
+  // The render existed so the row's SHAPE follows the DVR state. That still
+  // happens: `updateSeekableState()` itself re-renders when `dvrAvailable` or
+  // `atLiveEdge` genuinely flips (see its own guard), which is the only case
+  // where the shape changes. What is asserted here is that the seek still
+  // refreshes that state, and that the pill -- the one surface a ±15 s step can
+  // change without a shape change -- is repainted explicitly.
+  assert.ok(/paintModePill\(\);/.test(SEEK_BY),
+    'the mode pill must be repainted after a step, or a step across the live '
+    + 'edge leaves the pill saying the wrong thing');
+  assert.ok(!/renderPlayer\(\);/.test(SEEK_BY),
+    'seekBy must NOT rebuild the player -- that is what made the programme-skip '
+    + 'buttons flicker on every ±15 s press');
 });
 
 test('WS4 Item 3: the invisible 12 % back-to-live hit zone is gone', () => {
@@ -3615,7 +3638,35 @@ test('WS11 Part C: the session is REFRESHED when the metadata changes', () => {
   // Loop safety: both painters run on timeupdate (~4/s). They must only be
   // called on a CHANGE -- that is the caller's existing change-detection, so
   // the hook must not add an unconditional path.
-  assert.ok(PN.includes('pickByPosition'), 'the song painter selects by position');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05, WS106 ----
+  // WHAT IT USED TO SAY: `PN.includes('pickByPosition')` -- the painter must
+  // select the song by position.
+  //
+  // WHY IT CHANGED: the owner reported "some songs stick when the song info it
+  // gone when playing in the normal player". The painter and the expanded panel
+  // each had their OWN expression for "what is playing": the painter read the
+  // timeline directly, the panel read `resolvePlayheadMeta()`. When the
+  // timeline had no entry covering the playhead the painter went blank while
+  // the panel kept the previous song -- one question, two answers.
+  //
+  // THE PROPERTY IT PROTECTED IS KEPT AND STRENGTHENED. The requirement was
+  // never "call pickByPosition here"; it was "select by POSITION, not by the
+  // on-air poll". `resolvePlayheadMeta()` is the single definition of that
+  // selection and it reads the timeline by position internally, so the painter
+  // now inherits the position rule instead of duplicating it. Asserted both
+  // ways: the painter must go through the resolver, and the resolver must still
+  // select by position.
+  assert.ok(PN.includes('resolvePlayheadMeta'),
+    'the song painter must select through the ONE resolver, so it cannot '
+    + 'disagree with the expanded panel about what is playing');
+  assert.ok(!/pickByPosition\(nowPlaying\.timeline, playheadWallMs\(\)\)/.test(PN),
+    'the painter must not keep its own second copy of the position rule');
+  // The resolver is the single definition, and it must still select by
+  // position. Read from the whole source rather than a region constant, because
+  // this file has no RESOLVER region and inventing one would be a second
+  // extractor to keep correct.
+  assert.ok(/function resolvePlayheadMeta\(\)[\s\S]{0,4000}?pickByPosition\(nowPlaying\.timeline, playheadWallMs\(\)\)/.test(APP_CODE),
+    'the resolver must still select the song by position');
   // setPositionState must stay correct for live streaming.
   // Anchor on the FUNCTION, not on a line inside it: a region that starts
   // mid-function silently produces an empty slice, and an assertion over an

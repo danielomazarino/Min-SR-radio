@@ -24,19 +24,52 @@ const STYLES_CSS = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'ut
 test('gesture guard: drag axis is decided from pointer movement, not assumed', () => {
   assert.ok(APP_JS.includes("dragAxis = null; // decided on first significant move"),
     'dragAxis must start undecided');
-  assert.ok(APP_JS.includes("dragAxis = dx >= dy ? 'x' : 'y';"),
-    'axis decision must compare dx vs dy');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05, WS106 ----
+  // WHAT IT USED TO SAY: `dragAxis = dx >= dy ? 'x' : 'y';` -- the axis is
+  // decided on the first significant move, and a vertical first move means 'y'.
+  //
+  // WHY IT CHANGED: the owner reported "the slider doesn't work". MEASURED by
+  // driving the gesture: a finger that dips DOWN before it slides LEFT was
+  // classified 'y' on its first move and the drag was ABORTED. On a 22 px bar
+  // that is the common case -- the thumb settles downward as it presses -- so
+  // the seek never happened. A 10 px dip then a slide now seeks (-7041 s);
+  // before, the dip killed it.
+  //
+  // THE PROPERTY IT PROTECTED IS KEPT AND STRENGTHENED. The requirement was
+  // never "assign 'y' on the first move"; it was "decide the axis from the
+  // MOVEMENT, not from an assumption". That is still true, and is now asserted
+  // as the comparison itself rather than as one spelling of its result.
+  assert.ok(/if \(dx >= dy\) \{\s*\n\s*dragAxis = 'x';/.test(APP_JS),
+    'a horizontal-dominant move must decide the axis as x');
+  assert.ok(/const dx = Math\.abs\(e\.clientX/.test(APP_JS)
+    && /const dy = Math\.abs\(e\.clientY/.test(APP_JS),
+    'the decision must still be made from the pointer movement');
 });
 
 test('gesture guard: vertical-dominant drag aborts WITHOUT committing a seek', () => {
-  // The 'y' branch must clear dragging/dragFrac and restore the position —
+  // The vertical branch must clear dragging/dragFrac and restore the position —
   // never call seekToWindowFraction.
+  //
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05, WS106 ----
+  // WHAT IT USED TO SAY: the handler must contain the literal `dragAxis === 'y'`
+  // and `dragging = false`.
+  //
+  // WHY IT CHANGED: the abort is no longer keyed on the axis being 'y'. It is
+  // keyed on the gesture being CLEARLY vertical (`dy > 24 && dy > dx * 1.5`),
+  // because a small dip must leave the axis undecided instead of killing the
+  // seek. The old literal no longer exists, and asserting it would force the
+  // defect back.
+  //
+  // THE PROPERTY IT PROTECTED IS KEPT, and is asserted on the BEHAVIOUR: a
+  // clearly-vertical gesture must abort the drag and must not seek. Both are
+  // checked, and the second is checked against the whole handler so a seek
+  // added anywhere in it fails.
   const moveHandler = APP_JS.slice(
     APP_JS.indexOf("bar.addEventListener('pointermove'"),
     APP_JS.indexOf("const endDrag = (e) => {")
   );
-  assert.ok(moveHandler.includes("dragAxis === 'y'"), 'y-intent branch must exist');
-  assert.ok(moveHandler.includes('dragging = false'), 'must abort the drag');
+  assert.ok(/dy > 24 && dy > dx \* 1\.5\) \{[\s\S]{0,400}?dragging = false;/.test(moveHandler),
+    'a clearly-vertical gesture must abort the drag');
   assert.ok(!moveHandler.includes('seekToWindowFraction'),
     'the move handler must never seek directly');
 });

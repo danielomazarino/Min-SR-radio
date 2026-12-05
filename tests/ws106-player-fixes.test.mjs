@@ -1,0 +1,244 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const APP_JS = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const STYLES_RAW = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
+const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+const CODE = stripComments(APP_JS);
+const CSS = stripComments(STYLES_RAW);
+
+/**
+ * Extract a function by brace matching, from the real source.
+ *
+ * Handles BOTH forms. A matcher keyed on `function NAME(` silently returns
+ * nothing for an arrow const, and a brace-to-brace slice is a BLOCK, not an
+ * expression -- `new Function('return (' + block + ')')` then parses as an
+ * object literal and throws. Both traps are recorded in AGENTS.md.
+ */
+function fnDecl(name) {
+  const decl = CODE.indexOf(`function ${name}(`);
+  const arrow = CODE.indexOf(`const ${name} = `);
+  const start = decl !== -1 ? decl : arrow;
+  assert.notEqual(start, -1, `${name} must exist, as a declaration or an arrow const`);
+  const sigEnd = CODE.indexOf(')', start);
+  assert.notEqual(sigEnd, -1, `${name} must have a parameter list`);
+  const open = CODE.indexOf('{', sigEnd);
+  assert.notEqual(open, -1, `${name} must have a body`);
+  let depth = 0;
+  for (let i = open; i < CODE.length; i++) {
+    if (CODE[i] === '{') depth++;
+    else if (CODE[i] === '}') { depth--; if (depth === 0) return CODE.slice(start, i + 1); }
+  }
+  throw new Error(`unbalanced braces in ${name}`);
+}
+
+/** Every declaration block whose selector list is EXACTLY `selector`. */
+function rules(selector) {
+  const out = [];
+  const needle = `\n${selector} {`;
+  let i = CSS.indexOf(needle);
+  while (i !== -1) {
+    const open = CSS.indexOf('{', i);
+    const close = CSS.indexOf('}', open);
+    if (open === -1 || close === -1) break;
+    out.push(CSS.slice(open + 1, close));
+    i = CSS.indexOf(needle, close);
+  }
+  return out;
+}
+
+// ============================================================================
+// WS106 (owner, 2026-12-05). Four reports, four causes.
+//
+// OWNER: "the solution is flaky and some songs stick when the song info it gone
+// when playing in the normal player. 2. the slider doesn't work. 3. the skip
+// buttons are flicking with the +- 15s buttons are clicked on. 4. there are a
+// lot of album covers on p3 not showing up and when clicking on the grey note
+// the album view doesn't open at all. why both source issues. are there so few
+// album covers available, is the p3 service flaky, or do we have bugs."
+//
+// The answer to his question, measured: 100 real P3 songs from SR's own
+// playlist history, run through this app's own matcher. 79 resolved before,
+// 90 after. The remaining 10 are genuinely absent from iTunes (0 results) or
+// are a different song. So: not few covers, not a flaky service -- bugs.
+// ============================================================================
+
+test('WS106 1: the grey note opens the album view', () => {
+  // THE FAILURE THIS CATCHES: the placeholder built with `aria-hidden` and no
+  // handler. The image branch beside it was tappable and this one was not, so
+  // the grey note could never open anything -- a missing wire, not a design.
+  const body = fnDecl('albumPlaceholder');
+  assert.ok(/openAlbumView\(\)/.test(body),
+    'the placeholder must open the album view, or a song with no cover has no '
+    + 'way to show the channel image the resolver can already supply');
+  assert.ok(/role: 'button'/.test(body),
+    'the placeholder is now a control, so it must be announced as one');
+  assert.ok(!/aria-hidden/.test(body),
+    'a control that screen readers cannot see is not a control');
+  // And BOTH call sites must use it -- the no-song branch and the song branch.
+  // Counting is what makes this able to fail: asserting the helper exists once
+  // would pass with one of the two branches still inert.
+  const uses = (CODE.match(/albumPlaceholder\(\)/g) || []).length;
+  assert.equal(uses, 3,
+    'both cover branches must use the helper (1 definition + 2 call sites), '
+    + 'or one of them is still an inert grey box');
+  assert.ok(!/expand-img-placeholder', 'aria-hidden': 'true'/.test(CODE),
+    'no inert placeholder may remain');
+});
+
+test('WS106 2: the title matcher tolerates spelling, not meaning', () => {
+  // THE FAILURE THIS CATCHES: the four measured losses, each a spelling
+  // difference the old comparison treated as a different title.
+  const src = fnDecl('artworkTitleMatches');
+  const m = new Function('return (' + src + ')')();
+  // POSITIVE CANARY: the extracted function must actually run. A harness that
+  // silently does nothing reports every case as a pass.
+  assert.equal(m('Blue Moon', 'Blue Moon'), true, 'CANARY: the matcher must run');
+
+  // The four measured losses. Each MUST now match.
+  assert.equal(m('Bolero', 'Boléro'), true, 'an accent is not a different title');
+  assert.equal(m('V.I.P', 'VIP'), true, 'dots are not a different title');
+  assert.equal(m('Torparrock', 'Torpar-Rock'), true, 'a hyphen is not a different title');
+  assert.equal(m('Illegal Hit (Joshua Idehen & Saturday, Monday Remake)', 'Illegal Hit (Edit)'),
+    true, 'a version note in brackets is not part of the title');
+
+  // THE PROPERTY THAT MUST NOT LOOSEN. WS102 exists because a stranger's cover
+  // was shown under a real title. These must still be REJECTED.
+  assert.equal(m('The Hag With The Money / The Orphan', "The Port Hole of the Kelp / Miss McLeod's"),
+    false, 'a stranger\'s cover must still be rejected');
+  assert.equal(m('Blue Moon', 'Blue Moon (Live)'), true,
+    'a live version of the right song is still the right song');
+  assert.equal(m('Jolene', 'Jolene (Live)'), true, 'same, for a second title');
+  assert.equal(m('Hela Huset', 'Hela Huset (feat. X)'), true, 'a feature credit is not a title');
+
+  // A title must match ITSELF. This is the property the first version of this
+  // fix broke, and the existing WS102 guard caught it: stripping the bracket
+  // from the result only made a bracketed title fail against itself.
+  for (const t of [
+    "Don't Think Twice, It's Alright (Live At The American Legion Post 82)",
+    'Illegal Hit (Joshua Idehen & Saturday, Monday Remake)',
+    'Song (feat. Someone)',
+  ]) {
+    assert.equal(m(t, t), true, `a title must match itself: "${t}"`);
+  }
+});
+
+test('WS106 3: a ±15 s step does not rebuild the player', () => {
+  // THE FAILURE THIS CATCHES: `renderPlayer()` at the end of seekBy(). It wipes
+  // the player subtree, and the programme-skip buttons are built HIDDEN and
+  // only reappear once the schedule resolves -- so every ±15 s press made them
+  // vanish and come back. That is the flicker the owner reported.
+  const body = fnDecl('seekBy');
+  assert.ok(!/renderPlayer\(\);/.test(body),
+    'seekBy must not rebuild the player -- that is the flicker');
+  assert.ok(/paintModePill\(\);/.test(body),
+    'the mode pill must still be repainted, because a step can cross the live '
+    + 'edge and the pill is the surface that says so');
+  // The seek itself must be untouched.
+  assert.ok(/audioEl\.currentTime = target;/.test(body), 'the seek must remain');
+  assert.ok(/updateSeekableState\(\);/.test(body),
+    'the seekable state must still be refreshed');
+  // And the pill painter must exist and write the same two things the build
+  // does, or the pill drifts from the player's own idea of the position.
+  const pill = fnDecl('paintModePill');
+  assert.ok(/dvrOffsetLabel/.test(pill) && /'LIVE'/.test(pill),
+    'the pill painter must write both states');
+  assert.ok(/classList\.toggle\('behind'/.test(pill),
+    'the pill painter must maintain the `behind` class too, not only the text');
+});
+
+test('WS106 4: a finger that strays does not end the slider drag', () => {
+  // THE FAILURE THIS CATCHES: `pointerleave` calling endDrag(). The bar is
+  // 22 px tall, so a real finger sliding sideways leaves it almost at once and
+  // the drag was cut short -- the owner's "the slider doesn't work".
+  const body = fnDecl('renderPlayer');
+  const leave = body.slice(body.indexOf("bar.addEventListener('pointerleave'"));
+  assert.ok(leave.length > 0, 'the pointerleave handler must still be findable');
+  const handler = leave.slice(0, leave.indexOf('});') + 3);
+  assert.ok(!/endDrag\(/.test(handler),
+    'pointerleave must NOT end the drag -- a finger that strays off a 22 px bar '
+    + 'is still dragging');
+  // The safety net that pointerleave used to provide must still exist: a drag
+  // that stops moving is force-released by the watchdog.
+  assert.ok(/stuckGuard/.test(body) && /endDrag\(null\)/.test(body),
+    'the stuck-drag watchdog must survive, or an iOS drag that never ends '
+    + 'leaves the slider dead');
+  // ---- THE REAL CAUSE, found by driving the gesture ----
+  // A finger that dips DOWN before it slides LEFT was classified 'y' on its
+  // first significant move and the drag was ABORTED. On a 22 px bar that is the
+  // common case, and it is why the owner said the slider "doesn't work".
+  // MEASURED: a 10 px dip then a slide now seeks (-7041 s); before, the dip
+  // aborted it. A genuine vertical swipe still aborts and commits no seek.
+  assert.ok(/if \(dx >= dy\) \{\s*\n\s*dragAxis = 'x';/.test(body),
+    'a horizontal-dominant move must decide the axis as x');
+  assert.ok(/dy > 24 && dy > dx \* 1\.5/.test(body),
+    'only a CLEARLY vertical gesture may abort the drag -- a small dip must '
+    + 'leave the axis undecided, not kill the seek');
+  // The abort must still exist, or swipe-to-close stops working from the bar.
+  // The abort must still exist, or swipe-to-close stops working from the bar.
+  // Asserted on the BEHAVIOUR of the branch, not on a comment: the first
+  // version of this line matched the words "Abort WITHOUT committing" in the
+  // explanatory comment, which would have passed with the branch deleted.
+  assert.ok(/dy > 24 && dy > dx \* 1\.5\) \{[\s\S]{0,400}?dragging = false;/.test(body),
+    'the clearly-vertical branch must still abort the drag, or a swipe that '
+    + 'starts on the bar seeks to the finger position instead of closing the '
+    + 'player');
+  // And the touch target must be bigger than the visible bar.
+  const overlay = rules('.seek-bar::after');
+  assert.equal(overlay.length, 1, 'the touch overlay must exist');
+  assert.match(overlay[0], /top:\s*-12px/, 'the overlay must extend above the bar');
+  assert.match(overlay[0], /bottom:\s*-12px/, 'and below it');
+  assert.ok(!/background/.test(overlay[0]),
+    'the overlay must be invisible -- it widens the target, it does not redraw '
+    + 'the track');
+});
+
+test('WS106 5: the compact song line and the panel ask the SAME question', () => {
+  // THE FAILURE THIS CATCHES: two expressions for "what is playing". The line
+  // read the timeline directly; the panel read the resolver, which carries an
+  // on-air fallback and a currency guard. When the timeline had no entry
+  // covering the playhead the line went blank while the panel kept the song --
+  // the owner's "some songs stick when the song info it gone".
+  const body = fnDecl('paintNowPlaying');
+  assert.ok(/resolvePlayheadMeta\(\)/.test(body),
+    'the compact line must read the ONE resolver, so it cannot disagree with '
+    + 'the panel');
+  assert.ok(!/pickByPosition\(nowPlaying\.timeline, playheadWallMs\(\)\)/.test(body),
+    'the compact line must not keep its own copy of the position rule');
+  // The resolver must be called ONCE and reused, not twice.
+  const calls = (body.match(/resolvePlayheadMeta\(\)/g) || []).length;
+  assert.equal(calls, 1, 'the resolver must be called once and its result reused');
+});
+
+test('WS106 6: the seek repaint path asks the same question too', () => {
+  // THE FAILURE THIS CATCHES: the THIRD copy of the rule. `resolveMetadataFor-
+  // Position` decided "what is playing" with its own `pickByPosition` call AND
+  // its own change-detection against `_srPaintedTitle`. MEASURED in the
+  // browser: seeking back to 9 minutes into the window left the compact line
+  // reading "Bolero" while the panel correctly read "Musikhjälpen / P3" --
+  // because the timeline hit was empty, the comparison saw "nothing changed",
+  // and the line was never repainted. That is the owner's "songs stick".
+  //
+  // Three copies of one rule is the AGENTS.md section 3 pattern, and this is
+  // the one that was still live after the first two were unified.
+  // Searched in APP_JS, not CODE: `stripComments` removes the very comment
+  // this anchor is. (A guard that searches the comment-stripped source for a
+  // comment finds nothing and reports a missing feature rather than a broken
+  // extractor -- the trap AGENTS.md records.)
+  const start = APP_JS.indexOf('// Song: the timeline entry containing the playhead.');
+  assert.notEqual(start, -1, 'the seek repaint block must exist');
+  const block = APP_JS.slice(start, start + 1600);
+  assert.ok(/const head = resolvePlayheadMeta\(\);/.test(block),
+    'the seek repaint must ask the ONE resolver, so it cannot disagree with '
+    + 'the panel about what is playing');
+  assert.ok(!/pickByPosition\(nowPlaying\.timeline, atMs\)/.test(block),
+    'the seek repaint must not keep its own copy of the position rule');
+  // The change-detection must track the value that is DISPLAYED. Comparing a
+  // parallel value is what made the line stick.
+  assert.ok(/const title = head && head\.song \? \(head\.song\.title \|\| ''\) : '';/.test(block),
+    'the painted title must come from the resolver, not from a separate lookup');
+});

@@ -1026,12 +1026,37 @@ test('WS26 R1: the panel header song comes from the ONE resolver, not the air', 
     'behind live the cover must be the playhead cover, unchanged (R3)');
   assert.ok(/winnerIsOnAir[\s\S]{0,200}onAirArtwork/.test(RESOLVER),
     'at the edge the on-air cover when the on-air song won');
-  // And the ONE timeline read: the compact line and the resolver must use the
-  // identical expression, so they agree by construction rather than by habit.
-  const compact = /const liveSong = \(!isEpisode && cur && cur\.kind === 'live'\)\s*\?\s*pickByPosition\(nowPlaying\.timeline, playheadWallMs\(\)\)/.test(APP_JS);
+  // And the ONE timeline read: the compact line and the resolver must agree by
+  // CONSTRUCTION rather than by habit.
+  //
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05, WS106 ----
+  // WHAT IT USED TO SAY: the compact line must contain the literal expression
+  // `pickByPosition(nowPlaying.timeline, playheadWallMs())`, identical to the
+  // resolver's.
+  //
+  // WHY IT CHANGED: the owner reported "some songs stick when the song info it
+  // gone when playing in the normal player". Two copies of the same expression
+  // is not agreement by construction -- it is agreement by DISCIPLINE, and the
+  // two had already drifted: the resolver carries an on-air fallback and a
+  // currency guard, the compact line did not. So when the timeline had no entry
+  // covering the playhead, the line went blank while the panel kept the song.
+  //
+  // THE PROPERTY IT PROTECTED IS KEPT AND IS NOW ACTUALLY TRUE. "Agree by
+  // construction" means ONE expression, not two identical ones. The compact
+  // line now calls `resolvePlayheadMeta()` -- the same function the panel calls
+  // -- so there is nothing left to drift. Asserted both ways: the line must go
+  // through the resolver, and must NOT keep its own copy of the rule.
+  const compactUsesResolver = /const head = \(!isEpisode && cur && cur\.kind === 'live'\) \? resolvePlayheadMeta\(\) : null;/.test(APP_JS);
+  const compactHasNoCopy = !/const liveSong = \(!isEpisode && cur && cur\.kind === 'live'\)/.test(APP_JS);
   const resolver = /pickByPosition\(nowPlaying\.timeline, playheadWallMs\(\)\)/.test(RESOLVER);
-  assert.ok(compact && resolver,
-    'R4 and the resolver must read the timeline with the IDENTICAL expression');
+  assert.ok(compactUsesResolver,
+    'the compact line must read the ONE resolver, so it cannot disagree with '
+    + 'the panel about what is playing');
+  assert.ok(compactHasNoCopy,
+    'the compact line must not keep a second copy of the position rule -- two '
+    + 'copies is agreement by discipline, and they had already drifted');
+  assert.ok(resolver,
+    'the resolver must still select the song by position');
 });
 
 // ===================================================================
