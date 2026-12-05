@@ -2470,7 +2470,13 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // Cost: the re-poll is one extra HTTP request per seek. It is debounced, and
   // it runs through the SAME seq-guarded path as the periodic poll, so it
   // cannot race the channel switch or leak a stale response.
-  const NOW_PLAYING_TIMELINE_MAX = 60;
+  // ---- WS107: raised from 60, because the timeline now holds a DAY ----
+  // 60 was sized for a timeline built only from polls (a few minutes of
+  // listening). The day playlist adds up to 100 songs spanning ~12 h, and the
+  // DVR window is 3 h, so the cap must be large enough to keep the whole window
+  // resolvable. 400 is comfortably above one day of P3 (~200 songs) and still
+  // bounded, so a long session cannot grow it without limit.
+  const NOW_PLAYING_TIMELINE_MAX = 400;
   // ---- WS24: debounce for the artwork lookup of a SEEK-RESOLVED song ----
   // Not a throttle on the request itself: refreshNowPlayingArtwork() already
   // dedupes by song through artworkCache, so this only collapses the rapid
@@ -2936,6 +2942,81 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     lastWindowGateKey = null;
   }
 
+  // ---- WS107 (owner, 2026-12-05): THE TIMELINE WAS ALMOST ALWAYS EMPTY ----
+  // OWNER: "build 57a09ef gives zero artcovers right now when looking at 10-15
+  // items during 3 hours back in time so there is some real bug there."
+  //
+  // MEASURED, and he is right. Driving 12 positions across the 3 h DVR window
+  // on P3: 10 of 12 had NO TITLE AT ALL, and only 2 had a cover. The covers
+  // were not the problem -- there was no song to look a cover up FOR.
+  //
+  // THE CAUSE. `nowPlaying.timeline` is built ONLY from what the 45 s poll has
+  // seen: `playlist.song`, `previoussong` and `nextsong`. So it holds roughly
+  // the last few minutes of listening, and a seek 40 minutes back lands on a
+  // moment the app has never observed. `pickByPosition` finds nothing, the
+  // title is blank, and the cover lookup is skipped because there is no
+  // artist|title to search for. That is the whole defect, and it is not an
+  // artwork bug at all.
+  //
+  // THE FIX, and it is ONE request. SR publishes the channel's whole day:
+  //     playlists/getplaylistbychannelid?id=<id>&size=100&date=<YYYY-MM-DD>
+  // MEASURED on P3: page 1 returns 100 songs spanning 12.1 hours (10:10 ->
+  // 22:16), which covers the entire 3 h DVR window with room to spare. So a
+  // single fetch, once per channel per day, makes every position in the window
+  // resolvable -- title, artist AND cover.
+  //
+  // WHY THIS IS THE RIGHT LAYER. The alternative was to re-poll on every seek
+  // (which the code already does) and hope the poll's three songs happen to
+  // cover the target. They cannot: `rightnow` only ever describes NOW. The day
+  // playlist is the only source that describes the PAST, and it is the same
+  // data SR's own web player uses.
+  //
+  // It is additive and cannot regress the live path: entries are merged into
+  // the SAME timeline through the SAME dedupe-by-start-time rule, so a song the
+  // poll already knows is not duplicated, and the poll keeps writing the
+  // on-air fields exactly as before.
+  const dayPlaylistCache = new Map(); // "channelId|date" -> true (fetched)
+  async function fetchDayPlaylist(channelId, seq) {
+    if (!channelId) return;
+    const date = localDateStr();
+    const key = `${channelId}|${date}`;
+    if (dayPlaylistCache.has(key)) return;
+    dayPlaylistCache.set(key, true); // set BEFORE the await: one attempt per day
+    try {
+      const data = await apiFetch(
+        `${SR_API}/playlists/getplaylistbychannelid?id=${channelId}&format=json&size=100&date=${date}`);
+      if (seq !== nowPlayingSeq) return; // channel changed meanwhile
+      const songs = Array.isArray(data?.song) ? data.song : [];
+      if (!songs.length) return;
+      let added = 0;
+      for (const s of songs) {
+        const startMs = parseSrDate(s.starttimeutc);
+        const stopMs = parseSrDate(s.stoptimeutc);
+        if (!Number.isFinite(startMs) || !Number.isFinite(stopMs)) continue;
+        const title = s.title || '';
+        const artist = s.artist || '';
+        if (!title && !artist) continue;
+        // Same dedupe rule as the poll: by START TIME. A song the poll already
+        // recorded is skipped, so the two sources cannot double up.
+        if (nowPlaying.timeline.some((e) => e.startMs === startMs)) continue;
+        nowPlaying.timeline.push({ title, artist, startMs, stopMs });
+        added++;
+      }
+      if (!added) return;
+      nowPlaying.timeline.sort((a, b) => a.startMs - b.startMs);
+      if (nowPlaying.timeline.length > NOW_PLAYING_TIMELINE_MAX) {
+        nowPlaying.timeline.splice(0, nowPlaying.timeline.length - NOW_PLAYING_TIMELINE_MAX);
+      }
+      // The playhead may now resolve a song it could not before, so repaint
+      // through the normal path rather than reaching into the header.
+      paintNowPlaying();
+      repaintExpandPanel();
+      // And resolve the cover for whatever the playhead is on, which is the
+      // thing the owner was actually looking at.
+      resolveMetadataForPosition(state.current);
+    } catch { /* the day playlist is an enhancement; the poll still works */ }
+  }
+
   async function fetchNowPlaying(channelId, seq) {
     try {
       const data = await apiFetch(`${SR_API}/playlists/rightnow?channelid=${channelId}&format=json`);
@@ -3026,6 +3107,10 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       return;
     }
     const seq = ++nowPlayingSeq;
+    // WS107: fill the timeline with the channel's whole day, once per channel
+    // per day. This is what makes a seek 40 minutes back resolve a song at all
+    // -- the poll alone only ever knows the last few minutes.
+    fetchDayPlaylist(cur.id, seq);
     fetchNowPlaying(cur.id, seq).finally(() => {
       // Re-arm only if still the same live channel and the player is open.
       if (state.current && state.current.kind === 'live' && state.current.id === cur.id && seq === nowPlayingSeq) {
@@ -4192,15 +4277,36 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       // The cache is not consulted here on purpose: `hit` is null, so there
       // is no artist|title to key on. refreshNowPlayingArtwork(null, ...) is
       // the existing, tested way to clear one writer's own field.
-      if (!(hit && hit.title && hit.artist)) {
+      // ---- WS107 (owner, 2026-12-05): `hit` NO LONGER EXISTS HERE ----
+      // OWNER: "attached song on p3 had an album cover before, please check why
+      // it doesn't now."
+      //
+      // THE REGRESSION, and it was mine, introduced by WS106 one commit earlier.
+      // WS106 replaced this block's own `pickByPosition` lookup with the shared
+      // resolver and deleted the `const hit = ...` line -- but the artwork code
+      // BELOW still read `hit`. So every call threw a ReferenceError at the
+      // first `hit` reference, the cover lookup never ran, and the panel showed
+      // the ♪ placeholder for a song that had resolved a cover minutes earlier.
+      //
+      // WHY THE SUITE DID NOT CATCH IT: the guards assert on SOURCE TEXT, and
+      // the text still contained the resolver call they look for. A dangling
+      // identifier is a RUNTIME error, and no test executes this function. That
+      // is the AGENTS.md section 2 limit stated plainly -- and the reason the
+      // fix below is driven in the browser rather than only asserted.
+      //
+      // THE FIX: use the song the resolver already returned, which is the same
+      // value the title and artist above were painted from. One read, one song,
+      // so the cover cannot describe a different moment from the words.
+      const song = head && head.song ? head.song : null;
+      if (!(song && song.title && song.artist)) {
         if (seekArtworkTimer) { clearTimeout(seekArtworkTimer); seekArtworkTimer = null; }
         if (nowPlaying.playheadArtwork) refreshNowPlayingArtwork(null, 'playhead');
         seekArtworkSongKey = null;
         return;
       }
-      if (hit && hit.title && hit.artist) {
+      {
         if (seekArtworkTimer) clearTimeout(seekArtworkTimer);
-        const key = `${hit.artist}|${hit.title}`.toLowerCase();
+        const key = `${song.artist}|${song.title}`.toLowerCase();
         // The cover currently on screen belongs to whatever the last POLL
         // resolved, which is a DIFFERENT song from this one. Showing it here
         // would pair song B's title with song A's cover — the exact symptom,
@@ -4252,10 +4358,20 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
           seekArtworkTimer = null;
           // Re-check at fire time: the playhead may have moved on, and the
           // song resolved then may be a different one (or none).
-          // WS44 EXPERIMENT: same native timebase as the text it accompanies.
-          // A cover and a title from different timebases would be a new
-          // disagreement of exactly the kind R6 was about.
-          const now = pickByPosition(nowPlaying.timeline, playheadWallMs44());
+          //
+          // ---- WS107: THE FOURTH COPY OF THE RULE, NOW GONE ----
+          // This used its own `pickByPosition(..., playheadWallMs44())`. The
+          // text it accompanies is painted from `resolvePlayheadMeta()`, which
+          // reads `playheadWallMs()`. Two timebases and two selectors for one
+          // question is the AGENTS.md section 3 pattern, and it is what let the
+          // WS106 regression hide: the words and the cover were computed in
+          // different places, so a broken cover lookup was invisible to the
+          // text.
+          //
+          // It now asks the same resolver the text asks, so the cover and the
+          // words cannot describe different moments.
+          const head2 = resolvePlayheadMeta();
+          const now = head2 && head2.song ? head2.song : null;
           if (!now || !now.title || !now.artist) return;
           refreshNowPlayingArtwork(now, 'playhead');
         }, SEEK_ARTWORK_DEBOUNCE_MS);
@@ -5393,6 +5509,24 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     const target = start + clamped * (end - start);
     if (!Number.isFinite(target)) return;
     audioEl.currentTime = target;
+    // ---- WS107 (owner, 2026-12-05): THE DRAG NEVER UPDATED THE DVR STATE ----
+    // MEASURED: after a drag to 19 minutes behind live, the mode pill still
+    // read "LIVE" and the panel still showed the on-air programme. The seek had
+    // happened -- `currentTime` was correct -- but nothing recomputed
+    // `atLiveEdge` / `distanceFromLiveEdge`, so every surface that reads them
+    // described the wrong moment.
+    //
+    // `seekBy()` (the ±15 s buttons) has always called this; the DRAG path
+    // never did. That is why the owner's "looking at 10-15 items during 3 hours
+    // back" showed no covers: the pill said LIVE, so `resolvePlayheadMeta()`
+    // took the live-edge branch and asked for the ON-AIR song's cover at a
+    // playhead that was 19 minutes away from it.
+    //
+    // `updateSeekableState()` is the one writer of those fields, and it already
+    // re-renders only when the DVR state genuinely flips -- so this cannot
+    // cause the rebuild storm that WS106 removed from `seekBy()`.
+    updateSeekableState();
+    paintModePill();
   }
 
   // "Till Direkt": seek back to the live edge. Does NOT reload the stream,

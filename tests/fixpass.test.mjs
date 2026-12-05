@@ -367,9 +367,31 @@ test('episode expanded artwork never borrows a live channel song artwork', () =>
     2,
     'both seek-clears must exist and must both guard on a cover being present, '
     + 'so neither can fire a pointless request');
-  assert.match(code, /if \(!\(hit && hit\.title && hit\.artist\)\)/,
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05, WS107 ----
+  // WHAT IT USED TO SAY: `if (!(hit && hit.title && hit.artist))` -- the branch
+  // for "the playhead resolved to NO song" must exist, keyed on `hit`.
+  //
+  // WHY IT CHANGED: `hit` was the seek path's OWN `pickByPosition` lookup.
+  // WS106 replaced that lookup with the shared resolver and deleted the
+  // `const hit = ...` line, but left this branch reading `hit` -- so the whole
+  // function threw a ReferenceError and the cover lookup never ran. That is the
+  // owner's "attached song on p3 had an album cover before, please check why it
+  // doesn't now". The identifier had to go.
+  //
+  // THE PROPERTY IT PROTECTED IS KEPT AND IS NOW STRONGER. The requirement was
+  // never "read `hit`"; it was "there must be a branch for the playhead
+  // resolving to NO song, and it must clear the stale cover". Asserted on the
+  // resolver's song, which is the value the title and artist are painted from,
+  // so the branch cannot disagree with the words beside it.
+  assert.match(code, /if \(!\(song && song\.title && song\.artist\)\)/,
     'WS56: there must be a branch for "the playhead resolved to NO song" -- its '
     + 'absence is the defect');
+  // And the dangling identifier must never come back: it is a RUNTIME error in
+  // a function no test executes, which is exactly how it shipped.
+  assert.ok(!/\bhit\b/.test(code.slice(code.indexOf('function resolveMetadataForPosition'),
+      code.indexOf('async function resolveProgramTitle'))),
+    'the seek path must not reference `hit` -- it no longer exists there, and a '
+    + 'dangling identifier throws before the cover lookup can run');
   assert.equal((code.match(/async function refreshNowPlayingArtwork/g) || []).length, 1,
     'exactly ONE implementation -- every path must reuse it, not clone it');
   // Only ONE cache and ONE seq guard, or the paths could disagree.
@@ -693,8 +715,28 @@ test('WS24: the seek path requests artwork for the song it resolved', () => {
   // Restated, not weakened: it still pins the exact call, still forbids a
   // captured variable, and now also pins that the value comes from the
   // experimental accessor rather than from a local.
-  assert.ok(/pickByPosition\(nowPlaying\.timeline, playheadWallMs44\(\)\)/.test(RESOLVE),
-    'the debounced lookup must re-resolve the song at fire time');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05, WS107 ----
+  // WHAT IT USED TO SAY: the debounced lookup must call
+  // `pickByPosition(nowPlaying.timeline, playheadWallMs44())`.
+  //
+  // WHY IT CHANGED: that was a FOURTH copy of "what is playing", on a different
+  // timebase from the text it accompanies. The text is painted from
+  // `resolvePlayheadMeta()`, which reads `playheadWallMs()`. Two selectors and
+  // two timebases for one question is the AGENTS.md section 3 pattern, and it
+  // is what let the WS106 regression hide: the words and the cover were
+  // computed in different places, so a broken cover lookup was invisible.
+  //
+  // THE PROPERTY IT PROTECTED IS KEPT AND IS NOW STRONGER. The requirement was
+  // "re-resolve at fire time, through the app's current timebase, never a
+  // captured variable". Asking the shared resolver satisfies all three: it is
+  // called INSIDE the timer callback, it uses the app's current timebase, and
+  // it cannot capture a stale song. Asserted both ways.
+  assert.ok(/seekArtworkTimer = setTimeout\(\(\) => \{[\s\S]{0,900}?resolvePlayheadMeta\(\)/.test(RESOLVE),
+    'the debounced lookup must re-resolve the song at fire time, through the '
+    + 'same resolver the text is painted from');
+  assert.ok(!/pickByPosition\(nowPlaying\.timeline, playheadWallMs44\(\)\)/.test(RESOLVE),
+    'the debounced lookup must not keep its own copy of the position rule on a '
+    + 'different timebase from the text');
   assert.ok(!/const (captured|cached|frozen)\w*\s*=\s*pickByPosition/.test(RESOLVE),
     'the debounced lookup must not capture an earlier pickByPosition result');
   assert.ok(/if \(!now \|\| !now\.title \|\| !now\.artist\) return;/.test(RESOLVE),

@@ -242,3 +242,83 @@ test('WS106 6: the seek repaint path asks the same question too', () => {
   assert.ok(/const title = head && head\.song \? \(head\.song\.title \|\| ''\) : '';/.test(block),
     'the painted title must come from the resolver, not from a separate lookup');
 });
+
+// ============================================================================
+// WS107 (owner, 2026-12-05): "build 57a09ef gives zero artcovers right now when
+// looking at 10-15 items during 3 hours back in time so there is some real bug
+// there."
+//
+// He was right, and there were TWO bugs, neither of them in the artwork code.
+// ============================================================================
+
+test('WS107 1: the seek path does not reference a variable it no longer has', () => {
+  // THE FAILURE THIS CATCHES: WS106 replaced the seek path's own
+  // `pickByPosition` lookup with the shared resolver and deleted the
+  // `const hit = ...` line, but left the artwork code below reading `hit`. So
+  // every call threw a ReferenceError at the first `hit` reference and the
+  // cover lookup never ran -- zero covers for every historical song.
+  //
+  // WHY NO EXISTING TEST CAUGHT IT: the guards assert on SOURCE TEXT, and the
+  // text still contained the resolver call they look for. A dangling identifier
+  // is a RUNTIME error in a function no test executes. This guard is the
+  // cheapest possible substitute: it asserts the identifier is not there.
+  const start = APP_JS.indexOf('function resolveMetadataForPosition');
+  const end = APP_JS.indexOf('async function resolveProgramTitle', start);
+  assert.ok(start !== -1 && end > start, 'the seek path must exist');
+  const body = APP_JS.slice(start, end);
+  // Strip comments first: the explanatory note legitimately mentions `hit`.
+  const live = stripComments(body);
+  assert.ok(!/\bhit\b/.test(live),
+    'the seek path must not reference `hit` -- it no longer exists there, and a '
+    + 'dangling identifier throws before the cover lookup can run');
+  assert.ok(/const song = head && head\.song \? head\.song : null;/.test(live),
+    'the seek path must take the song from the resolver it already called');
+});
+
+test('WS107 2: the drag updates the DVR state, so the pill stops saying LIVE', () => {
+  // THE FAILURE THIS CATCHES: `seekToWindowFraction` moved `currentTime` and
+  // nothing else. MEASURED: after a drag to 19 minutes behind live the pill
+  // still read "LIVE", so `resolvePlayheadMeta()` took the live-edge branch and
+  // asked for the ON-AIR song's cover at a playhead 19 minutes away from it.
+  // That is the second half of "zero artcovers when looking back".
+  const body = fnDecl('seekToWindowFraction');
+  assert.ok(/updateSeekableState\(\);/.test(body),
+    'the drag must recompute atLiveEdge / distanceFromLiveEdge, or every '
+    + 'surface that reads them describes the wrong moment');
+  assert.ok(/paintModePill\(\);/.test(body),
+    'the pill must be repainted, because it is the surface that says where the '
+    + 'playhead is');
+  // It must NOT rebuild the player: WS106 removed exactly that from seekBy().
+  assert.ok(!/renderPlayer\(\);/.test(body),
+    'the drag must not rebuild the player -- updateSeekableState() already '
+    + 're-renders when the DVR state genuinely flips');
+});
+
+test('WS107 3: the timeline is filled from SR\'s published day playlist', () => {
+  // THE FAILURE THIS CATCHES: the timeline was built ONLY from the 45 s poll,
+  // so it held a few minutes of listening. MEASURED: driving 12 positions
+  // across the 3 h DVR window, 10 of 12 had NO TITLE AT ALL -- there was no
+  // song to look a cover up for. The covers were never the problem.
+  //
+  // MEASURED on P3: one request to getplaylistbychannelid returns 100 songs
+  // spanning 12.1 hours, which covers the whole 3 h window.
+  const body = fnDecl('fetchDayPlaylist');
+  assert.ok(/getplaylistbychannelid/.test(body),
+    'the day playlist is the only source that describes the PAST; `rightnow` '
+    + 'only ever describes now');
+  assert.ok(/size=100/.test(body), 'one page covers the whole DVR window');
+  assert.ok(/localDateStr\(\)/.test(body),
+    'the date must be the LOCAL day, or after local midnight the request asks '
+    + 'for yesterday');
+  // It must merge through the SAME dedupe rule as the poll, or the two sources
+  // double up and `pickByPosition` sees duplicates.
+  assert.ok(/nowPlaying\.timeline\.some\(\(e\) => e\.startMs === startMs\)/.test(body),
+    'entries must be deduped by start time, exactly as the poll does');
+  // And it must be reachable: a fetch nobody calls is the WS21/WS26 defect.
+  assert.ok(/fetchDayPlaylist\(cur\.id, seq\)/.test(CODE),
+    'the day fetch must be CALLED from the poll, or it is dead code');
+  // The cap must be large enough to hold a day, or the merge is pointless.
+  const cap = /const NOW_PLAYING_TIMELINE_MAX = (\d+);/.exec(CODE);
+  assert.ok(cap && Number(cap[1]) >= 200,
+    'the timeline cap must hold a day of songs, not a few minutes');
+});
