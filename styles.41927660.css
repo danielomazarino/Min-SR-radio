@@ -2870,6 +2870,62 @@ body.player-gesture-lock {
   cursor: pointer;
 }
 .album-view-close svg { width: 16px; height: 16px; }
+
+/* ---- WS104 (owner, 2026-12-05): THE PLAYER'S LOWER PART, MIRRORED ----
+ * OWNER: "add the lower part of the normal player to the album views. only the
+ * part of the image" -- the transport row, the song line and the seek row.
+ *
+ * The nodes are CLONES of the player's own, so they carry the player's classes
+ * and would inherit the player's colours -- which are dark-on-light. The album
+ * view is light-on-dark, so the mirrored part is re-coloured here rather than
+ * duplicated in markup. Only colour and spacing change; every size comes from
+ * the player's own rules, so the mirror cannot drift from the real row. */
+.album-view-controls {
+  width: min(334px, calc(100vw - 56px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.album-view-controls .player-row {
+  /* The real row is `thumb + controls` with space-between. The mirror drops the
+   * thumb -- the big cover IS the artwork -- so the transport centres. */
+  justify-content: center;
+  padding: 0;
+  gap: 0;
+}
+.album-view-controls .player-thumb { display: none; }
+.album-view-controls .player-controls { gap: 14px; }
+.album-view-controls .player-btn-main {
+  background: #7fc8c4;
+  color: #141416;
+}
+.album-view-controls .dvr-step-btn,
+.album-view-controls .dvr-program-btn { color: #7fc8c4; }
+.album-view-controls .dvr-step-btn::before,
+.album-view-controls .dvr-program-btn::before { border-color: #7fc8c4; }
+.album-view-controls .now-playing-line {
+  margin-left: 0;
+  color: rgba(255, 255, 255, 0.72);
+  text-align: center;
+  padding: 0;
+}
+.album-view-controls .now-playing-line .roll-prefix { color: #7fc8c4; }
+.album-view-controls .seek-row {
+  margin-left: 0;
+  height: 22px;
+}
+.album-view-controls .seek-time { color: rgba(255, 255, 255, 0.55); }
+.album-view-controls .seek-time[style*="accent"] { color: #7fc8c4 !important; }
+.album-view-controls .seek-track { background: rgba(255, 255, 255, 0.18); }
+.album-view-controls .seek-fill { background: #7fc8c4; }
+.album-view-controls .seek-thumb {
+  border-color: #7fc8c4;
+  background: #141416;
+}
+.album-view-controls .seek-thumb::after { background: #7fc8c4; }
+/* The mirrored seek bar is READ-ONLY: the drag gesture lives on the real bar,
+ * and a second implementation is the thing this mirror exists to avoid. */
+.album-view-controls .album-view-seek { pointer-events: none; }
 .album-view-close:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
