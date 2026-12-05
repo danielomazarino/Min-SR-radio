@@ -276,6 +276,50 @@
   .album-overlay .album-hint{
     font-size:11px;color:rgba(255,255,255,.45);letter-spacing:.04em;
   }
+  /* WS104: the player's lower part, mirrored below the cover. */
+  .album-overlay .album-controls{
+    width:334px;display:flex;flex-direction:column;gap:10px;align-items:center;
+  }
+  .album-overlay .album-transport{display:flex;align-items:center;gap:14px}
+  .album-overlay .album-btn{
+    width:44px;height:44px;border-radius:50%;border:0;background:transparent;
+    color:#7fc8c4;display:grid;place-items:center;position:relative;padding:0;
+  }
+  .album-overlay .album-btn svg{width:24px;height:24px}
+  .album-overlay .album-btn.ring::before{
+    content:"";position:absolute;top:50%;left:50%;
+    width:44px;height:44px;margin:-22px 0 0 -22px;
+    border:1px solid #7fc8c4;border-radius:50%;
+  }
+  .album-overlay .album-btn.rect::before{
+    content:"";position:absolute;top:50%;left:50%;
+    width:44px;height:44px;margin:-22px 0 0 -22px;
+    border:1px solid #7fc8c4;border-radius:12px;
+  }
+  .album-overlay .album-btn.main{background:#7fc8c4;color:#141416}
+  .album-overlay .album-btn.main svg{width:20px;height:20px}
+  .album-overlay .album-song{
+    font-size:12.5px;color:rgba(255,255,255,.72);text-align:center;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:334px;
+  }
+  .album-overlay .album-song .p{color:#7fc8c4;font-weight:700}
+  .album-overlay .album-seek{
+    display:flex;align-items:center;gap:10px;width:334px;height:22px;
+  }
+  .album-overlay .album-seek .t{font-size:11px;color:rgba(255,255,255,.55);font-variant-numeric:tabular-nums}
+  .album-overlay .album-seek .t.live{color:#7fc8c4;font-weight:700}
+  .album-overlay .album-seek .track{
+    position:relative;flex:1 1 auto;height:4px;border-radius:2px;background:rgba(255,255,255,.18);
+  }
+  .album-overlay .album-seek .fill{position:absolute;inset:0 auto 0 0;border-radius:2px;background:#7fc8c4}
+  .album-overlay .album-seek .dot{
+    position:absolute;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;
+    border-radius:50%;border:1.5px solid #7fc8c4;background:#141416;
+  }
+  .album-overlay .album-seek .dot::after{
+    content:"";position:absolute;top:50%;left:50%;width:14px;height:14px;
+    margin:-7px 0 0 -7px;border-radius:50%;background:#7fc8c4;
+  }
 
   /* --- Proposal B: bigger cover in the panel --- */
   .frame .expand-img.big{--icon:132px}
@@ -771,6 +815,8 @@
   <h2>Album view — implemented</h2>
   <p class="case-sub">The panel's cover is 99.5&nbsp;px. The source image is already <strong>600&nbsp;×&nbsp;600</strong> (the app rewrites iTunes' <code>100x100bb</code> to <code>600x600bb</code>), so the large view costs <strong>no extra request</strong> — the bytes are already downloaded and simply drawn bigger. Tapping the cover opens a full-screen view at <strong>334&nbsp;px</strong>.</p>
   <p class="case-sub"><strong>Three ways out, and the artwork is not one:</strong> the ✕ button, a tap on the backdrop, or Escape. A tap on the artwork itself does <em>not</em> close it — tapping the cover is what opened it, so a tap there reading as "close" would be a surprise. The cover is a real button in the accessibility tree (<code>role</code>, <code>tabindex</code>, <code>aria-label</code>), so Enter and Space open it too.</p>
+  <p class="case-sub"><strong>The player's lower part is mirrored below the cover</strong> — the transport, the song line and the seek bar — so the big cover is not a dead picture you have to dismiss to use. The nodes are <strong>clones of the player's own</strong>, and every cloned button forwards to its real counterpart: one implementation, one set of handlers, and the mirror cannot drift because it is rebuilt from the real nodes on every paint. The seek bar is read-only; the drag gesture lives on the real bar.</p>
+  <p class="case-sub"><strong>The view follows the song.</strong> It reads the same resolver the panel row does, on every paint, so a song change updates the cover, the title and the artist instead of freezing on whatever was playing when it opened. If the image goes away entirely, the view closes rather than showing a stale cover under a new title.</p>
 
   <div class="strip-label now">Implemented — the album view</div>
   <div class="strip">
@@ -895,7 +941,21 @@
             <div class="album-title">Stad i ljus</div>
             <div class="album-artist">Tommy Körberg</div>
           </div>
-          <div class="album-hint">Tryck var som helst för att stänga</div>
+          <div class="album-controls">
+            <div class="album-transport">
+              <button class="album-btn rect"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+              <button class="album-btn ring"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4V0L7 5l5 5V6c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg></button>
+              <button class="album-btn main"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="5" width="3.6" height="14" rx="1.2"/><rect x="13.4" y="5" width="3.6" height="14" rx="1.2"/></svg></button>
+              <button class="album-btn ring"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4V0l5 5-5 5V6c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6h2c0 4.42-3.58 8-8 8s-8-3.58-8-8 3.58-8 8-8z"/></svg></button>
+              <button class="album-btn rect"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></button>
+            </div>
+            <div class="album-song"><span class="p">♪ </span>Tommy Körberg – Stad i ljus</div>
+            <div class="album-seek">
+              <span class="t">12:15</span>
+              <div class="track"><div class="fill" style="width:62%"></div><div class="dot" style="left:62%"></div></div>
+              <span class="t live">LIVE</span>
+            </div>
+          </div>
         </div>
       </div>
     </figure>
@@ -956,7 +1016,19 @@
             <div class="album-title">Atomic Dog</div>
             <div class="album-artist">George Clinton</div>
           </div>
-          <div class="album-hint">Tryck var som helst för att stänga</div>
+          <div class="album-controls">
+            <div class="album-transport">
+              <button class="album-btn ring"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4V0L7 5l5 5V6c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg></button>
+              <button class="album-btn main"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="5" width="3.6" height="14" rx="1.2"/><rect x="13.4" y="5" width="3.6" height="14" rx="1.2"/></svg></button>
+              <button class="album-btn ring"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4V0l5 5-5 5V6c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6h2c0 4.42-3.58 8-8 8s-8-3.58-8-8 3.58-8 8-8z"/></svg></button>
+            </div>
+            <div class="album-song"><span class="p">♪ </span>George Clinton – Atomic Dog</div>
+            <div class="album-seek">
+              <span class="t">14:02</span>
+              <div class="track"><div class="fill" style="width:31%"></div><div class="dot" style="left:31%"></div></div>
+              <span class="t">45:18</span>
+            </div>
+          </div>
         </div>
       </div>
     </figure>
@@ -1414,9 +1486,9 @@
     <tr><th>Proposal</th><th>What changes</th><th>Cost</th><th>Risk</th></tr>
     <tr>
       <td><strong>Album view</strong> <span class="tag">DONE</span></td>
-      <td>Tapping the panel cover opens a full-screen view at 334&nbsp;px. ✕, a backdrop tap, or Escape closes it; a tap on the artwork does not.</td>
+      <td>Tapping the panel cover opens a full-screen view at 334&nbsp;px, with the player's transport, song line and seek bar mirrored below it. ✕, a backdrop tap, or Escape closes it; a tap on the artwork does not. The view follows the song.</td>
       <td><span class="ok">No new request.</span> The image is already 600&nbsp;×&nbsp;600 in memory; it is drawn bigger.</td>
-      <td><span class="ok">Shipped (WS103).</span> Code-proven in the browser; never device-verified.</td>
+      <td><span class="ok">Shipped (WS103, extended WS104).</span> Code-proven in the browser; never device-verified.</td>
     </tr>
     <tr>
       <td><strong>B — bigger panel cover</strong></td>

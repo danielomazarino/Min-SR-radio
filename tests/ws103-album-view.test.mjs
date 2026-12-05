@@ -120,13 +120,28 @@ test('WS103 2: the album view has THREE ways out, and the artwork is not one', (
     'the artwork must not close the view -- tapping the cover is what opened it');
 });
 
-test('WS103 3: no image, no view', () => {
+test('WS103 3 (RESTATED WS104): no image, no view', () => {
   // THE FAILURE THIS CATCHES: a placeholder blown up to 334px, which is worse
-  // than nothing. The caller guards it, and the function guards it again so it
-  // cannot be misused into an empty black screen.
+  // than nothing.
+  //
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: `if (!src) return;` -- the view refused to open when
+  // the `src` ARGUMENT was empty.
+  //
+  // WHY IT CHANGED: WS104 removed the arguments. The view now reads a RESOLVER
+  // on every paint, because a snapshot went stale when the song changed -- the
+  // defect the owner reported. The requirement is unchanged and is asserted at
+  // least as strongly: the view must refuse to open when the resolver has no
+  // image, AND it must close itself if the image goes away while it is open.
   const body = fnDecl('openAlbumView');
-  assert.ok(/if \(!src\) return;/.test(body),
+  assert.ok(/const first = resolveAlbumViewContent\(\)/.test(body),
+    'the view must ask the resolver what to show, not receive a snapshot');
+  assert.ok(/if \(!first \|\| !first\.src\) return;/.test(body),
     'the album view must refuse to open without an image');
+  // And the live paint must close rather than show a stale picture.
+  assert.ok(/if \(!now \|\| !now\.src\) \{ close\(\); return; \}/.test(body),
+    'if the image goes away while the view is open, it must close rather than '
+    + 'leave a stale cover under a new title');
 });
 
 test('WS103 4: the view is sized from the mock-up and capped by the viewport', () => {
@@ -152,11 +167,98 @@ test('WS103 4: the view is sized from the mock-up and capped by the viewport', (
     `the album view must sit above the sheet overlay (40); got ${z[1]}`);
 });
 
-test('WS103 5: the second line is what the row itself would say', () => {
+test('WS103 5 (RESTATED WS104): the second line is what the row itself would say', () => {
   // THE FAILURE THIS CATCHES: an episode's big view showing a title and an
   // EMPTY second line, which reads as unfinished. An episode has no artist, so
   // the podcast name is the honest second line -- the same thing the row shows.
-  const body = fnDecl('renderSongView');
-  assert.ok(/live\.subtitle \|\| live\.programName/.test(body),
+  //
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: the fallback lived in `renderSongView`, which built the
+  // view's arguments.
+  //
+  // WHY IT CHANGED: WS104 moved the whole decision into ONE resolver,
+  // `resolveAlbumViewContent()`, so the view and the panel cannot disagree. The
+  // requirement is unchanged and is asserted where it now lives.
+  const body = fnDecl('resolveAlbumViewContent');
+  assert.ok(/cur\.subtitle \|\| cur\.programName/.test(body),
     'an episode must fall back to the podcast name for the second line');
+});
+
+// ---------------------------------------------------------------------------
+// WS104 — the album view follows the song, and carries the player's lower part
+// ---------------------------------------------------------------------------
+//
+// OWNER: "add the lower part of the normal player to the album views. only the
+// part of the image, and make sure that albums covers are not stuck when the
+// song is played. it should change to next cover".
+
+test('WS104 1: the view reads a RESOLVER, not a snapshot', () => {
+  // THE FAILURE THIS CATCHES, and it was mine: WS103 built the view from a
+  // SNAPSHOT. `src`, `title` and `artist` were read once, at open time, and
+  // written into the DOM. The panel underneath repainted on every song change,
+  // but the album view was not part of that -- so it kept showing the cover of
+  // whatever was playing when it was opened. MEASURED: repainting the panel
+  // with the view open left the view's `src` byte-identical.
+  const body = fnDecl('openAlbumView');
+  assert.ok(/resolveAlbumViewContent()/.test(body),
+    'the view must read the resolver, not receive values');
+  assert.ok(!/function openAlbumView\(\{/.test(body),
+    'the view must take NO arguments -- a parameter is a snapshot by definition');
+  // The paint must re-read on every call, not only on open.
+  assert.ok(/const paint = \(\) => \{[\s\S]*?resolveAlbumViewContent\(\)/.test(body),
+    'the paint function must re-read the resolver every time it runs');
+});
+
+test('WS104 2: the view is driven by the ONE repaint hook', () => {
+  // THE FAILURE THIS CATCHES: a second call site. The panel already has exactly
+  // one repaint hook and every writer calls it; a separate call for the album
+  // view would be a second thing to remember, and a future writer could update
+  // one and forget the other.
+  const hook = fnDecl('repaintExpandPanel');
+  assert.ok(/albumViewRepaint/.test(hook),
+    'repaintExpandPanel must drive the album view too, or the two surfaces can '
+    + 'describe different songs');
+  // And the view must register itself, or the hook has nothing to call.
+  const body = fnDecl('openAlbumView');
+  assert.ok(/albumViewRepaint = paint;/.test(body),
+    'the view must register its paint with the shared hook');
+  assert.ok(/albumViewRepaint = null;/.test(body),
+    'and clear it on close, or a closed view keeps being repainted');
+});
+
+test('WS104 3: the lower part is a MIRROR of the player, not a second set', () => {
+  // THE FAILURE THIS CATCHES: a second implementation of the transport. The
+  // real one carries the DVR clamping, the programme-skip wiring and the
+  // seek-drag gesture; a copy would be a second answer to all of it.
+  const body = fnDecl('openAlbumView');
+  assert.ok(/cloneNode\(true\)/.test(body),
+    'the lower part must be CLONED from the player, so it cannot drift');
+  assert.ok(/rb\.click()/.test(body),
+    'every cloned button must forward to its real counterpart');
+  assert.ok(/album-view-seek/.test(body),
+    'the mirrored seek bar must be marked read-only -- the drag gesture lives '
+    + 'on the real bar, and a second implementation is what this avoids');
+  // The mirror must be rebuilt on every paint, because renderPlayer() replaces
+  // the real nodes.
+  assert.ok(/mirrorControls\(\);/.test(body),
+    'the mirror must be rebuilt on every paint, or it points at detached nodes '
+    + 'after a renderPlayer()');
+});
+
+test('WS104 4: the mirrored part is re-coloured for the dark surface', () => {
+  // THE FAILURE THIS CATCHES: clones carry the player's classes, and the
+  // player's colours are dark-on-light. On the album view's dark surface the
+  // transport would be invisible.
+  const host = rules('.album-view-controls');
+  assert.equal(host.length, 1, '.album-view-controls must have exactly one rule');
+  assert.match(host[0], /width:\s*min\(334px, calc\(100vw - 56px\)\)/,
+    'the mirrored part must be the same width as the cover, or it looks detached');
+  const main = rules('.album-view-controls .player-btn-main');
+  assert.equal(main.length, 1, 'the mirrored play button must be re-coloured');
+  assert.match(main[0], /background:/,
+    'the play button must get a background that reads on the dark surface');
+  const seek = rules('.album-view-controls .album-view-seek');
+  assert.equal(seek.length, 1, 'the read-only seek bar must be marked');
+  assert.match(seek[0], /pointer-events:\s*none/,
+    'the mirrored seek bar must not accept a drag');
 });

@@ -2488,6 +2488,10 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   function repaintExpandPanel() {
     const panel = $player.querySelector('.player-expand');
     if (panel && typeof panel._srRepaint === 'function') panel._srRepaint();
+    // WS104: the album view is a SECOND consumer of the same moment, so it is
+    // driven from the same hook. A separate call site would be a second thing
+    // to remember, and a future writer could update the panel and forget this.
+    if (albumViewRepaint) albumViewRepaint();
   }
   // ---- WS26 Part 1: ONE resolver for "what is the playhead sitting on?" ----
   // Before this, two functions answered that question and they disagreed: the
@@ -8064,28 +8068,24 @@ function seekMeasureRecordText() {
         if (!song || !song.title) {
           // WS103: the programme cover opens the album view too. It is the same
           // 512px SR image the row already shows, so the bigger drawing costs
-          // nothing. The title/artist passed are the PROGRAMME's, because that
-          // is what this cover describes -- passing the song's would label a
-          // programme image with a song it does not belong to.
+          // nothing.
+          //
+          // WS104: the view is opened with NO arguments. It reads the same
+          // resolver the row does, on every paint, so it cannot be handed a
+          // snapshot that goes stale when the song changes -- which is exactly
+          // the defect the owner reported.
           const progTitle = isEpisode ? (live.title || '') : (live._srProgramTitle || live.title || '');
-          // The second line is whatever the row itself would say under the
-          // title: the channel on a live programme, the PODCAST name on an
-          // episode. An episode has no artist, and leaving the line empty would
-          // make the big view look unfinished rather than honest.
-          const progArtist = isEpisode
-            ? (live.subtitle || live.programName || '')
-            : (live._srProgramTitle && live.title && live._srProgramTitle !== live.title ? live.title : '');
           content.appendChild(el('div', { class: 'expand-row' },
             live.artwork
               ? el('img', {
                   class: 'expand-img expand-img-tap', src: live.artwork, alt: '',
                   role: 'button', tabindex: '0',
                   'aria-label': `Visa stor bild: ${progTitle}`,
-                  onclick: () => openAlbumView({ src: live.artwork, title: progTitle, artist: progArtist }),
+                  onclick: () => openAlbumView(),
                   onkeydown: (e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      openAlbumView({ src: live.artwork, title: progTitle, artist: progArtist });
+                      openAlbumView();
                     }
                   },
                 })
@@ -8127,13 +8127,11 @@ function seekMeasureRecordText() {
         const songArtwork = isEpisode
           ? (nowPlaying.episodeArtwork || live.artwork || null)
           : (head ? head.artwork : null);
-        // WS103: the song cover opens the album view. The title and artist are
-        // the SONG's, which is what this cover describes -- the same pair the
-        // row prints beside it, so the big view cannot label the picture with
-        // something the row does not say.
-        const openAlbum = songArtwork
-          ? () => openAlbumView({ src: songArtwork, title: song.title || '', artist: song.artist || '' })
-          : null;
+        // WS103/WS104: the song cover opens the album view. It is opened with NO
+        // arguments -- the view reads the same resolver this row does, on every
+        // paint, so it follows the song instead of freezing on the one that was
+        // playing when it opened.
+        const openAlbum = songArtwork ? () => openAlbumView() : null;
         content.appendChild(el('div', { class: 'expand-row' },
           songArtwork
             ? el('img', {
@@ -11498,27 +11496,165 @@ function seekMeasureRecordText() {
   // card is a bottom sheet with a grab zone, a sticky header and a scroll body,
   // none of which this needs, and reusing it would mean disabling three
   // behaviours to get a picture.
-  function openAlbumView({ src, title, artist }) {
-    // No image, no view. A placeholder blown up to 334px is worse than nothing,
-    // and the caller already guards this -- the guard is repeated here so the
-    // function cannot be misused into showing an empty black screen.
-    if (!src) return;
+  // ---- WS104 (owner, 2026-12-05): THE ALBUM VIEW FOLLOWS THE SONG ----
+  // OWNER: "make sure that albums covers are not stuck when the song is played.
+  // it should change to next cover".
+  //
+  // THE DEFECT, and it was mine: WS103 built the view from a SNAPSHOT. `src`,
+  // `title` and `artist` were read once, at open time, and written into the
+  // DOM. The panel underneath repaints on every song change through
+  // `repaintExpandPanel()`, but the album view was not part of that -- so it
+  // kept showing the cover of whatever was playing when it was opened, for as
+  // long as it stayed open. MEASURED: repainting the panel with the view open
+  // left the view's `src` byte-identical.
+  //
+  // THE FIX, and it is the same rule as R6: ONE resolver, read on every paint.
+  // The view no longer receives values; it receives a RESOLVER that answers
+  // "what is the playhead sitting on?" -- the same `resolvePlayheadMeta()` /
+  // `episodeCurrentTrack` pair the panel row and the compact line use. The view
+  // registers itself as a live consumer, and `repaintExpandPanel()` drives it
+  // alongside the panel, so the two can never describe different songs.
+  //
+  // WHY A RESOLVER AND NOT A SECOND `repaintAlbumView()` CALL SITE: a second
+  // call site is a second thing to remember. The panel already has exactly one
+  // repaint hook and every writer calls it; hanging the album view off the same
+  // hook means a future writer cannot update one and forget the other.
+  let albumViewRepaint = null;
+
+  /**
+   * The cover, title and second line for whatever the playhead is on.
+   *
+   * Returns null when there is nothing to show, which is the honest answer for
+   * a talk programme with no image -- the view then closes rather than showing
+   * a stale picture under a new title.
+   */
+  function resolveAlbumViewContent() {
+    const cur = state.current;
+    if (!cur) return null;
+    const isEpisode = cur.kind === 'episode';
+    const head = isEpisode ? null : resolvePlayheadMeta();
+    const song = isEpisode ? episodeCurrentTrack : (head ? head.song : null);
+    if (song && song.title) {
+      // A song is playing: the cover is the SONG's, and the second line is the
+      // artist -- the same pair the panel row prints beside it.
+      const src = isEpisode
+        ? (nowPlaying.episodeArtwork || cur.artwork || null)
+        : (head ? head.artwork : null);
+      if (!src) return null;
+      return { src, title: song.title, artist: song.artist || '' };
+    }
+    // No song: the programme's own cover and name, which is what the panel's
+    // no-song branch shows.
+    if (!cur.artwork) return null;
+    const title = isEpisode ? (cur.title || '') : (cur._srProgramTitle || cur.title || '');
+    const artist = isEpisode
+      ? (cur.subtitle || cur.programName || '')
+      : (cur._srProgramTitle && cur.title && cur._srProgramTitle !== cur.title ? cur.title : '');
+    return { src: cur.artwork, title, artist };
+  }
+
+  function openAlbumView() {
+    // One view at a time. A second tap while it is open would otherwise stack a
+    // second overlay and leave the first one's keydown listener attached.
+    if (albumViewRepaint) return;
+    const first = resolveAlbumViewContent();
+    // No image, no view. A placeholder blown up to 334px is worse than nothing.
+    if (!first || !first.src) return;
+
     const overlay = el('div', { class: 'album-view', role: 'dialog', 'aria-modal': 'true',
-      'aria-label': title || 'Album' });
+      'aria-label': first.title || 'Album' });
     const closeBtn = el('button', {
       class: 'album-view-close', type: 'button', 'aria-label': 'Stäng',
       html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
     });
-    const img = el('img', { class: 'album-view-art', src, alt: '' });
-    const meta = el('div', { class: 'album-view-meta' },
-      title ? el('div', { class: 'album-view-title', text: title }) : null,
-      artist ? el('div', { class: 'album-view-artist', text: artist }) : null);
+    const img = el('img', { class: 'album-view-art', src: first.src, alt: '' });
+    const titleEl = el('div', { class: 'album-view-title', text: first.title || '' });
+    const artistEl = el('div', { class: 'album-view-artist', text: first.artist || '' });
+    const meta = el('div', { class: 'album-view-meta' }, titleEl, artistEl);
+    // ---- WS104 (owner, 2026-12-05): THE PLAYER'S LOWER PART, MIRRORED ----
+    // OWNER: "add the lower part of the normal player to the album views. only
+    // the part of the image" -- the transport row, the song line and the seek
+    // row, so the big cover is not a dead picture you have to dismiss to use.
+    //
+    // WHY A MIRROR AND NOT A SECOND SET OF CONTROLS. The transport already
+    // exists, with its handlers, its DVR clamping, its programme-skip wiring
+    // and its seek-drag gesture. Building a second set would be a second
+    // implementation of all of that -- the defect class this repo has paid for
+    // repeatedly. So the mirror CLONES the player's own nodes and forwards each
+    // cloned button's click to the real one. One implementation, one set of
+    // handlers, and the mirror cannot drift because it is rebuilt from the real
+    // nodes on every paint.
+    //
+    // The clone is rebuilt rather than patched because `renderPlayer()` wipes
+    // and rebuilds the player on play/pause and on playback events -- the real
+    // nodes are replaced, so a clone made once would point at detached buttons.
+    const controlsHost = el('div', { class: 'album-view-controls' });
     overlay.appendChild(closeBtn);
     overlay.appendChild(img);
     overlay.appendChild(meta);
+    overlay.appendChild(controlsHost);
+
+    /**
+     * Rebuild the mirrored lower part from the player's CURRENT nodes.
+     *
+     * Every cloned button forwards to its real counterpart, so a tap here does
+     * exactly what a tap there does. The seek bar is mirrored read-only: its
+     * drag gesture lives on the real bar and is not reproduced, because a
+     * second drag implementation is the thing this avoids.
+     */
+    const mirrorControls = () => {
+      controlsHost.textContent = '';
+      const row = $player.querySelector('.player-row');
+      const seek = $player.querySelector('.seek-row');
+      const line = $player.querySelector('.now-playing-line');
+      if (!row) return;
+      const rowClone = row.cloneNode(true);
+      // Forward every button. `data-album-idx` is not needed: the clone is
+      // built from the same order, so index-for-index is exact.
+      const realBtns = [...row.querySelectorAll('button')];
+      const cloneBtns = [...rowClone.querySelectorAll('button')];
+      cloneBtns.forEach((cb, i) => {
+        const rb = realBtns[i];
+        if (!rb) return;
+        cb.removeAttribute('id');
+        // A disabled real button must stay disabled here, or the mirror offers
+        // an action the player refuses.
+        if (rb.disabled) cb.disabled = true;
+        cb.addEventListener('click', (e) => { e.preventDefault(); rb.click(); });
+      });
+      controlsHost.appendChild(rowClone);
+      if (line) controlsHost.appendChild(line.cloneNode(true));
+      if (seek) {
+        const seekClone = seek.cloneNode(true);
+        // Read-only: the fill and the thumb are already at the right place in
+        // the clone, and a drag here would need the real bar's gesture.
+        seekClone.classList.add('album-view-seek');
+        controlsHost.appendChild(seekClone);
+      }
+    };
+
+    // The live paint. Called on open and on every repaint, so the view and the
+    // panel are always describing the same moment.
+    const paint = () => {
+      const now = resolveAlbumViewContent();
+      // Nothing to show any more (the song ended and the programme has no
+      // image): close rather than leave a stale cover under a new title.
+      if (!now || !now.src) { close(); return; }
+      // Only touch the DOM when something actually changed. `paint` runs on
+      // every repaint, and rewriting `src` with the same value would restart
+      // the image load and flicker.
+      if (img.getAttribute('src') !== now.src) img.setAttribute('src', now.src);
+      if (titleEl.textContent !== (now.title || '')) titleEl.textContent = now.title || '';
+      if (artistEl.textContent !== (now.artist || '')) artistEl.textContent = now.artist || '';
+      overlay.setAttribute('aria-label', now.title || 'Album');
+      // The lower part is rebuilt on every paint, because `renderPlayer()` may
+      // have replaced the real nodes since the last one.
+      mirrorControls();
+    };
 
     const close = () => {
       document.removeEventListener('keydown', onKey);
+      albumViewRepaint = null;
       overlay.remove();
       // Only release the scroll lock if nothing else is holding it. The player
       // panel can be open underneath, and it does not lock the body -- but a
@@ -11532,8 +11668,12 @@ function seekMeasureRecordText() {
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
     document.addEventListener('keydown', onKey);
 
+    albumViewRepaint = paint;
     document.body.style.overflow = 'hidden';
     $sheetRoot.appendChild(overlay);
+    // First paint AFTER insertion: `mirrorControls()` reads the player's live
+    // nodes, and the overlay must exist before the first mirror is built.
+    paint();
     // Focus the close button so a keyboard or switch-control user lands on the
     // only control, and so Escape works without hunting for focus first.
     closeBtn.focus();
