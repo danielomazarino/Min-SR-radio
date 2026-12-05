@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '9cea8e0';
+  const APP_BUILD = '98d9027';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -2819,7 +2819,6 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   let seekArtworkSongKey = null;
   let nowPlayingTimer = null;
   let nowPlayingSeq = 0; // stale-response guard on channel switches
-  let artworkSeq = 0; // invalidates stale artwork lookups on every source change
 
   // ---- Archived-episode track metadata (web-api.sr.se ondemand) ----
   // SR's own web player uses this endpoint; it returns the episode's music
@@ -2886,7 +2885,9 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       // WS13 Part B: resolve the ALBUM COVER for the episode's current song.
       // Fired on a track CHANGE only, never on timeupdate, so this is one
       // lookup per song rather than four per second. The same artworkCache and
-      // the same artworkSeq guard as the live path -- no second mechanism.
+      // the same per-writer sequence guard as the live path -- no second
+      // mechanism. WS102: the guard is per WRITER, so the 45 s poll can no
+      // longer cancel this lookup mid-flight.
       // A miss leaves episodeArtwork null, and the panel then falls back to the
       // programme image, which is the correct thing to show when no album
       // cover can be resolved.
@@ -2900,8 +2901,8 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     if (nowPlayingTimer) { clearTimeout(nowPlayingTimer); nowPlayingTimer = null; }
     // WS24: a pending seek-artwork lookup belongs to the channel being left.
     // Clearing it here means a channel switch cannot have the OLD channel's
-    // cover land in the new channel's panel. Same reason artworkSeq is bumped
-    // below, applied to the timer rather than to a response.
+    // cover land in the new channel's panel. Same reason every writer's
+    // sequence is bumped below, applied to the timer rather than to a response.
     if (seekArtworkTimer) { clearTimeout(seekArtworkTimer); seekArtworkTimer = null; }
     // WS26 Part 3: the debounced SR lookup belongs to the channel being left.
     if (seekTracksTimer) { clearTimeout(seekTracksTimer); seekTracksTimer = null; }
@@ -2911,7 +2912,11 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     // equal to the old channel's last song and skip the clear.
     seekArtworkSongKey = null;
     nowPlayingSeq += 1; // invalidate in-flight responses
-    artworkSeq += 1; // an old live artwork response must not outlive the channel
+    // WS102: every WRITER is invalidated, not one shared counter -- an old
+    // artwork response must not outlive the channel, whichever path asked.
+    artworkSeqByKind.poll += 1;
+    artworkSeqByKind.playhead += 1;
+    artworkSeqByKind.episode += 1;
     nowPlaying.song = null;
     nowPlaying.onAirArtwork = null;
     nowPlaying.playheadArtwork = null;
@@ -3065,11 +3070,71 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // Nothing else may assign those three fields; the "one writer per field"
   // test enumerates assignment sites on comment-stripped source and fails if a
   // fourth appears. A reader never writes, so a reader cannot create a race.
+  // ---- WS102 (owner, 2026-12-05): THREE ARTWORK FLAWS, FIXED ----
+  // The owner reported that covers load "flakier" on P2, P2 Musik and podcasts
+  // than on P3. Three separate defects were measured, and each is fixed here.
+  //
+  // FLAW 1 -- THE WRONG COVER, SILENTLY. The lookup took `results[0]` with no
+  // check that the result was the song that was asked for. MEASURED against
+  // iTunes with a real P2 song:
+  //   query   "Enda Scahill, Joel Andersson, Simon Crehan, … The Hag With The
+  //            Money / The Orphan"
+  //   returns "The Port Hole of the Kelp / Miss McLeod's"   <- a DIFFERENT song
+  // The correct track is not in the top 5 for that query at all, but
+  // "Enda Scahill The Hag With The Money / The Orphan" (FIRST artist only)
+  // returns it first. So the query is now tried in two forms -- full credit,
+  // then first artist -- and every result is TITLE-CHECKED before it is used.
+  // A result that does not match is discarded, and the honest outcome is no
+  // cover rather than a stranger's album under a Swedish radio programme.
+  //
+  // FLAW 2 -- A MISS WAS CACHED AS `null`, PERMANENTLY. `artworkCache.set(key,
+  // big)` ran even when `big` was null, and the cache is never cleared. So one
+  // transient network failure, or one genuine miss, meant that song showed the
+  // ♪ placeholder for the REST OF THE SESSION even though a retry would have
+  // worked. This is the most likely cause of "P2 and podcasts not as good":
+  // talk-heavy channels produce more misses, and every miss was permanent.
+  // Now only a HIT is cached; a miss is retried on the next opportunity.
+  //
+  // FLAW 3 -- THE POLL CANCELLED THE SEEK LOOKUP. `const seq = ++artworkSeq`
+  // ran on EVERY call, and the 45 s poll calls this function. A poll landing
+  // during the 400 ms seek debounce therefore invalidated the seek's in-flight
+  // request, and the seek path never retried because `seekArtworkSongKey` was
+  // already set -- so the cover stayed blank until the song changed. Each
+  // WRITER now has its own sequence counter, so a poll can only supersede a
+  // poll and a seek can only supersede a seek.
+  const artworkSeqByKind = { poll: 0, playhead: 0, episode: 0 };
+
+  /**
+   * Does an iTunes result actually describe the song we asked for?
+   *
+   * Deliberately loose on punctuation and case, deliberately strict on WORDS:
+   * SR and iTunes disagree about "&" vs ",", about "(feat. …)" suffixes and
+   * about capitalisation, but they agree on the words of a title. A result
+   * passes when every significant word of the QUERY title appears in the
+   * result title. That rejects "The Port Hole of the Kelp" for "The Hag With
+   * The Money / The Orphan" while accepting "The Hag with the Money / The
+   * Orphan (feat. …)".
+   */
+  function artworkTitleMatches(queryTitle, resultTitle) {
+    const norm = (s) => String(s || '')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+    const q = norm(queryTitle);
+    const r = norm(resultTitle);
+    if (!q || !r) return false;
+    // Words of 3+ characters, so "of", "the" and "a" cannot carry a match.
+    const words = q.split(' ').filter((w) => w.length >= 3);
+    if (!words.length) return r.includes(q);
+    return words.every((w) => r.includes(w));
+  }
+
   async function refreshNowPlayingArtwork(song, kind) {
-    const seq = ++artworkSeq;
     // A caller that does not name a writer is a bug, not a default. Checked
     // before the try, because a throw inside the try would be swallowed.
     if (kind !== 'poll' && kind !== 'playhead' && kind !== 'episode') return;
+    // FLAW 3: per-writer sequence, so a poll cannot cancel a seek.
+    const seq = ++artworkSeqByKind[kind];
     if (!song || !song.title || !song.artist) {
       // No usable song: clear only this writer's own field, never another's.
       if (kind === 'poll') { nowPlaying.onAirArtwork = null; paintNowPlaying(); }
@@ -3078,6 +3143,9 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       return;
     }
     const key = `${song.artist}|${song.title}`.toLowerCase();
+    // FLAW 2: only a HIT is ever cached, so a miss is retried rather than
+    // frozen for the session. `has` is still the test, because a cached null
+    // can no longer exist.
     if (artworkCache.has(key)) {
       if (kind === 'poll') { nowPlaying.onAirArtwork = artworkCache.get(key); paintNowPlaying(); }
       else if (kind === 'playhead') { nowPlaying.playheadArtwork = artworkCache.get(key); paintNowPlaying(); }
@@ -3089,14 +3157,35 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       return;
     }
     try {
-      const q = encodeURIComponent(`${song.artist} ${song.title}`.slice(0, 180));
-      const r = await fetch(`https://itunes.apple.com/search?term=${q}&entity=song&limit=1`);
-      if (seq !== artworkSeq) return; // superseded by a newer song
-      const j = await r.json();
-      const url = j?.results?.[0]?.artworkUrl100 || null;
-      const big = url ? url.replace(/\d+x\d+bb/, '600x600bb') : null;
-      artworkCache.set(key, big);
-      if (seq !== artworkSeq) return;
+      // FLAW 1: two query forms, and every result title-checked.
+      //
+      // The FIRST artist is taken from the credit SR publishes, which is a
+      // comma-separated list. "Enda Scahill, Joel Andersson, …" -> "Enda
+      // Scahill". That is the form that finds the right track for the measured
+      // P2 case, and it is also the form that works for classical credits
+      // where the full list is a paragraph.
+      const firstArtist = String(song.artist).split(',')[0].trim();
+      const queries = [
+        `${song.artist} ${song.title}`.slice(0, 180),
+        `${firstArtist} ${song.title}`.slice(0, 180),
+      ].filter((q, i, a) => q && a.indexOf(q) === i);
+
+      let big = null;
+      for (const term of queries) {
+        const q = encodeURIComponent(term);
+        const r = await fetch(`https://itunes.apple.com/search?term=${q}&entity=song&limit=5`);
+        if (seq !== artworkSeqByKind[kind]) return; // superseded by a newer song
+        const j = await r.json();
+        const hit = (j?.results || []).find((x) => artworkTitleMatches(song.title, x?.trackName));
+        if (hit?.artworkUrl100) {
+          big = hit.artworkUrl100.replace(/\d+x\d+bb/, '600x600bb');
+          break;
+        }
+      }
+      // FLAW 2: cache the HIT only. A miss is left uncached so the next poll,
+      // seek or track change tries again instead of freezing the placeholder.
+      if (big) artworkCache.set(key, big);
+      if (seq !== artworkSeqByKind[kind]) return;
       if (kind === 'poll') { nowPlaying.onAirArtwork = big; paintNowPlaying(); }
       else if (kind === 'playhead') { nowPlaying.playheadArtwork = big; paintNowPlaying(); }
       else nowPlaying.episodeArtwork = big;
@@ -3956,9 +4045,11 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       // across an hour would cross many songs in a second, so an undebounced
       // call would fire one request per boundary crossed. seekArtworkTimer
       // collapses that into a single lookup for wherever the playhead settles,
-      // and the artworkSeq guard discards any response a later song has already
-      // superseded. The timer is cleared by stopNowPlayingPoll(), so a channel
-      // switch cannot leave it pending.
+      // and the per-writer sequence guard discards any response a later song
+      // has already superseded. WS102: that guard is per WRITER, so the 45 s
+      // poll cannot cancel this lookup -- which is what left the cover blank
+      // until the song changed. The timer is cleared by stopNowPlayingPoll(),
+      // so a channel switch cannot leave it pending.
       //
       // NOT added to any timeupdate handler: those run several times a second.
       // WS56: the playhead resolved to NO song -- talk radio, or between two
@@ -14200,7 +14291,7 @@ function seekMeasureRecordText() {
           channelId: nowPlaying.channelId,
         },
         nowPlayingSeq,
-        artworkSeq,
+        artworkSeqByKind: { ...artworkSeqByKind },
         nowPlayingTimer: nowPlayingTimer ? 'present' : 'absent',
         rawRightNow: metaDiagCapRaw(META_DIAG.lastRightNowRaw),
         rawRightNowReceivedAt: META_DIAG.lastRightNowAt,
