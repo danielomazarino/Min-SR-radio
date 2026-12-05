@@ -415,8 +415,14 @@ test('WS81: the four arrow marks are all 36x36 (one size, not three)', () => {
   assert.ok(rect, 'the skip rectangle must exist');
   const rw = num(rect[1], 'width');
   const rh = num(rect[1], 'height');
-  assert.equal(rw, 36, 'the skip rectangle must be 36px wide, matching the ±15 s ring');
-  assert.equal(rh, 36, 'and 36px tall, so the two arrow marks are pixel-identical frames');
+  // ---- RESTATED (AGENTS.md 7b) -------------------------------------------
+  // WHAT IT USED TO SAY: 36x36. WHY IT CHANGED (owner, 2026-12-05): "go for
+  // 44 px" -- the whole row grew, so the equalisation target moved with it.
+  // The PROPERTY is unchanged and asserted at least as strongly: all four arrow
+  // marks must be ONE size, and that size must equal the play button's, so the
+  // row reads as a single set rather than three arbitrary sizes.
+  assert.equal(rw, 44, 'the skip rectangle must be 44px wide, matching the ±15 s ring');
+  assert.equal(rh, 44, 'and 44px tall, so the two arrow marks are pixel-identical frames');
 
   const ring = STYLES.match(/^\.dvr-step-btn::before\s*\{([^}]*)\}/m);
   const sw = num(ring[1], 'width');
@@ -431,7 +437,7 @@ test('WS81: the four arrow marks are all 36x36 (one size, not three)', () => {
   assert.ok(radius && Number(radius[1]) > 0 && Number(radius[1]) < rw / 2,
     'the skip mark must stay a rounded rectangle, not a pill or a circle');
   const btn = STYLES.match(/^\.dvr-program-btn\s*\{([^}]*)\}/m);
-  assert.equal(num(btn[1], 'width'), 36, 'the button must still be 36px wide, so the rect fits inside');
+  assert.equal(num(btn[1], 'width'), 44, 'the button must be 44px wide, so the 44px rect fits inside it exactly (WS97)');
   assert.ok(rh <= 44, 'the rect must fit within the button\'s 44px height');
 });
 
@@ -447,14 +453,24 @@ test('WS81: the play button stays the single deliberate size exception', () => {
   assert.ok(btn, '.player-btn must exist');
   const w = btn[1].match(/width:\s*(\d+)px/);
   assert.ok(w, '.player-btn must declare a width');
-  assert.equal(w[1], '44', 'the play button must stay 44px — it is the one deliberate exception in the row');
-  // And the two ARROW buttons must NOT be 44 — the equalisation is 36, so if any
-  // of the three collapsed to the same size the distinction was lost.
+  assert.equal(w[1], '44', 'the play button must stay 44px');
+  // ---- RESTATED (AGENTS.md 7b) -------------------------------------------
+  // WHAT IT USED TO SAY: the arrows must be 36 and therefore visibly DIFFERENT
+  // from the 44px play button -- the play button being "the single deliberate
+  // exception".
+  //
+  // WHY IT CHANGED (owner, 2026-12-05): "go for 44 px". Every mark in the row is
+  // now 44px, so there is no exception left to have. The original requirement
+  // was that the row must not carry three arbitrary sizes; that is now satisfied
+  // MORE strictly -- there is exactly one size, and it is asserted as an equality
+  // across all three, so a future edit that resized any one of them alone fails.
   const progW = num(STYLES.match(/^\.dvr-program-btn\s*\{([^}]*)\}/m)[1], 'width');
   const stepW = num(STYLES.match(/^\.dvr-step-btn\s*\{([^}]*)\}/m)[1], 'width');
-  assert.equal(progW, 36, 'the skip button must be 36px, not 44');
-  assert.equal(stepW, 36, 'the step button must be 36px, not 44');
-  assert.notEqual(progW, Number(w[1]), 'the arrows and the play button must remain visibly different sizes');
+  assert.equal(progW, 44, 'the skip button must be 44px (WS97)');
+  assert.equal(stepW, 44, 'the step button must be 44px (WS97)');
+  assert.equal(progW, Number(w[1]),
+    'the arrows and the play button must be the SAME size — one size for the whole row, no exceptions (WS97)');
+  assert.equal(stepW, Number(w[1]), 'and the other arrow too');
 });
 
 // ---------------------------------------------------------------------------
@@ -471,13 +487,19 @@ test('WS78: the transport geometry is unchanged', () => {
 
   const step = STYLES.match(/^\.dvr-step-btn\s*\{([^}]*)\}/m);
   assert.ok(step, '.dvr-step-btn must exist');
-  assert.equal(num(step[1], 'width'), 36,
-    'the ±15 s button width must stay 36px (WS73/74) — WS78 must not touch it');
+  // ---- RESTATED (AGENTS.md 7b) -------------------------------------------
+  // WHAT IT USED TO SAY: 36px, to keep the WS12 squeezed-column defect from
+  // returning. WHY IT CHANGED (owner, 2026-12-05): "go for 44 px". The defect it
+  // guarded needed a text column in this row to squeeze; that column left with
+  // the codec pill (WS97), so the number was protecting a hazard that no longer
+  // exists. The FIT property is instead asserted in ws76 against the whole row.
+  assert.equal(num(step[1], 'width'), 44,
+    'the ±15 s button is 44px (WS97)');
 
   const prog = STYLES.match(/^\.dvr-program-btn\s*\{([^}]*)\}/m);
   assert.ok(prog, '.dvr-program-btn must exist');
-  assert.equal(num(prog[1], 'width'), 36,
-    'the skip button width must stay 36px — WS78 draws inside it, it does not resize it');
+  assert.equal(num(prog[1], 'width'), 44,
+    'the skip button is 44px (WS97)');
 
   // The ±15 s ring keeps its own size and did not get the new rounded-rect rule.
   const stepRing = STYLES.match(/^\.dvr-step-btn::before\s*\{([^}]*)\}/m);

@@ -137,11 +137,30 @@ test('WS76: nothing else in the transport moved', () => {
   const step = STYLES.match(/^\.dvr-step-btn\s*\{([^}]*)\}/m);
   const w = step[1].match(/width:\s*(\d+)px/);
   assert.ok(w, '.dvr-step-btn must declare a width');
-  assert.equal(w[1], '36', 'the ±15 s button width must stay 36px (WS73/74)');
+  assert.equal(w[1], '44', 'the ±15 s button is 44px (WS97, superseding the 36px of WS73/74)');
 
   const prog = STYLES.match(/^\.dvr-program-btn\s*\{([^}]*)\}/m);
   assert.ok(prog, '.dvr-program-btn must exist');
   const pw = prog[1].match(/width:\s*(\d+)px/);
   assert.ok(pw, '.dvr-program-btn must declare a width');
-  assert.equal(pw[1], '36', 'the programme-skip button width must stay 36px');
+  assert.equal(pw[1], '44', 'the programme-skip button is 44px (WS97)');
+
+  // ---- RESTATED (AGENTS.md 7b) --------------------------------------------
+  // WHAT IT USED TO SAY: the two buttons must stay 36px, because a wider DVR row
+  // could squeeze the text column into the WS12 pill-spill defect.
+  //
+  // WHY THAT REQUIREMENT DIED WITH WS97 (owner, 2026-12-05): "go for 44 px".
+  // The 36px cap existed ONLY to protect the text column -- and the text column
+  // is gone from this row, because the codec pill moved to the header. Keeping
+  // 36px now would protect nothing and refuse the instruction.
+  //
+  // The property the ORIGINAL requirement was really about is preserved and is
+  // asserted here, at least as strongly: the row must still FIT. The guard is
+  // now on the sum, not on one button's width, so it would catch a future width
+  // change that overflows even if each individual number looked reasonable.
+  const baseGap = Number(STYLES.match(/^\.player-controls\s*\{([^}]*)\}/m)[1].match(/gap:\s*(\d+)px/)[1]);
+  const fiveButtonRow = 5 * 44 + 4 * baseGap;
+  const rowSpace = 358; // 390 viewport - 2 * 16 inline padding
+  assert.ok(fiveButtonRow <= rowSpace,
+    `the five-button DVR row (${fiveButtonRow}px) must fit the ${rowSpace}px row, or the WS12 squeezed-column defect returns`);
 });

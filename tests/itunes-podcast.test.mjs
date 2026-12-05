@@ -3271,9 +3271,33 @@ test('E2: the icon pair is right-aligned at EVERY title length', () => {
   const mr = body.match(/margin-right:\s*(\d+)px/);
   assert.ok(mr, '.song-links must declare the 1px compensating margin-right');
   assert.equal(Number(mr[1]), 1, `margin-right must be 1px; got ${mr[1]}px`);
-  const pl = body.match(/padding-left:\s*(\d+)px/);
-  assert.ok(pl, '.song-links must declare the 11px floor');
-  assert.equal(Number(pl[1]), 11, `padding-left must be 11px; got ${pl[1]}px`);
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: `padding-left` must be exactly 11px -- the "11px floor"
+  // that kept a long title from touching the icons when the pair sat beside the
+  // text, pinned in WS72 as part of landing the glyph centres on the topbar's
+  // info/cog columns.
+  //
+  // WHY IT CHANGED, and this is a REAL conflict rather than a rename: WS72 asked
+  // for TWO icons to align with TWO DIFFERENT topbar columns (Spotify with the
+  // information icon at cx 302.1, YouTube with the cog at cx 348.1). That is
+  // only expressible when the pair is laid out SIDEWAYS. The owner has now
+  // stacked them (WS97: "place the spotify icon under the youtube icon to get
+  // more space for the texts"), so one of the two alignment targets must be
+  // given up -- a vertical column has a single horizontal centre.
+  //
+  // A 11px floor on a stacked column does not preserve WS72, it just spends 11px
+  // of the description width the stack exists to buy back. So the floor is
+  // removed AND the assertion is restated to pin the replacement property: the
+  // column is centred as a unit, and its right edge keeps the 1px compensation,
+  // which is the half of WS72 that survives a stack.
+  assert.ok(!/padding-left/.test(body),
+    'the 11px floor is gone with the side-by-side row; a stack earns its width by '
+    + 'not reserving horizontal chrome (WS97)');
+  assert.match(body, /flex-direction:\s*column/,
+    'the pair must be a COLUMN -- Spotify under YouTube is the whole WS97 change');
+  assert.match(body, /align-items:\s*center/,
+    'the stacked pair must be centred as a unit, which is the alignment a column '
+    + 'CAN express; WS72\'s two-column split is not expressible this way');
 });
 
 test('E3: a news broadcast does not auto-fold the chevron', () => {
@@ -5602,10 +5626,35 @@ test('WS73: the transport gap widens without squeezing the text column', () => {
     `the arrow-to-play gap must grow past the old 4px; got ${gap[1]}px`);
   assert.ok(Number(gap[1]) <= 12,
     `the gap must not exceed 12px -- the measured pill-clip threshold on a five-button DVR row at 390px; got ${gap[1]}px`);
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: the programme-skip buttons must be 36px to match the
+  // step buttons, and that narrowing "is what pays for the wider gap".
+  //
+  // WHY IT CHANGED: the owner set ALL FIVE transport marks to 44px (WS97). The
+  // old sentence was written when five buttons shared the row with the title and
+  // the quality pill; the meta column has left the row, so the budget is no
+  // longer what it was and 44 is now an equality across every mark.
+  //
+  // The requirement is kept and made STRICTER: all five must be the same size,
+  // and the row must still FIT at the reference 390px width. Asserting the fit
+  // arithmetically is what stops a future size bump from silently clipping.
   const prog = css.match(/^\.dvr-program-btn\s*\{([^}]*)\}/m);
   assert.ok(prog, '.dvr-program-btn must have a rule of its own');
-  assert.match(prog[1], /width:\s*36px/,
-    'the programme-skip buttons must match the 36px step buttons, which is what pays for the wider gap');
+  assert.match(prog[1], /width:\s*44px/,
+    'the programme-skip buttons must match the 44px step buttons (WS97)');
+  const step = css.match(/^\.dvr-step-btn\s*\{([^}]*)\}/m);
+  assert.ok(step, '.dvr-step-btn must have a rule of its own');
+  assert.match(step[1], /width:\s*44px/,
+    'the step buttons must be 44px (WS97)');
+  // FIT, not vibes: 5 marks of N px + 4 gaps of the declared controls gap must
+  // fit the 390px row. The row is 358px (16px inset either side, measured in the
+  // driven DOM) and the 44px thumb + 12px row gap take 56 of it, leaving 302.
+  const controlsGap = Number((css.match(/^\.player-controls\s*\{[^}]*?gap:\s*(\d+)px/m) || [])[1]);
+  const size = Number((prog[1].match(/width:\s*(\d+)px/) || [])[1]);
+  const needed = (5 * size) + (4 * controlsGap);
+  assert.ok(needed <= 302,
+    `five ${size}px marks + four ${controlsGap}px gaps = ${needed}px must fit the `
+    + '302px available at 390px, or the last mark clips (WS97)');
 });
 
 // ---------------------------------------------------------------------------

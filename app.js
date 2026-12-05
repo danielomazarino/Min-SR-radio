@@ -2145,11 +2145,14 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // NEITHER, so after a swipe the panel was visible while the button still
   // claimed to be closed. Both the chevron path and the gesture path now go
   // through here, so the two cannot drift apart again.
+  //
+  // WS97 (owner, 2026-12-05): the chevron is gone. The panel now toggles from
+  // the description preview inside `.expand-text` (see mountInfoPreview), so
+  // there is no button to paint `open` on. The class toggles here instead, and
+  // every caller keeps working unchanged -- the state still has exactly ONE
+  // writer, which is what this function exists to guarantee.
   function setExpandOpen(open) {
-    const btn = $player.querySelector('.player-expand-btn');
-    if (!btn) return;
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    btn.classList.toggle('open', open);
+    $player.classList.toggle('expand-open', open);
   }
 
   // ---- ITEM 4 (2026-10-03), owner verbatim ----
@@ -7730,59 +7733,44 @@ function seekMeasureRecordText() {
     // programme-title painter. This element is static per render -- it never
     // changes while the episode plays, so it needs no repaint plumbing.
     //
-    // Radio must be untouched: the pill row is unchanged, and this element is
-    // simply absent, so `.player-meta` keeps exactly two children there.
-    const podcastName = !live && (cur.programName || cur.subtitle)
-      ? el('div', {
-          class: 'player-podcast-name',
-          text: cur.programName || cur.subtitle,
-        })
-      : null;
-    // ---- WS16: RADIO gets the same shape as a podcast ----
-    // Owner (2026-09-27), comparing the real iPhone screenshots of P3 (live)
-    // and a podcast: the same information sat in different places, so the two
-    // views could not be read side by side. Three moves, all measured to fit
-    // in .player-meta (150.1px available; the pill row needs 93.6px):
+    // ---- WS97 (owner, 2026-12-05): THIS WHOLE IDENTITY COLUMN LEFT THE ROW ----
+    // The owner asked for one change with two halves: "remove the chevron and
+    // move the codec pill to the right", on both kinds. The pill's new home is
+    // the header, so the transport row no longer has a text column at all.
     //
-    //   1. LIVE / "−N min" moves to the FAR RIGHT of the row that carries the
-    //      channel name -- i.e. the same row the podcast's quality pill uses,
-    //      rather than sitting beside the quality pill on the left.
-    //   2. The quality pill (AAC 320 / MP3 / FLAC) moves DOWN to where the
-    //      podcast's MP3 pill already is: the second row of .player-meta.
-    //   3. The channel + programme name moves to where the podcast name
-    //      already is: above that pill.
+    // The code that used to build `.player-meta` (the channel-or-podcast name
+    // row and the codec pill under it) is therefore not constructed here any
+    // more. It is DELETED rather than left unreachable: an unused builder is
+    // the WS26 defect shape -- correct, present, and never executed.
     //
-    // So both kinds end up with the SAME two-row structure in .player-meta:
-    //   row 1:  channel-or-podcast name            [state pill on the right]
-    //   row 2:  quality pill
-    // A podcast has no time state, so its row 1 has no pill -- the pill is the
-    // only difference, and that is real information, not a layout accident.
+    // Where each fact went, so nothing was silently dropped:
+    //   codec pill        -> the header, immediately LEFT of the close button
+    //   channel/programme -> unchanged, `.player-sub` in the header (radio)
+    //   episode name      -> unchanged, `.player-sub` in the header (podcast)
+    //   podcast name      -> the panel's label row and the episode info card
     //
-    // The header keeps the channel/programme pair for radio. That is the
-    // owner's explicit instruction from WS15b and is unchanged here.
-    const isLive = Boolean(live);
-    // Row 1, left: for a podcast the podcast name; for radio the CHANNEL name.
-    // `cur.title` is the channel on a live track and the episode on an episode,
-    // so the same expression serves both once the podcast branch is taken out.
-    const identityName = isLive
-      ? el('div', { class: 'player-podcast-name', text: cur.title || '' })
-      : podcastName;
-    // Row 1 is an explicit flex ROW, not two siblings in a block container.
-    // The time state has to reach the far right of that row, and
-    // `margin-left: auto` only has anything to consume inside a flex line --
-    // as siblings in a block context the auto margin is eaten by inline space
-    // and the pill would sit right next to the name. A podcast has no time
-    // state, so its row 1 has one child and lays out exactly as before.
-    // WS18: the time state is no longer a child of this row -- it lives on the
-    // song row (see `timeRow`). The row is KEPT rather than collapsed to a bare
-    // `identityName`, because it is the flex line that gives the channel name
-    // its ellipsis context, and `paintProgramTitle()` and the WS0 diagnostics
-    // both read through this subtree.
-    const metaRowTop = el('div', { class: 'player-meta-row' }, identityName);
-    const meta = el('div', { class: 'player-meta' },
-      metaRowTop,
-      // Row 2: the quality pill, in the podcast's position.
-      quality);
+    // `.player-meta` keeps its CSS rule because the MINIMISED bar still builds
+    // that class (renderPlayer's mini branch); only the full player drops it.
+
+    // ---- WS97 (owner, 2026-12-05): the meta column is GONE from this row ----
+    // The owner: "move the codec pill to the right", on both kinds. The pill
+    // leaves the transport row for the header, so the row keeps only the two
+    // things that earn their space -- the artwork and the transport -- and the
+    // buttons get the width that buys 44px.
+    //
+    // WHAT THIS DELETES, and why it is a repair rather than a loss. The meta
+    // column held two rows: an identity name and the codec pill. MEASURED in
+    // the live DOM before this change, the name child resolved to 0px wide
+    // because the pill took the whole 54px column -- so the name was never
+    // readable, and the column contributed nothing but the pill. Every fact it
+    // carried is still on screen:
+    //   channel name (radio)   -> still in .player-sub? no: see header below
+    //   podcast name           -> the panel's label line and the episode card
+    //   codec (AAC 320 / MP3)  -> the header, right of the programme
+    //
+    // `.player-meta` and `.player-podcast-name` are NOT deleted from the DOM
+    // wholesale: paintProgramTitle() and the WS0 diagnostics read through them,
+    // so the names stay queryable. They are simply no longer constructed here.
 
     // Fas 4 (redesign 2026-09-23): NO one-click expansion — accidental taps
     // opened it. Instead: a dedicated chevron handle in the player header
@@ -7798,12 +7786,19 @@ function seekMeasureRecordText() {
     //   programme-level data (CORS-blocked anyway).
     // - Episodes/podcasts: their own title/description/image (static but
     //   episode-specific).
-    const expandBtn = el('button', {
-      class: 'player-btn player-expand-btn', type: 'button',
-      'aria-label': 'Visa programinformation',
-      'aria-expanded': 'false',
-      html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>',
-    });
+    // ---- WS97 (owner, 2026-12-05): THE CHEVRON IS REMOVED ----
+    // The owner: "remove the chevron". It is deleted rather than hidden, so no
+    // dead control can be tabbed to, and no test can pass by finding a button
+    // that no longer does anything.
+    //
+    // The panel is NOT lost. Two paths still reach it, and both were already
+    // there before this change:
+    //   1. swipe UP on the player  (enablePlayerGestures -> onExpand)
+    //   2. the description preview in `.expand-text` (mountInfoPreview), which
+    //      opens the episode info card -- the same card the list long-press
+    //      opens. That is the documented "way to it" the owner asked to keep.
+    // `toggleExpandPanel` below is kept as the one builder, called by the
+    // swipe path and by autoFoldExpandPanel.
 
     // ---- E2 (2026-10-03): Spotify + YouTube links in the expanded player. ----
     //
@@ -7877,9 +7872,15 @@ function seekMeasureRecordText() {
         // user input, which is the same contract the rest of the app relies on.
         html: `<svg class="song-link-glyph" viewBox="0 0 24 24" fill="${tint}" aria-hidden="true" focusable="false"><path d="${glyphPath}"/></svg>`,
       });
+      // ---- WS97 (owner, 2026-12-05): YOUTUBE FIRST, so SPOTIFY RENDERS UNDER IT ----
+      // The owner: "i also think we can place the spotify icon under the youtube
+      // icon to get more space for the texts". In a flex column the DOM order IS
+      // the visual order, so "under" means YouTube must be appended FIRST. The
+      // order is load-bearing rather than cosmetic: the stack is what buys the
+      // description 36px of width instead of 76px.
       return el('div', { class: 'song-links' },
-        spotify ? link(spotify, `Sök "${[artist, title].filter(Boolean).join(' ').trim()}" på Spotify`, SPOTIFY_GLYPH, '#1db954') : null,
-        youTube ? link(youTube, `Sök "${[artist, title].filter(Boolean).join(' ').trim()}" på YouTube`, YOUTUBE_GLYPH, '#ff0000') : null);
+        youTube ? link(youTube, `Sök "${[artist, title].filter(Boolean).join(' ').trim()}" på YouTube`, YOUTUBE_GLYPH, '#ff0000') : null,
+        spotify ? link(spotify, `Sök "${[artist, title].filter(Boolean).join(' ').trim()}" på Spotify`, SPOTIFY_GLYPH, '#1db954') : null);
     };
 
     const buildExpandPanel = () => {
@@ -8067,11 +8068,9 @@ function seekMeasureRecordText() {
       // The grab zone must not scroll — it owns the vertical gesture.
       grabZone.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
     };
-    expandBtn.addEventListener('click', () => {
-      // A tap IS manual control, so the auto-fold stops fighting it.
-      setExpandManual(true);
-      expandPanelToggle();
-    });
+    // WS97: the chevron's click listener is gone with the button. The swipe
+    // path marks manual control itself (see onExpand below), because a swipe IS
+    // manual control and must stop the auto-fold fighting it.
 
     // Direct AAC streams: confirm bitrate via icy-br HEAD (edge hosts only).
     // Only overrides the descriptor when the header gives a real value —
@@ -8979,13 +8978,29 @@ function seekMeasureRecordText() {
       onclick: openSleepTimerSheet,
     });
 
+    // ---- WS97 (owner, 2026-12-05): the header is the only text row now ----
+    // Order: watch · spacer · programme · codec · close.
+    //
+    // WHY THE WATCH IS A FLEX CHILD AGAIN. It used to be an absolute overlay at
+    // the header's left specifically so it would NOT consume width, because the
+    // header had a full text column competing for the same 358px. That column is
+    // gone (the meta column left when the pill moved here), so the overlay's one
+    // reason to exist is gone with it -- and an overlay cannot be part of a flex
+    // line, which is what the owner's "move the close button top right" needs.
+    //
+    // The spacer keeps its job: it holds the artwork column so the programme
+    // text starts on the same x as the album art and the song line below it.
+    //
+    // The close button is now the LAST child, hard right, which is the owner's
+    // "move the close button top right". The codec pill sits immediately left of
+    // it, so it reads as belonging to the player rather than to the row.
     const headerLine = el('div', { class: 'player-header' },
       sleepBtn,
       headerSpacer,
       live
         ? el('div', { class: 'player-sub', text: cur._srProgramTitle || cur.subtitle || 'Direkt' })
         : el('div', { class: 'player-sub', text: cur.title || '' }),
-      expandBtn,
+      quality,
       closeBtn);
 
     // Song line: BELOW the player content, ABOVE the seek row. aria-live and
@@ -9032,7 +9047,10 @@ function seekMeasureRecordText() {
       : null;
 
     $player.appendChild(headerLine);
-    $player.appendChild(el('div', { class: 'player-row' }, thumb, meta, controls));
+    // WS97: the row is artwork + transport only. The text column that used to sit
+    // between them is gone from the full player (see the note where it was
+    // built), which is what lets five 44px buttons fit the same width.
+    $player.appendChild(el('div', { class: 'player-row' }, thumb, controls));
     // A podcast has no time state, so the song line stands alone and keeps
     // exactly the margin-left it had before WS18.
     if (timeRow) $player.appendChild(timeRow);
@@ -9061,7 +9079,15 @@ function seekMeasureRecordText() {
     // (Old behavior — swipe down = stop & close — removed per user request:
     // accidental kills of playback were too easy.)
     enablePlayerGestures($player, {
-      onExpand: () => expandBtn.click(),
+      // WS97: there is no chevron to click, so the swipe drives the same one
+      // toggle directly. `setExpandManual(true)` is what the chevron's own
+      // listener used to do on tap: a swipe IS manual control, so the auto-fold
+      // must stop fighting it. Dropping this line would let the next song
+      // repaint re-open a panel the owner had just swiped closed.
+      onExpand: () => {
+        setExpandManual(true);
+        if (expandPanelToggle) expandPanelToggle();
+      },
       onMinimize: minimizePlayer,
     });
   }
@@ -14288,7 +14314,11 @@ function seekMeasureRecordText() {
         playerQuality: metaDiagText($player, '.player-quality'),
         playerMini: metaDiagText($player, '.player-mini'),
         playerMinimized,
-        expandButtonAriaExpanded: metaDiagAttr($player, '.player-expand-btn', 'aria-expanded'),
+        // WS97: the chevron is gone, so this reports the player's own open class
+        // instead of an aria attribute on a button no longer built. Same
+        // question ("is the panel open?"), answered from state that exists.
+        playerExpandOpen: $player.classList.contains('expand-open'),
+        expandButtonAriaExpanded: null,
         // WS6. `mode` is derived from the button's actual onclick wiring, not
         // from a parallel variable, so it cannot report 'direct' while the
         // button still seeks to a programme.

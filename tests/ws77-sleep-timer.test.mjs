@@ -119,24 +119,53 @@ test('WS77 item 2: the watch button mirrors the close button exactly', () => {
     'the glyph must NOT be the close button\'s ✕ path');
 });
 
-test('WS77 item 2: the watch overlays the header LEFT without moving the column', () => {
-  // It must NOT be a flex child of the header: the header's text column is
-  // STRUCTURAL (the width-only spacer holds the artwork column, exactly one
-  // element wide), so a flex button would shrink that column and pull the text
-  // and pills off the artwork's right edge.
+test('WS77 item 2 (RESTATED WS97): the watch is a FLEX child, still beside the spacer', () => {
+  // ---- RESTATED (AGENTS.md 7b). WHAT IT USED TO SAY(WS77) ----------------
+  // The watch must be `position: absolute; left: 0` and the header must be
+  // `position: relative`, so the watch did not consume width in a header that
+  // had a full text column competing for the same 358px.
+  //
+  // WHY IT CHANGED (owner, 2026-12-05: "remove the chevron and move the close
+  // botton top right"): the header is now the player's ONLY text row. The codec
+  // pill moved here and the meta column it came from left the transport row, so
+  // the pressure that justified an overlay is gone. An absolutely-positioned
+  // element cannot participate in a flex line, which the owner's close-at-the-
+  // right needs, so the watch must be a flex child again.
+  //
+  // The property the ORIGINAL requirement protected -- the text column must not
+  // move off the artwork's right edge -- is asserted at least as strongly, but
+  // now against its real cause. The guard is on the SPACER, which is what holds
+  // that column, instead of on the watch's positioning mode.
   const watch = STYLES.match(/^\.player-header \.player-sleep-btn\s*\{([^}]*)\}/m);
-  assert.match(watch[1], /position:\s*absolute/,
-    'the watch must be absolutely positioned, not a flex child');
-  assert.match(watch[1], /left:\s*0/,
-    'the watch must sit at the header\'s left edge');
-  // The header must be its positioning context.
-  const header = STYLES.match(/^\.player-header\s*\{([^}]*)\}/m);
-  assert.ok(header, '.player-header must exist');
-  assert.match(header[1], /position:\s*relative/,
-    'the header must be the watch\'s positioning context');
-  // The width-only spacer must STILL be present and hold the artwork column.
+  assert.ok(watch, 'the sleep watch rule must exist');
+  assert.ok(!/position:\s*absolute/.test(watch[1]),
+    'the watch must NOT be absolutely positioned any more — a flex line cannot contain an overlay (WS97)');
+  assert.ok(!/left:\s*0/.test(watch[1]),
+    'and it must not carry the overlay offsets it no longer uses');
+  assert.match(watch[1], /flex:\s*none/,
+    'the watch must be a flex child that cannot be squeezed by a long programme title');
+
+  // The column alignment itself: exactly one element of --player-art width holds
+  // the artwork column, and it must still be there.
   assert.match(APP, /const headerSpacer = el\('div', \{ class: 'player-header-spacer'/,
     'the spacer must not be replaced by the watch, or the text column moves');
+  const spacer = STYLES.match(/^\.player-header \.player-header-spacer\s*\{([^}]*)\}/m);
+  assert.ok(spacer, 'the spacer rule must exist');
+  assert.match(spacer[1], /width:\s*var\(--player-art\)/,
+    'the spacer must still be sized from the artwork token, not a pixel literal');
+
+  // ---- WS97: the header must NOT centre anything with a magic subtract ----
+  // The overlay needed `top: calc(50% - 4.5px)` because the header's 9px bottom
+  // padding offset the flex centring. As flex children the watch and the close
+  // share one line by construction, so that correction must be gone: left in
+  // place it would now push the watch 4.5px off the close button's centre.
+  assert.ok(!/top:\s*calc\(50% - 4\.5px\)/.test(watch[1]),
+    'the overlay\'s vertical correction must be removed, or the watch sits off the close button\'s line');
+  const close = [...STYLES.matchAll(/\.player-header \.player-btn-close\s*\{([^}]*)\}/g)]
+    .find((m) => /height/.test(m[1]));
+  assert.ok(close, 'the header close rule must declare a size');
+  assert.match(close[1], /height:\s*32px/,
+    'the close button stays 32px, so the watch\'s 32px matches it exactly by construction');
 });
 
 test('WS77 item 2: the sleep timer offers 15/30/60/120 and stops the player', () => {

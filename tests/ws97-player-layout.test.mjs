@@ -1,0 +1,257 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const APP_JS = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const STYLES_RAW = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
+
+const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+
+/**
+ * Every declaration block whose selector list is EXACTLY `selector`.
+ *
+ * Deliberately returns an ARRAY: this stylesheet has genuinely carried the same
+ * selector twice, and a helper that silently answered from the first match has
+ * cost a workstream before. A caller that needs one rule must assert the count.
+ */
+function rules(selector) {
+  const src = stripComments(STYLES_RAW);
+  const out = [];
+  const needle = `\n${selector} {`;
+  let i = src.indexOf(needle);
+  while (i !== -1) {
+    const open = src.indexOf('{', i);
+    const close = src.indexOf('}', open);
+    if (open === -1 || close === -1) break;
+    out.push(src.slice(open + 1, close));
+    i = src.indexOf(needle, close);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// WS97 — the owner's player redesign, 2026-12-05
+// ---------------------------------------------------------------------------
+//
+// OWNER, verbatim:
+//   "go for 44 px. move the close botton top right and make the spotify and
+//    youtube buttons 36 px. remove the chevron and move the codec pill to the
+//    right. all on both radio channels and podcasts."
+//
+// Every assertion below names the user-visible failure it guards. The suite for
+// this repo asserts on SOURCE TEXT, so it can prove a declaration exists; it
+// cannot prove the screen looks right. AGENTS.md section 2 is the reason each
+// test says which gesture would break.
+
+test('WS97 1: five transport marks are 44px and fit the 390px row', () => {
+  // THE FAILURE THIS CATCHES: the owner asked for bigger buttons. A silent
+  // revert to 36 would restore the small targets they complained about, and a
+  // silent step past 44 would clip the fifth button off the right edge.
+  const step = rules('.dvr-step-btn');
+  const prog = rules('.dvr-program-btn');
+  assert.equal(step.length, 1, '.dvr-step-btn must have exactly one rule');
+  assert.equal(prog.length, 1, '.dvr-program-btn must have exactly one rule');
+  assert.match(step[0], /width:\s*44px/, 'step buttons must be 44px wide (owner: "go for 44 px")');
+  assert.match(step[0], /height:\s*44px/, 'step buttons must be 44px tall');
+  assert.match(prog[0], /width:\s*44px/, 'programme-skip buttons must match the step buttons at 44px');
+
+  // The RING is the tap target (WS78), so it must be the full 44 and not a
+  // smaller decoration inside it.
+  const stepRing = rules('.dvr-step-btn::before');
+  assert.equal(stepRing.length, 1, 'the step ring must have exactly one rule');
+  assert.match(stepRing[0], /width:\s*44px/, 'the step ring must span the 44px button');
+  const ringOffset = stepRing[0].match(/margin:\s*-(\d+)px 0 0 -(\d+)px/);
+  assert.ok(ringOffset, 'the step ring must be centred by an explicit offset');
+  assert.equal(Number(ringOffset[1]), 22,
+    'a 44px ring is centred on a 44px button by exactly 22px; anything else is '
+    + 'the optical misalignment the owner has reported before');
+  assert.equal(ringOffset[1], ringOffset[2],
+    'the ring offset must be equal on both axes or the circle sits off-centre');
+
+  // FIT. 5 marks + 4 gaps must fit the 302px the row leaves at 390px.
+  const controls = rules('.player-controls');
+  assert.equal(controls.length, 1, '.player-controls must have exactly one rule');
+  const gap = Number((controls[0].match(/gap:\s*(\d+)px/) || [])[1]);
+  assert.ok(Number.isFinite(gap), '.player-controls must declare an explicit gap');
+  const needed = (5 * 44) + (4 * gap);
+  assert.ok(needed <= 302,
+    `5x44px + 4x${gap}px = ${needed}px must fit the 302px available at 390px `
+    + '(measured in the driven DOM: 358px row - 44px thumb - 12px row gap)');
+});
+
+test('WS97 2: the chevron is gone and the panel still has a reachable opener', () => {
+  // THE FAILURE THIS CATCHES, and it is the expensive one: the control is
+  // removed and the panel becomes unreachable, so the description preview, the
+  // episode card and the artwork are all dead. This is AGENTS.md 7a -- a
+  // removal must be paired with a proven surviving path.
+  const code = stripComments(APP_JS);
+  assert.ok(!code.includes('player-expand-btn'),
+    'no .player-expand-btn may remain in app.js');
+  assert.ok(!code.includes('expandBtn'),
+    'no expandBtn variable may remain in app.js');
+  assert.ok(!/player-expand-btn/.test(stripComments(STYLES_RAW)),
+    'no .player-expand-btn rule may remain in styles.css -- it would be dead CSS '
+    + 'that the next session mistakes for live');
+
+  // Opener 1: the swipe. It must set manual intent AND call the builder -- the
+  // two halves are separate, and only calling one leaves the panel folded by
+  // the auto-fold on the next paint.
+  const gesture = code.match(/onExpand:\s*\(\)\s*=>\s*\{([\s\S]{0,200}?)\}/);
+  assert.ok(gesture, 'the swipe-up gesture must still exist');
+  assert.match(gesture[1], /setExpandManual\(true\)/,
+    'a swipe is MANUAL intent; without it the auto-fold re-closes the panel');
+  assert.match(gesture[1], /expandPanelToggle\(\)/,
+    'the gesture must actually toggle the panel, not only record intent');
+
+  // Opener 2: the description preview / episode card, which is now the visible
+  // affordance for the panel.
+  assert.ok(/openNowPlayingInfoCard/.test(code),
+    'the info card opener must survive; it is what reaches the description');
+  assert.ok(code.includes("classList.toggle('expand-open', open)"),
+    'setExpandOpen must write the open state onto the player, which is the only '
+    + 'observable hook left now that aria-expanded is gone');
+});
+
+test('WS97 3: the close button is the top-right control and keeps its handler', () => {
+  // THE FAILURE THIS CATCHES: moving a button is where a handler is dropped. It
+  // would still look right and do nothing, and the owner closes the player with
+  // it.
+  const code = stripComments(APP_JS);
+  const closeDecl = code.slice(
+    code.indexOf("const closeBtn = el('button', {"),
+    code.indexOf("});", code.indexOf("const closeBtn = el('button', {")) + 3,
+  );
+  assert.ok(closeDecl.length > 0, 'the close button must still be built');
+  assert.match(closeDecl, /'aria-label': 'Stäng spelaren'/,
+    'the close button must keep its accessible name');
+  assert.match(closeDecl, /onclick: stopAndClosePlayer/,
+    'the close button must keep its handler');
+
+  // It must be the LAST child of the header, which is what "top right" means in
+  // a single flex line.
+  const header = code.slice(
+    code.indexOf('const headerLine = el('),
+    code.indexOf('$player.appendChild(headerLine);'),
+  );
+  assert.ok(header.length > 0, 'the header must still be built');
+  assert.match(header, /,\s*closeBtn\s*\)\s*;/,
+    'closeBtn must be appended LAST so it holds the top-right corner');
+});
+
+test('WS97 4: the codec pill lives in the header and is pushed right', () => {
+  // THE FAILURE THIS CATCHES: the pill is the only piece of the old meta column
+  // that survives. Left in the row it takes transport width; left un-pushed it
+  // collides with the programme name. It must be a non-shrinking flex item that
+  // carries the auto-margin the deleted chevron used to provide.
+  const pill = rules('.player-quality');
+  assert.equal(pill.length, 1, '.player-quality must have exactly one rule');
+  assert.match(pill[0], /flex:\s*none/,
+    'the pill must not shrink -- a long programme name would deform it');
+  assert.match(pill[0], /display:\s*inline-block/,
+    'the pill must stay an inline-block box so it keeps its pill shape');
+  assert.ok(!/display:\s*block/.test(pill[0]),
+    'the WS16 display:block row-2 declaration described a row that no longer '
+    + 'exists; it must not linger');
+
+  const scoped = rules('.player-header .player-quality');
+  assert.equal(scoped.length, 1,
+    'the header-scoped pill rule must exist exactly once -- it carries the '
+    + 'right-hand push the chevron used to provide');
+  assert.match(scoped[0], /margin-left:\s*auto/,
+    'the pill must be pushed to the right edge of the header');
+
+  // The pill must be built in the header, not in the transport row.
+  const code = stripComments(APP_JS);
+  const header = code.slice(
+    code.indexOf('const headerLine = el('),
+    code.indexOf('$player.appendChild(headerLine);'),
+  );
+  assert.match(header, /\bquality\b/, 'the pill must be a header child');
+});
+
+test('WS97 5: the transport row is transport-only and spreads to the edges', () => {
+  // THE FAILURE THIS CATCHES: the meta column left the row, so the controls are
+  // `flex: none` and would pack to the LEFT, leaving the row visibly off-centre
+  // against the thumb and the frame above it. Measured in the driven DOM: the
+  // five marks were 268px inside 302px of space.
+  const code = stripComments(APP_JS);
+  // The transport row is built with exactly two children: the thumb and the
+  // controls. A third node would be the deleted meta column coming back.
+  const rowBuild = code.match(/el\('div',\s*\{\s*class:\s*'player-row'\s*\}\s*,([^)]*)\)/);
+  assert.ok(rowBuild, 'the transport row builder must exist');
+  const kids = rowBuild[1].split(',').map((x) => x.trim()).filter(Boolean);
+  assert.deepEqual(kids, ['thumb', 'controls'],
+    'the transport row must hold ONLY the thumb and the controls (WS97); got '
+    + kids.join(' + '));
+
+  const row = rules('.player-row');
+  assert.equal(row.length, 1, '.player-row must have exactly one rule');
+  assert.match(row[0], /justify-content:\s*space-between/,
+    'the transport group must be spread to the right edge, or it hugs the thumb');
+
+  // The MINIMISED bar still builds .player-meta, so its rules must survive.
+  // Deleting them would break the bar while the suite stayed green on the full
+  // player -- the two halves share these classes.
+  assert.ok(code.includes("class: 'player-meta'"),
+    'the minimised bar still builds .player-meta, so the class must survive');
+  assert.ok(rules('.player-meta').length >= 1,
+    'the .player-meta CSS must survive for the minimised bar');
+});
+
+test('WS97 6: the song links are a 36px column, Spotify under YouTube', () => {
+  // THE FAILURE THIS CATCHES: the pair is what the owner stacked to win text
+  // width. A revert to a row costs 76px instead of 36 and pushes the
+  // description out. And a box smaller than 36 would shrink the glyph the owner
+  // asked to enlarge.
+  const links = rules('.song-links');
+  assert.equal(links.length, 1, '.song-links must have exactly one rule');
+  assert.match(links[0], /flex-direction:\s*column/,
+    'Spotify must sit UNDER YouTube -- that is the whole point of the stack');
+  assert.match(links[0], /align-items:\s*center/,
+    'a stacked pair is centred as a unit');
+  assert.match(links[0], /margin-left:\s*auto/,
+    'the pair must stay pinned to the right edge, which IS the E2 mechanism');
+  assert.ok(!/padding-left/.test(links[0]),
+    'a column must not reserve horizontal chrome; the 11px floor was for the row');
+
+  // The provider ORDER is what the owner described by name.
+  const code = stripComments(APP_JS);
+  // The builder is an arrow-function const nested in renderSongView, so slice
+  // from where `song-links` is created back to its enclosing function head.
+  const anchor = code.indexOf("el('div', { class: 'song-links' }");
+  assert.ok(anchor !== -1, 'the song-links container must still be built');
+  const builder = code.slice(anchor, code.indexOf('};', anchor));
+  const spotifyAt = builder.indexOf('spotify ?');
+  const youtubeAt = builder.indexOf('youTube ?');
+  assert.ok(spotifyAt !== -1 && youtubeAt !== -1,
+    'both providers must still be built');
+  assert.ok(spotifyAt > youtubeAt,
+    'Spotify must be appended AFTER YouTube so it renders BELOW it');
+
+  // 36px: 24px glyph + 6px padding, the same 2/3 glyph-to-box ratio as the
+  // ringed transport marks.
+  const link = rules('.song-link');
+  assert.equal(link.length, 1, '.song-link must have exactly one rule');
+  const pad = Number((link[0].match(/padding:\s*(\d+)px/) || [])[1]);
+  assert.equal(pad, 6,
+    'a 24px glyph with 6px padding is the 36px box the owner asked for');
+});
+
+test('WS97 7: the sleep button is back in the flex flow, with no pixel nudge', () => {
+  // THE FAILURE THIS CATCHES: the sleep button was absolutely positioned only
+  // because the header text column competed for width. That column is gone, so
+  // an overlay plus its `calc(50% - 4.5px)` vertical correction is now a
+  // hardcoded half-pixel nudge for a centring problem that no longer exists --
+  // AGENTS.md 5 forbids exactly that.
+  // The rule is header-scoped: `.player-header .player-sleep-btn`.
+  const sleep = rules('.player-header .player-sleep-btn');
+  assert.equal(sleep.length, 1, '.player-header .player-sleep-btn must have exactly one rule');
+  const joined = sleep.join('\n');
+  assert.ok(!/position:\s*absolute/.test(joined),
+    'the sleep button must be a flex child again, not an overlay');
+  assert.ok(!/calc\(50% - 4\.5px\)/.test(joined),
+    'the 4.5px overlay correction must be gone with the overlay it corrected');
+});
