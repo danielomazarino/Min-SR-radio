@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '2075f12';
+  const APP_BUILD = '45092ae';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -11528,23 +11528,49 @@ function seekMeasureRecordText() {
    * a talk programme with no image -- the view then closes rather than showing
    * a stale picture under a new title.
    */
+  // ---- WS105 (owner, 2026-12-05): THE VIEW MUST NOT DIE ON A SONG CHANGE ----
+  // OWNER: "when a song is ended the album view dies, and doesn't sustain
+  // flipping to the next song or the radio channel or podcast cover."
+  //
+  // THE DEFECT, and it was mine: WS104's resolver returned `null` whenever the
+  // playing song had no resolved cover, and the paint treated `null` as "close
+  // the view". So the moment a song ended -- or a song started whose iTunes
+  // lookup had not landed yet -- the view vanished. That is the opposite of
+  // what the owner asked for: he wants it to FLIP to the next cover, and to
+  // fall back to the channel or podcast cover when there is no album art.
+  //
+  // THE FIX, and it is a fallback chain rather than a single source:
+  //   1. the SONG's cover, when one has resolved
+  //   2. the CHANNEL's / PODCAST's own image -- always present, and it is what
+  //      the panel's no-song branch already shows
+  //   3. nothing at all, which is the only case that may close the view
+  //
+  // The TITLE and the second line follow the same chain, so the picture and the
+  // words never describe different things: a song's cover is labelled with the
+  // song, and a channel cover is labelled with the programme.
+  //
+  // WHY THE FALLBACK IS NOT A LIE: for a podcast the programme image IS the
+  // album art, and for a live channel it is the channel's own mark. Showing it
+  // under the programme's name is honest. Showing a STRANGER's album under a
+  // song title would not be, which is why step 1 is still gated on the cover
+  // belonging to the song that won.
   function resolveAlbumViewContent() {
     const cur = state.current;
     if (!cur) return null;
     const isEpisode = cur.kind === 'episode';
     const head = isEpisode ? null : resolvePlayheadMeta();
     const song = isEpisode ? episodeCurrentTrack : (head ? head.song : null);
-    if (song && song.title) {
-      // A song is playing: the cover is the SONG's, and the second line is the
-      // artist -- the same pair the panel row prints beside it.
-      const src = isEpisode
-        ? (nowPlaying.episodeArtwork || cur.artwork || null)
-        : (head ? head.artwork : null);
-      if (!src) return null;
-      return { src, title: song.title, artist: song.artist || '' };
+    const songCover = isEpisode
+      ? (nowPlaying.episodeArtwork || null)
+      : (head ? head.artwork : null);
+    if (song && song.title && songCover) {
+      // A song is playing AND its cover has resolved: the cover is the SONG's,
+      // and the second line is the artist -- the same pair the panel row prints.
+      return { src: songCover, title: song.title, artist: song.artist || '' };
     }
-    // No song: the programme's own cover and name, which is what the panel's
-    // no-song branch shows.
+    // Either no song, or a song whose cover has not resolved (yet). Fall back to
+    // the channel / podcast image, which is always there, and label it with the
+    // programme -- never with the song, because the picture is not the song's.
     if (!cur.artwork) return null;
     const title = isEpisode ? (cur.title || '') : (cur._srProgramTitle || cur.title || '');
     const artist = isEpisode
@@ -11637,9 +11663,25 @@ function seekMeasureRecordText() {
     // panel are always describing the same moment.
     const paint = () => {
       const now = resolveAlbumViewContent();
-      // Nothing to show any more (the song ended and the programme has no
-      // image): close rather than leave a stale cover under a new title.
-      if (!now || !now.src) { close(); return; }
+      // ---- WS105: A GAP IS NOT A REASON TO CLOSE ----
+      // OWNER: "when a song is ended the album view dies, and doesn't sustain
+      // flipping to the next song or the radio channel or podcast cover."
+      //
+      // The resolver now falls back to the channel / podcast image, so `null`
+      // means there is genuinely nothing to draw -- no song cover AND no
+      // channel image. Even then the view is NOT closed: it keeps the last
+      // picture it had, because a song boundary is a moment, not an ending, and
+      // the next paint almost always has something. Closing on a transient gap
+      // is exactly the "dies" the owner reported.
+      //
+      // The view is only closed by the user (✕, backdrop, Escape). A surface
+      // that dismisses itself is a surface you cannot trust to stay open.
+      if (!now || !now.src) {
+        // Still rebuild the mirror: the transport may have changed even when
+        // the picture has not.
+        mirrorControls();
+        return;
+      }
       // Only touch the DOM when something actually changed. `paint` runs on
       // every repaint, and rewriting `src` with the same value would restart
       // the image load and flicker.
