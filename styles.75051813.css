@@ -2949,7 +2949,20 @@ body.player-gesture-lock {
 .album-view-controls .seek-thumb::after { background: #7fc8c4; }
 /* The mirrored seek bar is READ-ONLY: the drag gesture lives on the real bar,
  * and a second implementation is the thing this mirror exists to avoid. */
-.album-view-controls .album-view-seek { pointer-events: none; }
+/* ---- WS108 (owner, 2026-12-05): THE MIRRORED SLIDER IS LIVE ----
+ * OWNER: "the slider is not working in the full album mode ... no movements at
+ * all."
+ *
+ * This rule made it read-only. WS104's reasoning was that a second drag
+ * implementation would be a second answer to the same question -- right about
+ * the implementation, wrong about the feature. The clone now FORWARDS its
+ * pointer events to the real bar, so there is still exactly one implementation
+ * of the drag, and the control the owner can see is the control that works.
+ *
+ * `touch-action: none` is set inline by the JS that wires the forwarding, so a
+ * sideways drag here cannot scroll the page.
+ */
+.album-view-controls .album-view-seek { pointer-events: auto; }
 .album-view-close:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
