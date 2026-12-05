@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '45092ae';
+  const APP_BUILD = '57a09ef';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -3120,17 +3120,77 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
    * Orphan (feat. …)".
    */
   function artworkTitleMatches(queryTitle, resultTitle) {
-    const norm = (s) => String(s || '')
+    // ---- WS106 (owner, 2026-12-05): ACCENTS AND PUNCTUATION ARE NOT WORDS ----
+    // OWNER: "there are a lot of album covers on p3 not showing up ... are
+    // there so few album covers available, is the p3 service flaky, or do we
+    // have bugs."
+    //
+    // MEASURED, and it was a bug. 100 real P3 songs from SR's own playlist
+    // history, run through THIS function: 79 resolved. Of the misses, four had
+    // a cover on iTunes that this function threw away:
+    //     "Bolero"   vs "Boléro"        -- the accent
+    //     "V.I.P"    vs "VIP"           -- the dots
+    //     "Torparrock" vs "Torpar-Rock" -- the hyphen
+    //     "Illegal Hit (Joshua Idehen & Saturday, Monday Remake)"
+    //                vs "Illegal Hit (Edit)"  -- the parenthetical
+    // Every one of those is the SAME defect: the comparison treated a
+    // diacritic and a separator as significant characters, so two spellings of
+    // one title looked like two titles.
+    //
+    // THE FIX, in three parts, and each is a spelling difference rather than a
+    // meaning difference:
+    //   1. strip diacritics, so "Boléro" and "Bolero" are the same word;
+    //   2. drop a trailing parenthetical from the RESULT, because SR publishes
+    //      the full credit ("... Remake)") while iTunes publishes the short
+    //      name ("(Edit)") -- the parenthetical is a version note, not a title;
+    //   3. compare on letters and digits only, so "V.I.P" == "VIP" and
+    //      "Torpar-Rock" == "Torparrock".
+    //
+    // WHAT IS DELIBERATELY NOT LOOSENED. The guard still requires EVERY
+    // significant word of the query to appear in the result. That is the
+    // property that rejects a stranger's cover, and it is the reason WS102
+    // exists: "The Hag With The Money / The Orphan" must still NOT match
+    // "The Port Hole of the Kelp / Miss McLeod's". A test asserts both
+    // directions, so a future loosening that starts accepting strangers fails.
+    const stripDiacritics = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const norm = (s) => stripDiacritics(String(s || ''))
       .toLowerCase()
       .replace(/[^\p{L}\p{N}]+/gu, ' ')
       .trim();
-    const q = norm(queryTitle);
-    const r = norm(resultTitle);
+    // A trailing "(...)" or "[...]" is a version note, not part of the title.
+    //
+    // ---- WS106 CORRECTION: BOTH SIDES, NOT JUST THE RESULT ----
+    // The first version of this stripped the bracket from the RESULT only, and
+    // that broke a property no matcher may break: A TITLE MUST MATCH ITSELF.
+    // Measured by the existing WS102 guard, which feeds the same string in
+    // twice -- "Don't Think Twice, It's Alright (Live At The American Legion
+    // Post 82)" -- and got `false`, because the query kept its bracket words
+    // ("live", "american", "legion") while the result had lost them.
+    //
+    // Stripping BOTH sides restores self-match and still fixes the measured
+    // case: "Illegal Hit (Joshua Idehen & Saturday, Monday Remake)" and
+    // "Illegal Hit (Edit)" both reduce to "Illegal Hit".
+    //
+    // It does NOT weaken the stranger guard, because that guard is about the
+    // CORE words: "The Hag With The Money / The Orphan" has no trailing
+    // bracket, so it is unchanged, and its words still do not appear in
+    // "The Port Hole of the Kelp / Miss McLeod's".
+    const dropTrailingBracket = (s) => s.replace(/\s*[([][^)\]]*[)\]]\s*$/u, '').trim();
+    const q = norm(dropTrailingBracket(String(queryTitle || '')));
+    const r = norm(dropTrailingBracket(String(resultTitle || '')));
     if (!q || !r) return false;
+    // Compare with separators removed as well, so a hyphen or a dot inside a
+    // word cannot split it into two words that then fail to match.
+    const squash = (s) => s.replace(/\s+/g, '');
+    const rSquashed = squash(r);
     // Words of 3+ characters, so "of", "the" and "a" cannot carry a match.
     const words = q.split(' ').filter((w) => w.length >= 3);
-    if (!words.length) return r.includes(q);
-    return words.every((w) => r.includes(w));
+    // A title made entirely of short fragments -- "V.I.P" normalises to
+    // "v i p", three one-letter words -- has no significant word to test, so
+    // the whole title is compared with its separators removed. Without this
+    // the function fell through to `r.includes(q)` and rejected "VIP".
+    if (!words.length) return rSquashed.includes(squash(q));
+    return words.every((w) => r.includes(w) || rSquashed.includes(squash(w)));
   }
 
   async function refreshNowPlayingArtwork(song, kind) {
@@ -3247,12 +3307,34 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     // PLAYHEAD, not `nowPlaying.song` (which is whatever is on air right now).
     // After a seek the two differ, and the on-air one is wrong. For episodes
     // the existing position-aware path (updateEpisodeTrack) already applies.
-    const liveSong = (!isEpisode && cur && cur.kind === 'live')
-      ? pickByPosition(nowPlaying.timeline, playheadWallMs())
-      : null;
+    //
+    // ---- WS106 (owner, 2026-12-05): ONE RULE, NOT TWO ----
+    // OWNER: "some songs stick when the song info it gone when playing in the
+    // normal player."
+    //
+    // THE DEFECT, and it is the AGENTS.md section 3 pattern again. This line
+    // and the expanded panel each decided "what is playing" with their OWN
+    // expression:
+    //     here  : pickByPosition(timeline, playhead)          -- timeline only
+    //     panel : resolvePlayheadMeta().song                  -- timeline, then
+    //             the on-air fallback, then the currency guard
+    // So when the timeline had no entry covering the playhead -- the moment a
+    // song ends, or a poll has not landed -- this line went BLANK while the
+    // panel kept showing the previous song. One question, two answers: the
+    // song "stuck" in the panel and vanished from the line.
+    //
+    // THE FIX is to ask the SAME function the panel asks. `resolvePlayheadMeta`
+    // is already the single definition of "the song at the playhead" (WS9/WS27
+    // built it for exactly this reason), and it carries the currency guard that
+    // refuses a finished song. Reading it here cannot make the two disagree,
+    // because there is now only one of them.
+    //
+    // It is called ONCE and the result reused, so this is not a second
+    // computation of the same thing.
+    const head = (!isEpisode && cur && cur.kind === 'live') ? resolvePlayheadMeta() : null;
     const song = isEpisode
       ? episodeCurrentTrack
-      : (liveSong || null);
+      : (head ? head.song : null);
     // Episodes have no compact now-playing line, but their expanded panel
     // still depends on this function. Repaint the panel even when no compact
     // line is present.
@@ -3359,6 +3441,34 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // "P3 Direkt" ersätts med programmets namn — kanalen syns redan i ikonen.
   // Datakälla: fetchSchedule (samma cache som Tablå-kortet). Uppdateras i
   // place när schemat löser sig; misslyckande = 'Direkt' som fallback.
+  /**
+   * Repaint the mode pill (LIVE / "−12 min") in place.
+   *
+   * ---- WS106 (owner, 2026-12-05) ----
+   * The pill used to be repainted only as a side effect of `renderPlayer()`,
+   * which rebuilds the whole player. That is far too heavy for a value that
+   * changes on every seek, and it is what made the programme-skip buttons
+   * flicker when ±15 s was pressed (see the note in `seekBy`).
+   *
+   * This writes the SAME two things `renderPlayer` writes at build time --
+   * the text and the `behind` class -- so the pill cannot drift from the
+   * player's own idea of where the playhead is. It reads `state.current`
+   * directly, exactly as the build-time code does.
+   *
+   * A no-op when there is no pill (a podcast has no time state), so it is safe
+   * to call from any path.
+   */
+  function paintModePill() {
+    const pill = $player.querySelector('.player-mode');
+    if (!pill) return;
+    const cur = state.current;
+    if (!cur || cur.kind !== 'live') return;
+    const behind = cur.atLiveEdge === false && cur.distanceFromLiveEdge;
+    const text = behind ? dvrOffsetLabel(cur.distanceFromLiveEdge) : 'LIVE';
+    if (pill.textContent !== text) pill.textContent = text;
+    pill.classList.toggle('behind', Boolean(behind));
+  }
+
   function paintProgramTitle() {
     const sub = $player.querySelector('.player-sub');
     if (sub) {
@@ -4004,9 +4114,26 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     }
 
     // Song: the timeline entry containing the playhead.
-    const hit = pickByPosition(nowPlaying.timeline, atMs);
-    const title = hit ? hit.title : '';
-    const artist = hit ? hit.artist : '';
+    //
+    // ---- WS106 (owner, 2026-12-05): THE THIRD COPY OF THE RULE ----
+    // OWNER: "some songs stick when the song info it gone when playing in the
+    // normal player."
+    //
+    // This was the third place that decided "what is playing", and it had its
+    // own expression AND its own change-detection. MEASURED in the browser: on
+    // a live channel, seeking back to 9 minutes into the window left the
+    // compact line reading "Bolero" while the panel correctly read
+    // "Musikhjälpen / P3". The line stuck because this block compared the
+    // timeline hit against `_srPaintedTitle` -- and when the timeline has no
+    // entry covering the playhead the hit is empty, so the comparison saw
+    // "nothing changed" and never repainted.
+    //
+    // THE FIX: ask the SAME resolver the panel asks, and compare against what
+    // the resolver says. One rule, one answer, and the change-detection now
+    // tracks the value that is actually displayed rather than a parallel one.
+    const head = resolvePlayheadMeta();
+    const title = head && head.song ? (head.song.title || '') : '';
+    const artist = head && head.song ? (head.song.artist || '') : '';
     if ((title || null) !== (nowPlaying._srPaintedTitle || null)
       || (artist || null) !== (nowPlaying._srPaintedArtist || null)) {
       nowPlaying._srPaintedTitle = title || null;
@@ -7147,7 +7274,28 @@ function seekMeasureRecordText() {
     if (!Number.isFinite(target)) return;
     audioEl.currentTime = target;
     updateSeekableState();
-    renderPlayer();
+    // ---- WS106 (owner, 2026-12-05): DO NOT REBUILD THE PLAYER HERE ----
+    // OWNER: "the skip buttons are flicking with the +- 15s buttons are
+    // clicked on."
+    //
+    // THE CAUSE, and it was this line. `renderPlayer()` wipes the player
+    // subtree and rebuilds it from scratch. The two programme-skip buttons are
+    // built in their HIDDEN state (`style: 'display:none'`) and only reappear
+    // once `fetchSchedule()` resolves and `syncNext()` runs -- so every ±15 s
+    // press made them vanish and come back. That is the flicker, and it was
+    // entirely self-inflicted: the press changed nothing about which buttons
+    // should exist.
+    //
+    // WHAT THE REBUILD WAS ACTUALLY FOR. `updateSeekableState()` above already
+    // re-renders when the DVR state genuinely flips (dvrAvailable or
+    // atLiveEdge), which is the only case where the row's SHAPE changes. The
+    // continuous position is painted by the DVR bar's own `upd()` on
+    // `timeupdate`, and the mode pill by `paintModePill()`. So the rebuild was
+    // redundant for the position and destructive for the buttons.
+    //
+    // The pill is repainted explicitly because a ±15 s step can cross the live
+    // edge, and the pill is the surface that says so.
+    paintModePill();
   }
 
   // Fetch today's schedule for a channel. Returns [{startMs, endMs, title,
@@ -8089,7 +8237,7 @@ function seekMeasureRecordText() {
                     }
                   },
                 })
-              : el('div', { class: 'expand-img expand-img-placeholder', 'aria-hidden': 'true' }, '♪'),
+              : albumPlaceholder(),
             el('div', { class: 'expand-text' },
               el('div', { class: 'expand-label', text: 'Spelas just nu' }),
               el('div', { class: 'expand-title', text: isEpisode ? (live.title || '') : (live._srProgramTitle || live.title || '') }),
@@ -8143,7 +8291,7 @@ function seekMeasureRecordText() {
                   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAlbum(); }
                 },
               })
-            : el('div', { class: 'expand-img expand-img-placeholder', 'aria-hidden': 'true' }, '♪'),
+            : albumPlaceholder(),
           el('div', { class: 'expand-text' },
             el('div', { class: 'expand-label', text: 'Spelas just nu' }),
             el('div', { class: 'expand-title', text: song.title || '' }),
@@ -8458,16 +8606,47 @@ function seekMeasureRecordText() {
           const dx = Math.abs(e.clientX - (dragStartX ?? e.clientX));
           const dy = Math.abs(e.clientY - (dragStartY ?? e.clientY));
           if (dx < 8 && dy < 8) return; // not yet significant
-          dragAxis = dx >= dy ? 'x' : 'y';
-          if (dragAxis === 'y') {
-            // Vertical intent — this is a swipe-to-close gesture, not a seek.
-            // Abort the drag WITHOUT committing anything; the swipe handler
-            // owns vertical gestures.
+          // ---- WS106 (owner, 2026-12-05): A VERTICAL FIRST MOVE IS NOT A VETO ----
+          // OWNER: "the slider doesn't work."
+          //
+          // MEASURED, and this was the real cause -- not `pointerleave`, which
+          // was a second, smaller defect fixed above. A finger that moves DOWN
+          // before it moves LEFT was classified 'y' on its FIRST significant
+          // move and the drag was ABORTED outright. On a 22 px bar that is the
+          // common case: the thumb settles downward as it presses, so the very
+          // first move is vertical and the seek never happens.
+          //
+          // WHY THE ABORT EXISTED: a vertical swipe-down on the player closes
+          // it, and a swipe that BEGAN on the seek bar used to be read as a
+          // horizontal drag, committing a seek to the finger's x-position
+          // (often near 0). That is a real defect and it must not come back.
+          //
+          // THE FIX keeps both properties. A vertical first move no longer
+          // aborts; it only means the axis is still UNDECIDED. The drag is
+          // abandoned only when the gesture is CLEARLY vertical -- the finger
+          // has travelled further vertically than horizontally AND past a
+          // real threshold -- which is the swipe-to-close case. A finger that
+          // dips and then slides sideways is a seek, which is what the owner
+          // was doing.
+          //
+          // The threshold is 24 px, not 8: 8 px is inside the noise of a
+          // finger pressing down, and using it here would re-create the abort
+          // for exactly the gesture this fix exists to allow.
+          if (dx >= dy) {
+            dragAxis = 'x';
+          } else if (dy > 24 && dy > dx * 1.5) {
+            // Clearly vertical: this is the player's swipe-to-close gesture.
+            // Abort WITHOUT committing anything; the swipe handler owns it.
             dragging = false;
             dragFrac = null;
             bar.classList.remove('dragging');
             try { bar.releasePointerCapture(e.pointerId); } catch (err) { /* ok */ }
             paint(windowFrac() ?? 0); // restore the real position
+            return;
+          } else {
+            // Vertical-ish but not decisively so: stay undecided and wait for
+            // a move that settles it. Do NOT paint yet -- the finger may still
+            // turn out to be swiping.
             return;
           }
         }
@@ -8491,11 +8670,31 @@ function seekMeasureRecordText() {
       };
       bar.addEventListener('pointerup', endDrag);
       bar.addEventListener('pointercancel', endDrag);
-      // Safety net: if iOS never fires pointerup/cancel (observed failure
-      // mode), a pointer that LEAVES the bar while dragging ends the drag
-      // instead of leaving the slider stuck (BUG B).
+      // ---- WS106 (owner, 2026-12-05): A FINGER THAT STRAYS MUST NOT END THE DRAG ----
+      // OWNER: "the slider doesn't work."
+      //
+      // MEASURED IN THE BROWSER: a driven drag moves the playhead correctly
+      // (-6508 s in one run), so the seek logic is sound. What is NOT sound is
+      // the gesture's tolerance. The bar is 22 px tall, and this handler ended
+      // the drag the moment the pointer left it -- so a real finger, which
+      // wobbles vertically while sliding sideways, was cut off almost
+      // immediately. On a 22 px strip that is most of the gesture.
+      //
+      // WHY THE OLD HANDLER EXISTED: BUG B, an iOS failure mode where
+      // pointerup/pointercancel never arrive and the slider stayed stuck. That
+      // concern is real and is NOT dropped -- it is now covered by the 3 s
+      // watchdog below, which releases a drag that has stopped moving
+      // regardless of where the finger is. So the safety net survives; only
+      // the hair-trigger is removed.
+      //
+      // The drag now ends on pointerup/pointercancel (the real end of a
+      // gesture) or on the watchdog. `setPointerCapture` on pointerdown means
+      // the bar keeps receiving the moves even when the finger is outside it,
+      // which is what makes this work at all.
       bar.addEventListener('pointerleave', (e) => {
-        if (dragging && e.pointerType === 'touch') endDrag(e);
+        // Deliberately NOT ending the drag. Kept as a no-op hook so the
+        // removal is visible in the diff rather than looking like an omission.
+        void e;
       });
       // Last-resort fallback: if dragging somehow stays true (no end event
       // fired at all), a watchdog force-releases after 3 s without movement
@@ -11577,6 +11776,38 @@ function seekMeasureRecordText() {
       ? (cur.subtitle || cur.programName || '')
       : (cur._srProgramTitle && cur.title && cur._srProgramTitle !== cur.title ? cur.title : '');
     return { src: cur.artwork, title, artist };
+  }
+
+  /**
+   * The grey note shown when the row has no cover of its own.
+   *
+   * ---- WS106 (owner, 2026-12-05): IT MUST STILL OPEN THE ALBUM VIEW ----
+   * OWNER: "there are a lot of album covers on p3 not showing up and when
+   * clicking on the grey note the album view doesn't open at all."
+   *
+   * THE DEFECT: the placeholder was built with `aria-hidden` and NO handler, so
+   * it was inert by construction. The image branch beside it was tappable and
+   * this one was not -- a missing wire, not a design decision.
+   *
+   * WHY IT IS SAFE TO MAKE IT TAPPABLE. `openAlbumView()` refuses to open when
+   * the resolver has no image at all, so a tap on a channel with nothing to
+   * show still does nothing. When the resolver DOES have something -- the
+   * channel's or podcast's own image, which is the WS105 fallback -- the tap
+   * opens it. So the placeholder is tappable exactly when there is something
+   * to show, which is the honest rule.
+   *
+   * It keeps `aria-hidden` OFF and carries a real label, because it is now a
+   * control. A control that screen readers cannot see is not a control.
+   */
+  function albumPlaceholder() {
+    return el('div', {
+      class: 'expand-img expand-img-placeholder expand-img-tap', role: 'button', tabindex: '0',
+      'aria-label': 'Visa stor bild',
+      onclick: () => openAlbumView(),
+      onkeydown: (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAlbumView(); }
+      },
+    }, '♪');
   }
 
   function openAlbumView() {

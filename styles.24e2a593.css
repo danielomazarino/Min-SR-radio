@@ -1938,6 +1938,30 @@ body.player-gesture-lock {
   position: relative;
 }
 
+/* ---- WS106 (owner, 2026-12-05): A BIGGER TOUCH TARGET, SAME PICTURE ----
+ * OWNER: "the slider doesn't work."
+ *
+ * The bar is 22 px tall, which is a small strip to keep a finger inside while
+ * sliding sideways. The JS fix removes the hair-trigger that ended the drag on
+ * pointerleave; this widens the strip the finger has to hit in the first place.
+ *
+ * It is an invisible ::after overlay, NOT a taller bar: the visible track, the
+ * fill and the thumb are all positioned against the bar's own box, so changing
+ * `height` would move the track and the dot. The overlay extends 12 px above
+ * and below and carries no background, so nothing on screen changes.
+ *
+ * `touch-action` is inherited from `.dvr-bar` / `.episode-seek-bar`, so the
+ * overlay does not open a vertical-scroll hole in the player's swipe gesture.
+ */
+.seek-bar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -12px;
+  bottom: -12px;
+}
+
 /* Episode seek allows vertical page gestures while handling horizontal drag. */
 .episode-seek-bar {
   touch-action: pan-y;
