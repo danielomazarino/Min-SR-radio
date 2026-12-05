@@ -132,7 +132,17 @@ test('WS76: nothing else in the transport moved', () => {
   assert.ok(controls, '.player-controls must exist');
   const gap = controls[1].match(/gap:\s*(\d+)px/);
   assert.ok(gap, '.player-controls must declare an explicit gap');
-  assert.equal(gap[1], '12', 'the base transport gap must stay 12px (WS74)');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: the base transport gap must stay 12px (WS74).
+  // WHY IT CHANGED: the owner asked for more separation between the buttons --
+  // "make the distance between the player icons one or two pixels bigger to make
+  // is less likely to click the wrong button." The 12px ceiling existed to stop
+  // the gap squeezing the TEXT COLUMN, and that column left this row in WS97
+  // (the row is now `thumb + controls` only). The FIT property is asserted
+  // below, on the whole row, which is the half that actually protects it.
+  assert.equal(gap[1], '14',
+    'the base transport gap is 14px (WS100: the owner asked for 1-2px more '
+    + 'separation between the buttons)');
 
   const step = STYLES.match(/^\.dvr-step-btn\s*\{([^}]*)\}/m);
   const w = step[1].match(/width:\s*(\d+)px/);
@@ -158,8 +168,13 @@ test('WS76: nothing else in the transport moved', () => {
   // asserted here, at least as strongly: the row must still FIT. The guard is
   // now on the sum, not on one button's width, so it would catch a future width
   // change that overflows even if each individual number looked reasonable.
+  // The sum must include the ARTWORK and the row gap, because the row is
+  // `thumb + controls` (WS97) -- a fit check that counted only the buttons
+  // would pass while the row overflowed.
   const baseGap = Number(STYLES.match(/^\.player-controls\s*\{([^}]*)\}/m)[1].match(/gap:\s*(\d+)px/)[1]);
-  const fiveButtonRow = 5 * 44 + 4 * baseGap;
+  const art = Number(STYLES.match(/--player-art:\s*(\d+)px/)[1]);
+  const rowGap = Number(STYLES.match(/--player-gap:\s*(\d+)px/)[1]);
+  const fiveButtonRow = 5 * 44 + 4 * baseGap + art + rowGap;
   const rowSpace = 358; // 390 viewport - 2 * 16 inline padding
   assert.ok(fiveButtonRow <= rowSpace,
     `the five-button DVR row (${fiveButtonRow}px) must fit the ${rowSpace}px row, or the WS12 squeezed-column defect returns`);

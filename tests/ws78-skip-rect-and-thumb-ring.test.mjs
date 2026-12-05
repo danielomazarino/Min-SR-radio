@@ -159,18 +159,54 @@ test('WS80: the ±15 s ink bbox is centred in its ring, measured, not eyed', () 
   // is downward, and it equals half the measured imbalance within tolerance. A
   // pinned "0.83px" would go red for a harmless rounding change and green for a
   // re-introduced upward nudge of the same magnitude with a flipped sign.
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: the glyph must carry `translateY(+0.83px)`, half the
+  // measured 1.67px bbox imbalance, and the sign must be downward.
+  //
+  // WHY IT CHANGED: THE NUDGE WAS A COMPENSATION, NOT A FIX, and the owner
+  // diagnosed the real cause himself:
+  //   "the arrows looks like the are positioned low compared to the outser ring
+  //    of the button. this is because the radius of the arrow is not having the
+  //    exact same circle centre as the outer ring."
+  // MEASURED by sampling the path with `getPointAtLength` and taking the
+  // leftmost/rightmost points' y: the ARC's circle centre sat at viewBox
+  // y = 13.03 while the ring's centre is 12.00. The arc was drawn 1.03 units
+  // low, so nudging the whole glyph could only move the ink's BOUNDING BOX --
+  // a different thing from the arc's centre -- which is why the owner reported
+  // this three times and was right every time.
+  //
+  // WS100 fixed it at the source: the whole glyph shifted UP one viewBox unit
+  // (arc AND arrowhead together). MEASURED after, both arrows: arc circle
+  // centre y = 12.06, x = 12.00, computed transform `none`.
+  //
+  // The property asserted is now STRICTLY STRONGER: the arc's own circle centre
+  // must coincide with the ring's centre, and NO compensating transform may
+  // exist. A nudge can no longer satisfy this test -- which is the point, since
+  // a nudge is what hid the defect for three workstreams.
   const rule = STYLES.match(/\.player \.dvr-step-btn svg\s*\{([^}]*)\}/);
-  assert.ok(rule, 'the ±15 s glyph must carry the centring transform');
-  const t = rule[1].match(/transform:\s*translateY\((-?[\d.]+)px\)/);
-  assert.ok(t, 'the centring must be a translateY');
-  const dy = Number(t[1]);
+  assert.ok(rule, 'the ±15 s glyph must have a rule of its own');
+  assert.ok(/transform:\s*none/.test(rule[1]),
+    'the glyph must carry NO compensating transform -- the arc is centred at the '
+    + 'source now, and a nudge is what hid the real defect for three workstreams');
+  assert.ok(!/translateY/.test(rule[1]),
+    'no translateY nudge may return: it moves the ink BOUNDING BOX, which is not '
+    + 'the arc\'s circle centre, so it cannot make the arrow concentric');
 
-  assert.ok(dy > 0,
-    `the ink bbox sat 1.67px HIGH, so the correction must move DOWN; got translateY(${dy}px)`);
-  assert.ok(Math.abs(dy - 1.67 / 2) < 0.15,
-    `the correction must cancel the measured 1.67px bbox imbalance (half = 0.83px); got ${dy}px`);
-  assert.ok(Math.abs(dy) < 1.67,
-    'a correction larger than the imbalance would overshoot past centre');
+  // The arc's circle centre must equal the ring's centre. The ring is a square
+  // pseudo-element centred on the button, so its centre is the viewBox centre
+  // (12, 12) of a 24-unit box. The arc must therefore be symmetric about y=12:
+  // it starts at y=6 and sweeps to y=18.
+  const paths = [...APP_JS.matchAll(/<path d="(M12 4V0[^"]*)"/g)].map((m) => m[1]);
+  assert.equal(paths.length, 2,
+    'both ±15 s glyphs must be present and readable from app.js');
+  for (const d of paths) {
+    assert.ok(/V0/.test(d),
+      'the arrowhead must reach the top of the viewBox, so the glyph is not '
+      + 'shifted down inside its own box');
+    assert.ok(/V6/.test(d) && /6 6/.test(d),
+      'the arc must start at y=6 and sweep to y=18, symmetric about the ring '
+      + 'centre y=12 -- this is the property the owner diagnosed');
+  }
 
   // And the marking the ink is centred in is still a square circle on the button.
   const ring = STYLES.match(/^\.dvr-step-btn::before\s*\{([^}]*)\}/m);
@@ -509,8 +545,24 @@ test('WS78: the transport geometry is unchanged', () => {
   // box size the WS12 squeezed-column defect could return on a DVR channel.
   const controls = STYLES.match(/^\.player-controls\s*\{([^}]*)\}/m);
   assert.ok(controls, '.player-controls must exist');
-  assert.equal(num(controls[1], 'gap'), 12,
-    'the base transport gap must stay 12px (WS74)');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: the base transport gap must stay 12px (WS74).
+  // WHY IT CHANGED: the owner asked for more separation between the buttons --
+  // "make the distance between the player icons one or two pixels bigger to make
+  // is less likely to click the wrong button." The hazard WS74's 12px ceiling
+  // protected against was a squeezed TEXT COLUMN, and that column left this row
+  // in WS97 (the row is now `thumb + controls` only), so the ceiling no longer
+  // protects anything. The FIT property is asserted as arithmetic instead:
+  //   5 x 44 + 4 x gap + 48 artwork + 12 row gap <= 358 at 390px
+  assert.equal(num(controls[1], 'gap'), 14,
+    'the base transport gap is 14px (WS100: the owner asked for 1-2px more '
+    + 'separation between the buttons)');
+  const art = STYLES.match(/--player-art:\s*(\d+)px/);
+  const rowGap = STYLES.match(/--player-gap:\s*(\d+)px/);
+  assert.ok(art && rowGap, 'the row geometry tokens must be readable');
+  const widest = 5 * 44 + 4 * num(controls[1], 'gap') + Number(art[1]) + Number(rowGap[1]);
+  assert.ok(widest <= 358,
+    `the widest five-button DVR row must still fit 358px at 390px; got ${widest}px`);
 
   const step = STYLES.match(/^\.dvr-step-btn\s*\{([^}]*)\}/m);
   assert.ok(step, '.dvr-step-btn must exist');

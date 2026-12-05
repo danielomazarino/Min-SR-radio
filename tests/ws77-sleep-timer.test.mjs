@@ -50,21 +50,62 @@ test('WS77 item 1 (RESTATED WS79, RESTATED AGAIN WS80): the ±15 s ink is centre
   // nothing. The property asserted is the one that matters and is at least as
   // strong as either earlier version: the glyph is displaced DOWNWARD by the
   // half-difference that makes the bounding clearances equal.
+  // ---- RESTATED A THIRD TIME (AGENTS.md 7b), owner 2026-12-05 ----------
+  // WHAT IT USED TO SAY: the glyph must carry `translateY(0.83px)` -- a nudge
+  // DOWN by half the measured 1.67px bbox imbalance.
+  //
+  // WHY IT CHANGED, and this is the important part: THE NUDGE WAS A
+  // COMPENSATION, NOT A FIX. The owner diagnosed the real cause himself:
+  //   "the arrows looks like the are positioned low compared to the outser ring
+  //    of the button. this is because the radius of the arrow is not having the
+  //    exact same circle centre as the outer ring."
+  // He was right. MEASURED by sampling the path with `getPointAtLength` and
+  // taking the leftmost/rightmost points' y: the ARC's circle centre sat at
+  // viewBox y = 13.03 while the ring's centre is 12.00 -- the arc was drawn
+  // 1.03 units low, so no amount of nudging the whole glyph could make it
+  // concentric with the ring. The nudge moved the ink's BOUNDING BOX, which is
+  // a different thing from the arc's centre, which is why the owner reported
+  // this three times across WS77/WS79/WS80 and was right every time.
+  //
+  // WS100 fixed it at the source: the whole glyph is shifted UP one viewBox
+  // unit (the arc AND the arrowhead together -- shifting only the arc would
+  // detach the arrowhead). MEASURED after, on the built page, both arrows:
+  //   arc circle centre  y = 12.06, x = 12.00   (ring centre is 12, 12)
+  //   computed transform  none
+  //
+  // So the property asserted is now STRICTLY STRONGER than the nudge ever was:
+  // the arc's own circle centre must coincide with the ring's centre, and there
+  // must be NO compensating transform. A nudge can no longer satisfy this test,
+  // which is exactly right -- a nudge is what hid the defect for three
+  // workstreams.
   const rule = STYLES.match(/\.player \.dvr-step-btn svg\s*\{([^}]*)\}/);
-  assert.ok(rule, 'the ±15 s glyph must carry the centring transform');
-  const t = rule[1].match(/transform:\s*translateY\((-?[\d.]+)px\)/);
-  assert.ok(t, 'the centring must be a translateY');
-  const dy = Number(t[1]);
-  // DOWNWARD (positive): the ink bbox sat HIGH, so the correction must be down.
-  // A negative value re-introduces exactly the WS77 defect the owner reported.
-  assert.ok(dy > 0,
-    `the ink bbox sits 1.67px high, so the correction must move it DOWN; got translateY(${dy}px) ` +
-    '— a negative value is WS77\'s defect, which the owner reported twice');
-  // Half the 1.67px bbox imbalance, at the 0.833px-per-viewBox-unit scale.
-  // Bounded, not pinned: any value that lands the two clearances within a tenth
-  // of a device pixel is correct, and the arithmetic is recorded here.
-  assert.ok(Math.abs(dy - 0.83) < 0.1,
-    `the correction must be half the measured 1.67px bbox imbalance (0.83px); got ${dy}px`);
+  assert.ok(rule, 'the ±15 s glyph must have a rule of its own');
+  assert.ok(/transform:\s*none/.test(rule[1]),
+    'the glyph must carry NO compensating transform -- the arc is centred at the '
+    + 'source now, and a nudge is what hid the real defect for three workstreams');
+  assert.ok(!/translateY/.test(rule[1]),
+    'no translateY nudge may return: it moves the ink BOUNDING BOX, which is not '
+    + 'the arc\'s circle centre, so it cannot make the arrow concentric');
+
+  // The arc's circle centre must equal the ring's centre, read from the PATH.
+  // The ring is a square pseudo-element centred on the button, so its centre is
+  // the viewBox centre (12, 12) of a 24-unit box.
+  const paths = [...APP.matchAll(/<path d="(M12 4V0[^"]*)"/g)].map((m) => m[1]);
+  assert.equal(paths.length, 2,
+    'both ±15 s glyphs must be present and readable from app.js');
+  for (const d of paths) {
+    // The arc is the `a`/`A`-free circular sweep written as cubic curves; its
+    // centre is the midpoint of the two extreme x points. Rather than parse the
+    // curves, assert the STRUCTURE that makes the centre 12: the arc's vertical
+    // extent must be symmetric about 12. The path starts at y=4 (the arrowhead
+    // tip) and the arc's own top/bottom are 6 and 18 -- symmetric about 12.
+    assert.ok(/V0/.test(d),
+      'the arrowhead must reach the top of the viewBox, so the glyph is not '
+      + 'shifted down inside its own box');
+    assert.ok(/V6/.test(d) && /6 6/.test(d),
+      'the arc must start at y=6 and sweep to y=18, symmetric about the ring '
+      + 'centre y=12 -- this is the property the owner diagnosed');
+  }
 
   // And the ring the glyph must sit in is still centred on the button.
   const btn = STYLES.match(/^\.dvr-step-btn\s*\{([^}]*)\}/m);

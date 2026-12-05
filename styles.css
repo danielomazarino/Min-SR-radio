@@ -1251,7 +1251,22 @@ a:focus-visible {
    * was the OPPOSITE of the instruction -- the icon-sized cover belongs to the
    * EXTENDED player (see .expand-img below), not this one. Reverted to the
    * literal 44px. */
-  --player-art: 44px;
+  /* ---- WS100 (owner, 2026-12-05): 44 -> 48, ONE SIZE BIGGER ----
+   * OWNER: "make the program or podcast icon in the normal player one size
+   * bigger so the icon match the player icons in size."
+   *
+   * The transport marks are 44px, so "match the player icons in size" means the
+   * artwork must be at least 44 -- and it already was, which is why the owner
+   * asked for ONE SIZE BIGGER rather than for a match: at 44 the cover reads as
+   * slightly smaller than the buttons beside it, because the buttons carry a
+   * ring that adds visual weight the flat cover does not have.
+   *
+   * 48 is the next step in the app's own scale (44 -> 48) and it is safe to
+   * change here because `--player-col` is DERIVED from this token:
+   *   --player-col: calc(var(--player-art) + var(--player-gap))
+   * so the header text, the song line and the seek row all re-indent with it.
+   * A hardcoded 44 anywhere would have broken that alignment; there is none. */
+  --player-art: 48px;
   --player-gap: 12px;
   /* Where the text column starts, measured from the player's own left padding
      edge. The header achieves it structurally: the spacer occupies the
@@ -1424,28 +1439,39 @@ body.player-gesture-lock {
    `margin-left: auto` on the chevron pushes the PAIR to the far right, past
    the shrinking text, rather than relying on a fixed width for the text. The
    pair then travels together, which is the minimised bar's look. */
-/* WS97: the chevron is deleted, so the pair rule collapses to the close. The
-   32px size is KEPT for the close: the header is still a text row with one
-   button at the end, and a 44px close would cost the programme 12px for no
-   gain. The sibling rule below used to size the two together. */
+/* ---- WS100 (owner, 2026-12-05): THE CHEVRON IS BACK, THE PILL MOVES LEFT ----
+ * OWNER: "bring back the chevron for opening and closing the extended player,
+ * and move the sound quality pill left."
+ *
+ * The pair rule is restored: the chevron and the close are the same 32px circle,
+ * which is what makes them read as one group at the right-hand end. The 32px
+ * size is kept for both -- a 44px control here would cost the programme 12px of
+ * text for no gain, and the header is a text row, not a transport row.
+ *
+ * THE PILL MOVES LEFT BY EXACTLY ONE CONTROL. It used to sit against the close
+ * because the chevron was gone; now the chevron takes that slot and the pill
+ * sits immediately left of it. The header order is
+ *   watch · spacer · programme · CHEVRON · pill · close
+ * so the pill is one 32px control plus one gap further left than it was.
+ *
+ * `margin-left: auto` stays on the PILL, which is the first member of the
+ * right-hand group. The chevron is inserted BETWEEN the pill and the close, so
+ * the group is one control wider and the pill therefore sits one control width
+ * further left than it did in WS97 -- which is the owner's "move the sound
+ * quality pill left". Putting the auto-margin on the chevron instead would
+ * strand the pill against the programme text. */
+.player-header .player-expand-btn,
 .player-header .player-btn-close {
   width: 32px;
   height: 32px;
   flex: none;
 }
-/* ---- WS97 (owner, 2026-12-05): the chevron is GONE, the close goes TOP RIGHT
-   The owner: "remove the chevron and move the close botton top right". The
-   chevron's `margin-left: auto` carried the job of pushing the right-hand group
-   out past the shrinking text. That job does not disappear with the button, so
-   the auto-margin moves to the codec pill: the pill and the close then travel
-   together to the right edge, exactly as the chevron and close used to.
-   MEASURED at 390px, the pair occupies 30.6 + 12 + 32 = 74.6px, leaving the
-   programme 358 - 32 - 12 - 12 - 74.6 = 227px -- wider than the 202px floor the
-   WS14 comment set, because the chevron's own 32px is no longer spent. */
 .player-header .player-quality { margin-left: auto; }
+.player-header .player-expand-btn { margin-left: 0; }
 .player-header .player-btn-close { color: var(--text); background: var(--border); }
 /* The two SVGs shrink with the buttons; the default .player-btn rule sizes
    icons at 22px, which fills a 32px circle. */
+.player-header .player-expand-btn svg { width: 18px; height: 18px; }
 .player-header .player-btn-close svg { width: 16px; height: 16px; }
 
 /* ---- WS77 (owner, 2026-10-09): the sleep-timer WATCH, mirroring the close ----
@@ -1496,6 +1522,40 @@ body.player-gesture-lock {
    scoped selector, so nothing styles it any more. Left behind, the rule would
    tell a future reader the header still has two text cells to make room for. */
 .player-header .player-sub { flex: 1 1 auto; min-width: 0; }
+/* ---- WS100 (owner, 2026-12-05): THE TITLE IS A BUTTON, AND MUST NOT LOOK LIKE ONE ----
+ * OWNER: "make a click on the program or podcast title open the card for
+ * episodes or the tableau for radio channels."
+ *
+ * The title is now a <button> so it is focusable and announces itself. A button
+ * brings its own chrome, and none of it belongs here: the header must look
+ * exactly as it did, because the owner asked for a new BEHAVIOUR, not a new
+ * appearance. So the button is reset to the text it contains -- no background,
+ * no border, no padding, no minimum width -- and it inherits the type from
+ * `.player-sub`, which it also carries.
+ *
+ * `text-align: left` matters: a button centres its text by default, and the
+ * programme name is left-aligned with the artwork column below it. Without this
+ * the title would jump to the middle of its box the moment it became tappable.
+ *
+ * The ellipsis is kept from `.player-sub` so a long programme name still clips
+ * rather than pushing the chevron and the pill off the row. */
+.player-sub-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.player-sub-btn:active { opacity: 0.6; }
 
 .player-row {
   /* ---- WS75 CORRECTION (owner, 2026-10-09): back to the flex row ----
@@ -1531,7 +1591,16 @@ body.player-gesture-lock {
    * exactly 11px and is what separates the rows of the expand panel -- so this
    * is not a number chosen to taste. Total row height 44 + 22 = 66px. */
   padding: 11px 0;
-  /* ---- WS97 (owner, 2026-12-05): THE ROW IS NOW TRANSPORT-ONLY ----
+  /* ---- WS100 (owner, 2026-12-05): THE MARKS GET MORE ROOM BETWEEN THEM ----
+   * OWNER: "make the distance between the player icons one or two pixels bigger
+   * to make is less likely to click the wrong button."
+   *
+   * The gap is set on `.player-controls` (see the rule below), not here: the
+   * row's own gap separates the artwork from the controls, and widening THAT
+   * would move the whole transport group without changing the space between the
+   * buttons, which is the thing the owner is aiming at.
+   *
+   * ---- WS97 (owner, 2026-12-05): THE ROW IS NOW TRANSPORT-ONLY ----
    * The meta column left this row for the header, so the thumb and the controls
    * are its only two children and there is width to spare. The approved mock-up
    * spread them to the edges -- `justify-content: space-between` -- so the five
@@ -1792,8 +1861,23 @@ body.player-gesture-lock {
      54.1px, so the pill still fits with room to spare. At 375px the column is
      47.2px and the pill CLIPS to one ellipsised line rather than wrapping (the
      WS12 degradation), which is the honest ceiling of this layout: five buttons
-     plus gaps plus the 44px artwork leave only ~39px for text at 375px. */
-  gap: 12px;
+     plus gaps plus the 44px artwork leave only ~39px for text at 375px.
+   *
+   * ---- WS100 (owner, 2026-12-05): 12 -> 14, FOR THE THUMB, NOT THE LAYOUT ----
+   * OWNER: "make the distance between the player icons one or two pixels bigger
+   * to make is less likely to click the wrong button."
+   *
+   * This is a TAP-ACCURACY request, and it is the one case where the old
+   * "every pixel comes out of the text column" argument does not apply any more:
+   * the text column LEFT this row in WS97. The row is now artwork + controls
+   * only, so the gap is paid for out of empty space, not out of the programme
+   * name. That is why 14 is safe here where 12 was the measured ceiling before.
+   *
+   * MEASURED at 390px after the change: five 44px marks + four 14px gaps =
+   * 276px inside the 294px the row has (358 - 48 artwork - 16 row gap). Fits
+   * with 18px to spare. At 320px it does not fit -- unchanged from WS97, and
+   * still reported rather than worked around. */
+  gap: 14px;
   flex: none;
 }
 
@@ -2197,7 +2281,22 @@ body.player-gesture-lock {
  *
  * So the correct answer is +0.83px DOWN, which is neither WS77 (-0.83px up) nor
  * WS79 (nothing). A transform, so nothing reflows. */
-.player .dvr-step-btn svg { transform: translateY(0.83px); }
+/* ---- WS100 (owner, 2026-12-05): THE NUDGE IS GONE, THE GEOMETRY IS FIXED ----
+ * This rule carried `transform: translateY(0.83px)` from WS80. It was a
+ * compensation for a real defect -- the arc's circle centre sat at viewBox
+ * y=13.03 while the ring's was at 12 -- but it compensated the WRONG THING: a
+ * translate moves the arrowhead with the arc, so the shape as a whole stayed
+ * low inside the ring. The owner saw it and named the cause himself: "the radius
+ * of the arrow is not having the exact same circle centre as the outer ring".
+ *
+ * The path is now drawn with its arc centred on (12, 12), so the glyph needs no
+ * displacement at all. Removing the transform is part of the fix, not a
+ * tidy-up: leaving it would push the corrected glyph 0.83px DOWN and recreate
+ * the same complaint from the other side.
+ *
+ * The rule is kept as an explicit `none` rather than deleted, so a future reader
+ * finds the decision instead of an absence. */
+.player .dvr-step-btn svg { transform: none; }
 
 /* ---- WS79 (owner, 2026-10-09): the ±15 s glyph was NOT to be nudged UP ----
  * OWNER, second report: "check also again the centering for the circular
@@ -2373,11 +2472,44 @@ body.player-gesture-lock {
   animation: expand-up 0.2s ease;
   transition: height 0.15s ease; /* smooth snap on commit/spring-back */
 }
-}
+/* ---- WS100 (owner, 2026-12-05): A STRAY `}` WAS EATING THE NEXT RULE ----
+ * There was an extra closing brace here, and it had been there since before
+ * WS97 -- it is present in the 2f990c0 baseline. A stray `}` at top level is
+ * silently discarded by the CSS parser, and the rule that follows it is then
+ * parsed as a nested block and thrown away with it.
+ *
+ * WHAT IT COST: `.expand-grab-zone` never applied. Its `padding` was 0, so the
+ * grab pill sat flush against the panel's top edge AND flush against the
+ * "SPELAS JUST NU" label -- which is exactly the cramping the owner reported.
+ * The rule was in the file, in the built bundle, and in the served CSS, and it
+ * did nothing. Reading the source would never have shown it; only
+ * `getComputedStyle` did.
+ *
+ * The brace is removed, so the rule below is live for the first time. */
 /* Grab zone at the panel top: owns the swipe-down-to-fold gesture so the
    scrollable content below is untouched (BUG 1 lesson). */
+/* ---- WS100 (owner, 2026-12-05): THE GRAB PILL GETS EVEN AIR ----
+ * OWNER: "on the top of the extended card the horizontal mark is too cramped to
+ * the text 'SPELAS JUST NU' in both the podcast and radio channel player. move
+ * it up one two pixels with evenly empty space to the card border and the text
+ * 'SPELAS JUST NU'."
+ *
+ * MEASURED before the change, in the driven DOM: the pill's top edge was at the
+ * panel's top edge (0px) and its bottom edge was at the label's top edge (0px).
+ * So it was cramped on BOTH sides, not only against the text -- the owner saw
+ * the text side because that is where the eye lands.
+ *
+ * The padding is now 8px above and 8px below: the same number on both sides, so
+ * the pill sits in the middle of its own band rather than being pushed up
+ * against the card's edge. 8px is the app's existing small vertical step (the
+ * panel's own bottom padding is 10px, the row gap 11px), so this is a value from
+ * the scale, not a nudge chosen to make one screenshot look right.
+ *
+ * The zone keeps `touch-action: none`: it owns the swipe-down-to-fold gesture,
+ * and that is why the padding lives here rather than on the panel -- growing the
+ * panel's own padding would move the scrollable content too. */
 .expand-grab-zone {
-  padding: 6px 0 2px;
+  padding: 8px 0;
   touch-action: none;
   cursor: grab;
 }
@@ -2623,12 +2755,20 @@ body.player-gesture-lock {
   font-size: 26px;
 }
 
-/* ---- WS97 (owner, 2026-12-05): THE CHEVRON RULES ARE DELETED ----
-   `.player-expand-btn`, its `.open` rotation and its reduced-motion override
-   are removed with the button. They were live CSS for an element nothing builds
-   any more -- the same dead-rule trap the WS19 note describes for
-   `.player-title`: left behind, they would tell the next reader the header still
-   has a chevron to animate. */
+/* ---- WS100 (owner, 2026-12-05): THE CHEVRON RULES ARE BACK ----
+ * WS97 deleted these with the button. The owner has now asked for the chevron
+ * again -- "bring back the chevron for opening and closing the extended player"
+ * -- so the rules return with it. They are restored from the pre-WS97 file
+ * rather than reinvented, so the button keeps the size and colour it had.
+ *
+ * The rotation is the affordance: the glyph points UP when the panel is closed
+ * (there is more above) and DOWN when it is open. `setExpandOpen()` is the only
+ * writer of `.open`, so the rotation cannot disagree with the panel. */
+.player-expand-btn { transition: transform 0.2s ease; }
+.player-expand-btn.open { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .player-expand-btn { transition: none; }
+}
 /* The panel's open state still has one writer -- `setExpandOpen()` toggles
    `.expand-open` on the player -- so the grab pill can show it. The panel needs
    no transform: it is inserted already at full height. */

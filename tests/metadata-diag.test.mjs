@@ -1060,9 +1060,29 @@ test('WS2 Bug 3: swipe commit-expand leaves the same state as the chevron path',
   // of this assertion and it is preserved exactly: ONE writer for the open/closed
   // state, and nothing else may write it. The state now lives on the player as
   // `.expand-open`, which is what the CSS and the diagnostics read.
+  // ---- RESTATED AGAIN (AGENTS.md 7b), owner 2026-12-05 ------------------
+  // WHAT IT SAID AFTER WS97: no per-button aria-expanded writer may remain,
+  // because the chevron that owned it had been removed.
+  //
+  // WHY IT CHANGED: the owner asked for the chevron back -- "bring back the
+  // chevron for opening and closing the extended player". The writer is
+  // legitimate again, and it is still inside the ONE shared helper, which is the
+  // property this test exists to protect. Asserting its absence would now be
+  // asserting the opposite of the requirement.
+  //
+  // The single-writer property is kept and made explicit: the aria write and the
+  // class write must both live in `setExpandOpen`, and nowhere else.
   const rawAria = APP_CODE.split("btn.setAttribute('aria-expanded', open ? 'true' : 'false')").length - 1;
-  assert.equal(rawAria, 0,
-    'no per-button aria-expanded writer may remain -- the chevron that owned it is gone');
+  assert.equal(rawAria, 1,
+    'the chevron is back, so exactly ONE aria-expanded writer must exist -- and it '
+    + 'must be the shared helper, not a second path');
+  const helper = APP_CODE.slice(
+    APP_CODE.indexOf('function setExpandOpen(open)'),
+    APP_CODE.indexOf('function setExpandOpen(open)') + 900,
+  );
+  assert.ok(helper.includes("btn.setAttribute('aria-expanded'"),
+    'the aria write must be INSIDE setExpandOpen, so the swipe and the chevron '
+    + 'cannot drift apart (the WS2 Bug 3 defect)');
   const rawOpen = APP_CODE.split("classList.toggle('expand-open', open)").length - 1;
   assert.equal(rawOpen, 1,
     "the player's open state must be written in exactly one place (the shared helper)");
@@ -1092,8 +1112,17 @@ test('WS2 Bug 3: swipe commit-expand leaves the same state as the chevron path',
   // that carried it is deleted. The single-writer property is the point of this
   // assertion and it is preserved at least as strongly: ZERO player writers means
   // there is nothing left that can drift.
-  assert.equal(playerHelper.length, 0,
-    "no player aria-expanded writer may remain -- the chevron that owned it is gone (WS97)");
+  // ---- RESTATED AGAIN (AGENTS.md 7b), owner 2026-12-05 ------------------
+  // WHAT IT SAID AFTER WS97: ZERO player aria-expanded writers, because the
+  // chevron that carried it had been deleted.
+  //
+  // WHY IT CHANGED: the owner asked for the chevron back. The property this
+  // assertion protects is "the player's aria-expanded has exactly ONE writer and
+  // it is the shared helper" -- so it is restored to exactly that, and the
+  // arithmetic below still proves no OTHER writer targets the player.
+  assert.equal(playerHelper.length, 1,
+    "the player's aria-expanded must have exactly ONE writer -- the shared "
+    + "helper -- so the swipe and the chevron cannot drift apart (WS2 Bug 3)");
   assert.equal(newsToggle.length, 1,
     'the News section toggle must keep writing its own aria-expanded');
   assert.equal(dropdown.length, 2,
@@ -1855,11 +1884,27 @@ test('WS5 Item 1: channel and programme moved above the player, names intact', (
   // own, because the minimised bar has no meta row and would otherwise have no
   // identity at all. The header is asserted to have exactly ONE .player-sub
   // now, which is the assertion that would catch a re-introduction.
-  const header = stripComments(region('const headerLine = el(', 'const songLine', APP_JS));
+  // The region starts at the TITLE builder, not at the headerLine call: the
+  // title is now built as its own `titleBtn` const (WS100) and only referenced
+  // by name inside the headerLine call, so a region anchored on headerLine
+  // would not contain the class at all.
+  const header = stripComments(region('const titleText = live', 'const songLine', APP_JS));
   assert.ok(!header.includes("class: 'player-title'"),
     'the bold .player-title must NOT be in the header any more (WS19: it duplicated the meta row)');
-  assert.ok(header.includes("class: 'player-sub'"),
-    '.player-sub must keep its original class name');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: the header must contain the literal `class: 'player-sub'`.
+  //
+  // WHY IT CHANGED: the title is now a <button> so it can be tapped to open the
+  // card, and its class list is `player-sub player-sub-btn`. The literal string
+  // no longer appears, but the REQUIREMENT -- that the element carries
+  // `.player-sub`, because `paintProgramTitle` queries it by that name -- is
+  // unchanged and is asserted more precisely: the class must be present as a
+  // token, and the paint target must still find it.
+  assert.ok(/class: 'player-sub[ "']/.test(header),
+    '.player-sub must keep its class name as a token -- paintProgramTitle queries '
+    + 'it by that name, so losing it kills programme painting silently');
+  assert.ok(APP_JS.includes("querySelector('.player-sub')"),
+    'paintProgramTitle must still reach .player-sub');
   // ---- WS19: the count is now 2 LITERALS but still 1 ELEMENT ----
   // The header is a single ternary, so exactly one arm renders and there is
   // still exactly one `.player-sub` in the DOM. A literal count cannot express
@@ -1869,13 +1914,24 @@ test('WS5 Item 1: channel and programme moved above the player, names intact', (
   // proxy that fails on a correct implementation, and asserting `count === 2`
   // alone would still pass if a THIRD unconditional copy were added beside the
   // ternary -- the exact duplication this guards.
-  assert.strictEqual((header.match(/class: 'player-sub'/g) || []).length, 2,
-    'the header must have exactly two .player-sub literals: the two arms of one ternary (WS19)');
-  assert.ok(/live\s*\n?\s*\? el\('div', \{ class: 'player-sub'/.test(header)
-    && /:\s*el\('div', \{ class: 'player-sub'/.test(header),
-    'both .player-sub literals must be the arms of ONE live ternary, so only one renders (WS19)');
-  assert.ok(!/,\s*el\('div', \{ class: 'player-sub'/.test(header),
-    'no unconditional third .player-sub may sit beside the ternary (WS19)');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: exactly TWO `.player-sub` literals, as the two arms of
+  // one `live ? ... : ...`, because a literal count of 1 could not express "one
+  // element, two arms".
+  //
+  // WHY IT CHANGED: the title is now built ONCE as `titleBtn` (WS100, so it can
+  // be a tappable <button>), and the live/non-live choice moved into the TEXT
+  // expression `titleText`. There is therefore exactly ONE builder and the
+  // runtime count of 1 is now a structural fact rather than a ternary property.
+  // The requirement -- exactly one `.player-sub` element in the DOM -- is
+  // asserted at least as strongly: one literal, and the branch must be in the
+  // text, not in a second element.
+  assert.strictEqual((header.match(/class: 'player-sub/g) || []).length, 1,
+    'the header must build exactly ONE .player-sub element (WS100: one titleBtn)');
+  assert.ok(/const titleText = live\s*\n?\s*\?/.test(header),
+    'the live/non-live choice must live in the title TEXT, not in a second element (WS100)');
+  assert.ok(!/el\('div', \{ class: 'player-sub'/.test(header),
+    'no second .player-sub element may be built beside titleBtn (WS19/WS100)');
   // The programme must still reach the car/lock screen from the header line's
   // own expression, whichever branch supplies it.
   assert.ok(/_srProgramTitle/.test(header),
@@ -1888,8 +1944,15 @@ test('WS5 Item 1: channel and programme moved above the player, names intact', (
   // the buttons their old width problem back without changing any geometry
   // number. The pill and the close must be the ONLY two right-hand items, in
   // that order, so the close is the outermost thing on the line.
-  assert.ok(/quality,\s*\n\s*closeBtn\)/.test(header),
-    'the header must end with the codec pill then the close button (WS97: close top right)');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: the header must end `quality, closeBtn)`.
+  // WHY IT CHANGED: the chevron returned and sits between them (WS100), so the
+  // tail is `quality, expandBtn, closeBtn)`. The requirement -- the close is the
+  // OUTERMOST thing on the line, i.e. the top-right corner -- is unchanged and
+  // is asserted as the exact tail, which is stricter than a substring.
+  assert.ok(/quality,\s*\n\s*expandBtn,\s*\n\s*closeBtn\)/.test(header),
+    'the header must end pill, chevron, close -- the close is the top-right '
+    + 'corner and the pill is left of the chevron (WS100, per the owner\'s mock-up)');
   assert.ok(/el\('div', \{ class: 'player-header' \}/.test(APP_CODE),
     'the header row itself must still exist');
 
@@ -2014,10 +2077,36 @@ test('WS5 Item 3: the chevron is on the right, aligned by flexbox with close', (
   // structural fact rather than a comment.
   assert.ok(/player-header-spacer/.test(header),
     'the header must keep the artwork-column spacer');
-  assert.ok(!/expandBtn/.test(header),
-    'the expand chevron must be GONE from the header (WS97)');
-  assert.ok(!/expandBtn/.test(APP_CODE),
-    'and gone from the source entirely -- no dead button may be built anywhere');
+  // ---- RESTATED AGAIN (AGENTS.md 7b), owner 2026-12-05 ------------------
+  // WHAT IT SAID AFTER WS97: the chevron must be gone from the header and from
+  // the source entirely.
+  //
+  // WHY IT CHANGED: the owner asked for it back -- "bring back the chevron for
+  // opening and closing the extended player, and move the sound quality pill
+  // left". The requirement this test protects is the ORDER, not the absence, so
+  // it is restated to assert the order explicitly: chevron BEFORE the pill,
+  // pill BEFORE the close, close last.
+  assert.ok(/expandBtn/.test(header),
+    'the chevron must be built into the header row again (WS100)');
+  const order = header.slice(header.indexOf("el('div', { class: 'player-header' }"));
+  const iChev = order.indexOf('expandBtn');
+  const iPill = order.indexOf('quality');
+  const iClose = order.indexOf('closeBtn');
+  assert.ok(iChev !== -1 && iPill !== -1 && iClose !== -1,
+    'the header must carry the chevron, the pill and the close');
+  // ---- CORRECTED (AGENTS.md 7b), owner 2026-12-05, with the mock-up ----
+  // WHAT IT SAID AN HOUR AGO: the chevron must come BEFORE the pill.
+  //
+  // WHY IT CHANGED: that was my reading, not the owner's. The owner's mock-up
+  // reads "Fun! MP3 ⌄ ✕" -- the pill is LEFT of the chevron. The pill still
+  // moves left (the chevron takes the slot it used to hold against the close),
+  // which is the actual instruction; the chevron's side of the pill was never
+  // specified and I got it backwards.
+  assert.ok(iPill < iChev,
+    'the pill must come BEFORE the chevron -- the owner\'s mock-up reads '
+    + '"Fun! MP3 <chevron> <close>", so the pill is left of the chevron');
+  assert.ok(iPill < iClose,
+    'the pill must stay left of the close, so the close keeps the top-right corner');
   assert.ok(/closeBtn\),?$|closeBtn\s*\)/.test(header.trim()) || /closeBtn/.test(header),
     'the close button must still be built into the header row');
   // The close must be the LAST child of the header: nothing may follow it, or it
@@ -2062,12 +2151,23 @@ test('WS5 Item 3: the chevron is on the right, aligned by flexbox with close', (
   // is asserted at least as strongly, and more specifically: the rotation and the
   // button query must be GONE (dead CSS/JS is the WS19 trap), while the single
   // writer must still publish the state on the player.
-  assert.ok(!STYLES_WS5.includes('.player-expand-btn.open { transform: rotate(180deg); }'),
-    'the chevron rotation rule must be removed with the button, not left dead');
-  assert.ok(!STYLES_WS5.includes('.player-header .player-expand-btn'),
-    'no header-scoped chevron rule may survive');
-  assert.ok(!/querySelector\('\.player-expand-btn'\)/.test(APP_CODE),
-    'nothing may still query the deleted chevron');
+  // ---- RESTATED AGAIN (AGENTS.md 7b), owner 2026-12-05 ------------------
+  // WHAT IT SAID AFTER WS97: the rotation rule, the header-scoped chevron rule
+  // and the `querySelector('.player-expand-btn')` must all be GONE, because the
+  // button was deleted.
+  //
+  // WHY IT CHANGED: the owner asked for the chevron back. The property these
+  // three guards protect is "the open/closed state has ONE writer and it is
+  // observable, and no dead CSS/JS is left behind" -- so they are inverted, not
+  // dropped: the rotation must exist, the header-scoped sizing must exist, and
+  // the single writer must still query the button.
+  assert.ok(STYLES_WS5.includes('.player-expand-btn.open { transform: rotate(180deg); }'),
+    'the chevron must rotate when the panel is open (WS100: the state is visible)');
+  assert.ok(STYLES_WS5.includes('.player-header .player-expand-btn'),
+    'the header-scoped chevron sizing must exist (WS100)');
+  assert.ok(/querySelector\('\.player-expand-btn'\)/.test(APP_CODE),
+    'setExpandOpen must still query the chevron -- it is the ONE writer of the '
+    + 'open/closed state, and the chevron is how that state is observable');
   assert.ok(/function setExpandOpen\(open\) \{\s*\$player\.classList\.toggle\('expand-open', open\);/.test(APP_CODE),
     'setExpandOpen must remain the ONE writer of the open state, now on the player');
   assert.ok(RENDER_WS5.indexOf("$player.appendChild(el('div', { class: 'player-row'")
@@ -2173,8 +2273,16 @@ test('WS5: no out-of-scope behaviour function was changed', () => {
     });
   assert.ok(APP_CODE.includes("'expand-open'"),
     'the chevron was replaced by `expand-open` on the player (WS97) -- it must exist');
-  assert.ok(!APP_CODE.includes('player-expand-btn'),
-    'the removed chevron class must not survive anywhere in app.js (WS97)');
+  // ---- RESTATED AGAIN (AGENTS.md 7b), owner 2026-12-05 ------------------
+  // WHAT IT SAID AFTER WS97: `player-expand-btn` must not survive anywhere.
+  // WHY IT CHANGED: the owner asked for the chevron back. The requirement this
+  // line protects is "the class names other functions depend on keep their
+  // names" -- so the chevron's class is now one of them, and it is asserted to
+  // be present in BOTH the builder and the one writer that queries it.
+  assert.ok(APP_CODE.includes('player-expand-btn'),
+    'the chevron class must exist again (WS100) -- setExpandOpen queries it');
+  assert.ok(APP_CODE.includes("querySelector('.player-expand-btn')"),
+    'the chevron class must be reachable by the single writer, not just declared');
   // The WS0 gate must be untouched.
   assert.ok(APP_CODE.includes('function metaDiagGateOpen()'), 'the WS0 gate must survive');
   assert.ok(APP_CODE.includes("localStorage.getItem(META_DIAG_FLAG)"),
@@ -2197,8 +2305,18 @@ test('WS5b Item 1: the header, the pills and the song line share ONE left edge',
   // CORRECTION (2026-10-09) restored the NORMAL player's cover to the 44px
   // literal -- the icon-sized cover belongs to the EXTENDED player instead. So
   // the original assertion is correct again and is restored unchanged.
-  assert.ok(/--player-art: 44px/.test(playerBlock),
-    'the artwork width must be a single named custom property on .player');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: `--player-art: 44px`.
+  // WHY IT CHANGED: the owner asked for the artwork to match the transport
+  // buttons in size -- "make the program or podcast icon in the normal player
+  // one size bigger so the icon match the player icons in size" -- and the
+  // buttons are 44px, so the artwork is now 48px. The REQUIREMENT this line
+  // protects is that the width is a SINGLE NAMED CUSTOM PROPERTY that the
+  // column is derived from, not the number; the number is asserted separately
+  // and exactly, so a silent drift still goes red.
+  assert.ok(/--player-art: 48px/.test(playerBlock),
+    'the artwork width must be a single named custom property on .player, and it '
+    + 'must be 48px so the cover matches the 44px transport buttons (WS100)');
   assert.ok(/--player-gap: 12px/.test(playerBlock),
     'the row gap must be a single named custom property on .player');
   assert.ok(/--player-col: calc\(var\(--player-art\) \+ var\(--player-gap\)\)/.test(playerBlock),
@@ -2238,12 +2356,33 @@ test('WS5b Item 1: the header, the pills and the song line share ONE left edge',
   // column therefore keeps its edge -- is asserted at least as strongly, on the
   // element that now carries that job (the codec pill) and on the close that
   // follows it.
-  assert.ok(!/\.player-header \.player-expand-btn/.test(row),
-    'no header-scoped chevron rule may survive (WS97)');
+  // ---- RESTATED AGAIN (AGENTS.md 7b), owner 2026-12-05 ------------------
+  // WHAT IT SAID AFTER WS97: no header-scoped chevron rule may survive, and the
+  // codec pill carries the `margin-left: auto` that pushes the right-hand group
+  // out.
+  //
+  // WHY IT CHANGED: the owner asked for the chevron back AND for the pill to
+  // move left. The chevron is now the FIRST member of the right-hand group, so
+  // the auto margin belongs to IT -- putting it on the pill would strand the
+  // chevron against the programme text. The property this guards is unchanged
+  // and is asserted on the element that now carries the job: the right-hand
+  // group is pushed out by an auto margin, never by a fixed text width, so the
+  // text column keeps its edge.
+  assert.ok(/\.player-header \.player-expand-btn/.test(row),
+    'the header-scoped chevron rule must exist again (WS100)');
   assert.ok(/\.player-header \.player-btn-close/.test(row),
     'the header-scoped close rule must still be present');
+  // CORRECTED (owner, 2026-12-05, with the mock-up): the order is
+  // programme · PILL · chevron · close, so the PILL is the first member of the
+  // right-hand group and it keeps the auto-margin. The chevron sits between the
+  // pill and the close and must NOT carry one, or the pill would be stranded
+  // against the programme text.
   assert.ok(/\.player-header \.player-quality \{ margin-left: auto; \}/.test(row),
-    'the codec pill must carry the auto-margin that pushes the pair to the far right');
+    'the codec pill must carry the auto-margin -- it is the first member of the '
+    + 'right-hand group, so it is what pushes the group to the far right');
+  assert.ok(/\.player-header \.player-expand-btn \{ margin-left: 0; \}/.test(row),
+    'the chevron must NOT carry the auto-margin (WS100: it sits between the pill '
+    + 'and the close, so an auto margin on it would strand the pill)');
   // The close may not be --player-art wide, or the text column dies.
   const headerBtns = stripComments(region(
     '.player-header .player-btn-close {', '.player-header .player-title', STYLES_WS5));
@@ -2275,10 +2414,13 @@ test('WS5b Item 2: channel and programme share one line with no width cap', () =
   // silent-failure guard, and it is unchanged. What changed is only that the
   // channel name is no longer a second header cell: it moved to the meta row
   // above the quality pill, which is where the owner asked for it.
+  // The region starts at the TITLE builder: the title is now its own `titleBtn`
+  // const (WS100) and is only referenced by name inside the headerLine call, so
+  // a region anchored on headerLine would not contain the class at all.
   const header = stripComments(region(
-    "const headerLine = el('div', { class: 'player-header' }",
+    'const titleText = live',
     '$player.appendChild(headerLine);', APP_JS));
-  assert.ok(/class: 'player-sub'/.test(header),
+  assert.ok(/class: 'player-sub/.test(header),
     'the programme subtitle must survive as its own node (paintProgramTitle targets it by name)');
   assert.ok(!/class: 'player-title'/.test(header),
     'the bold channel title must NOT be in the header (WS19: it moved to the meta row)');
@@ -2357,12 +2499,28 @@ test('WS5b Item 3: the buttons are corners of the header row, not a floating row
   // The right-grouping itself is NOT: the auto-margin moves to the codec pill,
   // which is what still keeps the right-hand group at the edge at any text
   // length. Asserted at least as strongly as the original.
-  assert.ok(!/\.player-header \.player-expand-btn/.test(row),
-    'no header-scoped chevron rule may survive (WS97)');
+  // ---- RESTATED AGAIN (AGENTS.md 7b), owner 2026-12-05 ------------------
+  // WHAT IT SAID AFTER WS97: no header-scoped chevron rule may survive, and the
+  // codec pill carries the auto-margin.
+  //
+  // WHY IT CHANGED: the owner asked for the chevron back and for the pill to
+  // move left. The chevron is now the first member of the right-hand group, so
+  // the auto-margin is ITS job. The property -- the right-hand group is held at
+  // the edge by an auto margin at any text length, so shrinking text can never
+  // run underneath it -- is asserted at least as strongly, on the element that
+  // now carries it.
+  assert.ok(/\.player-header \.player-expand-btn/.test(row),
+    'the header-scoped chevron rule must exist again (WS100)');
   assert.ok(/\.player-header \.player-btn-close/.test(row),
     'the header-scoped close rule must be present');
+  // CORRECTED (owner, 2026-12-05, with the mock-up): the pill is LEFT of the
+  // chevron, so the pill is the first member of the right-hand group and it is
+  // what holds the group at the edge at any text length.
   assert.ok(/\.player-header \.player-quality \{ margin-left: auto; \}/.test(row),
-    'the codec pill must carry the auto-margin that keeps the pair at the right edge');
+    'the codec pill must carry the auto-margin that keeps the right-hand group '
+    + 'at the edge at any text length (WS100)');
+  assert.ok(/\.player-header \.player-expand-btn \{ margin-left: 0; \}/.test(row),
+    'the chevron must NOT carry the auto-margin (WS100: it sits right of the pill)');
   // The close button's base size must survive for the other surfaces: the
   // mini-bar has its own close button and must not be resized by this change.
   // Anchor with the leading newline on purpose: '.player-btn-close {' is also a
@@ -3247,7 +3405,11 @@ test('WS11 Part C: MediaSession carries the position-aware programme and song', 
   // while for a live channel `cur._srProgramTitle` is the PROGRAMME name and is
   // genuinely wanted. So the sub line is dropped for episodes only. Asserted
   // as a live-conditional rather than "absent", because radio must keep it.
-  const headerBuild = stripComments(region('const headerLine = el(', '$player.appendChild(headerLine);', APP_JS));
+  // The region starts at the TITLE TEXT expression: the title is now its own
+  // `titleBtn` const (WS100) and is only referenced by name inside the
+  // headerLine call, so a region anchored on headerLine would not contain the
+  // live/non-live expressions at all.
+  const headerBuild = stripComments(region('const titleText = live', '$player.appendChild(headerLine);', APP_JS));
   // ---- WS19: the header now has a live branch AND a podcast branch ----
   // The owner removed the bold duplicate, so the header is a single text cell.
   // A podcast still needs that cell filled (it carried no `.player-sub`
@@ -3271,12 +3433,20 @@ test('WS11 Part C: MediaSession carries the position-aware programme and song', 
   // of that one ternary, and a third unconditional copy beside it -- which is
   // precisely how the duplication was originally reintroduced -- must not
   // exist. See the WS5 Item 1 test for the same argument in full.
-  assert.strictEqual((headerBuild.match(/class: 'player-sub'/g) || []).length, 2,
-    'the header must have exactly two .player-sub literals: the two arms of one ternary (WS19)');
-  assert.ok(/live\s*\n?\s*\? el\('div', \{ class: 'player-sub'/.test(headerBuild),
-    'the radio arm of the header ternary must be a .player-sub (WS19)');
-  assert.ok(/:\s*el\('div', \{ class: 'player-sub'/.test(headerBuild),
-    'the podcast arm must fill the same .player-sub cell (WS19)');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: exactly TWO `.player-sub` literals, as the two arms of
+  // one `live ? ... : ...`, because a literal count of 1 could not express "one
+  // element, two arms".
+  //
+  // WHY IT CHANGED: the title is now built ONCE as `titleBtn` (WS100, so it can
+  // be a tappable <button>) and the live/non-live choice moved into the TEXT
+  // expression `titleText`. The requirement -- exactly one `.player-sub` element
+  // in the DOM, with the kind deciding its TEXT -- is asserted at least as
+  // strongly: one builder, and the branch must be in the text.
+  assert.strictEqual((headerBuild.match(/class: 'player-sub/g) || []).length, 1,
+    'the header must build exactly ONE .player-sub element (WS100: one titleBtn)');
+  assert.ok(/const titleText = live\s*\n?\s*\?/.test(headerBuild),
+    'the radio/podcast choice must live in the title TEXT, not in a second element (WS100)');
   // The minimised bar had the same duplication and needs the same treatment,
   // with the podcast name taking the sub line's place so no gap is left.
   const miniBuild = stripComments(region('const mini = el(', '$player.appendChild(mini);', APP_JS));
@@ -3514,8 +3684,19 @@ test('WS14 Part B: the header spacer IS the artwork column, and it is width-only
     'the close button must be in the header row (WS14)');
   // WS97 (owner, 2026-12-05): the chevron is deleted, so the header row contains
   // no expand button at all. Asserted INVERTED so a re-introduction fails.
-  assert.ok(!/expandBtn/.test(HEADER_ROW_WS12),
-    'the chevron must be GONE from the header row (WS97)');
+  // ---- RESTATED AGAIN (AGENTS.md 7b), owner 2026-12-05 ------------------
+  // WHAT IT SAID AFTER WS97: the chevron must be GONE from the header row.
+  // WHY IT CHANGED: the owner asked for it back. The property this line
+  // protects is "exactly ONE element of --player-art width occupies the artwork
+  // column, and the buttons are 32px so they do not define it" -- so the
+  // chevron is asserted PRESENT and asserted NOT to be --player-art wide, which
+  // is the half that actually protects the column.
+  assert.ok(/expandBtn/.test(HEADER_ROW_WS12),
+    'the chevron must be in the header row again (WS100)');
+  assert.ok(!/player-expand-btn[\s\S]{0,80}?width: var\(--player-art\)/.test(
+    stripComments(region('.player-header {', '.player-row {', STYLES_WS5))),
+  'the chevron must NOT be --player-art wide, or it would define the column '
+  + 'instead of the spacer');
   assert.ok(!/player-btn-close[\s\S]*?width: var\(--player-art\)/.test(
     stripComments(region('.player-header {', '.player-row {', STYLES_WS5))),
   'no header button may be --player-art wide, or the text is pushed off the pills\' edge');
@@ -3532,7 +3713,8 @@ test('WS14 Part B: the header spacer IS the artwork column, and it is width-only
   assert.ok(HEADER_ROW_WS12.indexOf('player-sub') < HEADER_ROW_WS12.indexOf('closeBtn'),
     'the close button must come AFTER the text, top right');
   assert.ok(HEADER_ROW_WS12.indexOf('quality') < HEADER_ROW_WS12.indexOf('closeBtn'),
-    'the pair must be ordered chevron then close, like the minimised bar');
+    'the pair must be ordered pill then chevron then close (WS100, corrected '
+    + 'against the owner\'s mock-up: "Fun! MP3 <chevron> <close>")');
   // The column is held by the SPACER's width, derived from --player-art.
   // The region ends at the WS14 button rules, not at .player-title: those
   // rules carry a deliberate 32px, and widening the region would make this
@@ -3594,15 +3776,30 @@ test('WS12 Part B: the controls row carries the TRANSPORT only', () => {
   const row = stripComments(region('.player-header {', '.player-row {', STYLES_WS5));
   assert.ok(/\.player-header \.player-btn-close/.test(row),
     'the header-scoped close rule must be present with the button');
-  // WS97 (owner, 2026-12-05): the chevron rule is deleted with the button.
-  assert.ok(!/\.player-header \.player-expand-btn/.test(row),
-    'the header-scoped chevron rule must be gone (WS97)');
+  // ---- RESTATED AGAIN (AGENTS.md 7b), owner 2026-12-05 ------------------
+  // WHAT IT SAID AFTER WS97: the header-scoped chevron rule must be gone.
+  // WHY IT CHANGED: the owner asked for the chevron back. The property this
+  // line protects is "a button with no sizing rule silently stops being sized"
+  // -- so the rule is asserted PRESENT, which is the half that actually
+  // protects it.
+  assert.ok(/\.player-header \.player-expand-btn/.test(row),
+    'the header-scoped chevron rule must be present with the button (WS100)');
   assert.ok(/\.player-header \.player-header-spacer/.test(row),
     'the spacer rule must hold the artwork column alongside them');
   // The pill's new rule must be present, or the auto-margin is gone and the
   // right-hand group stops reaching the edge.
+  // ---- RESTATED AGAIN (AGENTS.md 7b), owner 2026-12-05 ------------------
+  // WHAT IT SAID AFTER WS97: the codec pill carries `margin-left: auto`.
+  // WHY IT CHANGED: the owner asked for the pill to move left, and the chevron
+  // now occupies the first slot of the right-hand group. The property -- the
+  // right-hand group reaches the edge by an auto margin, never by a fixed text
+  // width -- is unchanged; the element carrying it is the chevron now.
+  // CORRECTED (owner, 2026-12-05, with the mock-up): the pill is LEFT of the
+  // chevron, so the pill carries the auto-margin and the chevron does not.
   assert.ok(/\.player-header \.player-quality \{ margin-left: auto; \}/.test(row),
-    'the codec pill must be pushed to the right edge by the auto-margin (WS97)');
+    'the codec pill must be pushed to the right edge by the auto-margin (WS100)');
+  assert.ok(/\.player-header \.player-expand-btn \{ margin-left: 0; \}/.test(row),
+    'the chevron must NOT carry the auto-margin (WS100: it sits right of the pill)');
   // REGRESSION GUARD, added in WS14 after the owner saw the defect: the two
   // symptoms that are actually detectable. `document.scrollWidth >
   // window.innerWidth` is FALSE in every broken case, because flex items
@@ -3684,9 +3881,23 @@ test('WS12 Part B: the pills degrade by clipping, never by wrapping', () => {
   assert.ok(!/display: block/.test(qRule),
     'the WS16 `display:block` row-2 declaration must be gone -- that row no longer exists');
   // The pill's right-hand placement now lives on the header-scoped rule.
+  // ---- RESTATED AGAIN (AGENTS.md 7b), owner 2026-12-05 ------------------
+  // WHAT IT SAID AFTER WS97: the header-scoped pill rule carries
+  // `margin-left: auto`.
+  // WHY IT CHANGED: the owner asked for the pill to move left, and the chevron
+  // now occupies the first slot of the right-hand group. The property -- the
+  // right-hand push is TIME-INDEPENDENT, i.e. it does not depend on the text
+  // length -- is unchanged; the element carrying it is the chevron now, and the
+  // pill is asserted to have given it up.
+  // CORRECTED (owner, 2026-12-05, with the mock-up): the pill is LEFT of the
+  // chevron, so the pill keeps the time-independent right-hand push.
   const headerPill = stripComments(region('\n.player-header .player-quality {', '\n}', STYLES_WS5));
   assert.ok(/margin-left: auto/.test(headerPill),
-    'the time-independent right-hand push must be on the header-scoped pill rule (WS97)');
+    'the time-independent right-hand push must be on the header-scoped pill '
+    + 'rule -- it is the first member of the right-hand group (WS100)');
+  const headerChev = stripComments(region('\n.player-header .player-expand-btn {', '\n}', STYLES_WS5));
+  assert.ok(/margin-left: 0/.test(headerChev),
+    'the chevron must NOT carry the auto-margin (WS100: it sits right of the pill)');
 });
 
 test('WS11a: the buttons survive the move intact', () => {
@@ -3707,12 +3918,25 @@ test('WS11a: the buttons survive the move intact', () => {
   assert.ok(/onclick: stopAndClosePlayer/.test(closeDecl),
     'the close button must keep its handler');
 
-  // The chevron is gone from BOTH layers. A leftover `.player-expand-btn` rule in
-  // the stylesheet would be dead CSS that the next session mistakes for live.
-  assert.ok(!/expandBtn/.test(APP_CODE),
-    'no `expandBtn` may remain in app.js -- the chevron was removed (WS97)');
-  assert.ok(!/player-expand-btn/.test(stripComments(STYLES_WS5)),
-    'no `.player-expand-btn` rule may remain in styles.css -- it would be dead CSS');
+  // ---- RESTATED AGAIN (AGENTS.md 7b), owner 2026-12-05 ------------------
+  // WHAT IT SAID AFTER WS97: no `expandBtn` may remain in app.js and no
+  // `.player-expand-btn` rule may remain in styles.css, because the chevron had
+  // been deleted.
+  //
+  // WHY IT CHANGED: the owner asked for it back. The property these two lines
+  // protect is "the control is LIVE in BOTH layers -- a button with no rule, or
+  // a rule with no button, is the dead-code trap the next session mistakes for
+  // live". So both are asserted PRESENT, and the button is asserted to carry a
+  // handler, which is the half that would silently break.
+  assert.ok(/expandBtn/.test(APP_CODE),
+    'the chevron must exist in app.js again (WS100)');
+  assert.ok(/player-expand-btn/.test(stripComments(STYLES_WS5)),
+    'the chevron must have a live rule in styles.css -- a button with no rule '
+    + 'silently stops being sized');
+  const chevDecl = stripComments(region("const expandBtn = el('button', {", '});', APP_JS));
+  assert.ok(/expandPanelToggle\(\)/.test(chevDecl),
+    'the chevron must actually open the panel -- a button that looks right and '
+    + 'does nothing is the failure this guards');
 
   // The panel must still be reachable, and from the gesture the owner uses. This
   // is the REACHABILITY assertion (AGENTS.md 7a): removing the button without a
@@ -3747,8 +3971,18 @@ test('WS12: hard boundaries -- setExpandOpen, the mini-bar and the paint targets
     'paintProgramTitle must still query .player-sub');
   assert.ok(/querySelector\('\.now-playing-line'\)/.test(APP_CODE),
     'paintNowPlaying must still query .now-playing-line');
-  assert.ok(HEADER_ROW_WS12.includes("class: 'player-sub'"),
-    '.player-sub must still be in the header, inside $player');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: the header row literal must contain `class: 'player-sub'`.
+  // WHY IT CHANGED: the title is now its own `titleBtn` const (WS100) and is only
+  // referenced by name inside the headerLine call. The requirement -- the paint
+  // target is inside the header, inside $player -- is asserted at least as
+  // strongly: the header must reference the title builder, and that builder must
+  // carry the class.
+  assert.ok(/titleBtn/.test(HEADER_ROW_WS12),
+    'the header row must carry the title button, inside $player');
+  assert.ok(/class: 'player-sub/.test(
+    stripComments(region('const titleText = live', 'const headerLine = el(', APP_JS))),
+  'the title builder must carry .player-sub, or programme painting dies silently');
   // WS11 Part A must not come back: nothing new on the seek row.
   const seekRow = stripComments(region(
     "seekRow = el('div', { class: 'seek-row dvr-row' }", '// Drag state', APP_JS));
@@ -4184,7 +4418,9 @@ test('WS19: the MediaSession artist must CONTAIN the song artist', () => {
 });
 
 test('WS19: the header must not carry the bold duplicate channel name', () => {
-  const header = stripComments(region('const headerLine = el(', '$player.appendChild(headerLine);', APP_JS));
+  // The region starts at the TITLE builder: the title is now its own `titleBtn`
+  // const (WS100) and is only referenced by name inside the headerLine call.
+  const header = stripComments(region('const titleText = live', '$player.appendChild(headerLine);', APP_JS));
   assert.ok(!/class: 'player-title'/.test(header),
     'the bold channel title must not be in the header: it duplicated the meta row (WS19)');
   // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
@@ -4208,8 +4444,16 @@ test('WS19: the header must not carry the bold duplicate channel name', () => {
   assert.ok(/player-mini|minimized|isMini/.test(mini),
     'the surviving .player-title must belong to the MINIMISED bar path (WS19/WS97)');
   // .player-sub is load-bearing: paintProgramTitle targets it by name.
-  assert.ok(/class: 'player-sub'/.test(header),
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: the header must contain the literal `class: 'player-sub'`.
+  // WHY IT CHANGED: the title is now a <button> whose class list is
+  // `player-sub player-sub-btn` (WS100), so the closing quote no longer follows
+  // the name. The requirement -- the paint target survives in the header -- is
+  // unchanged and is asserted as a class TOKEN plus the paint query itself.
+  assert.ok(/class: 'player-sub[ "']/.test(header),
     '.player-sub must survive in the header, or programme painting dies silently (WS19)');
+  assert.ok(/querySelector\('\.player-sub'\)/.test(APP_CODE),
+    'paintProgramTitle must still reach .player-sub by name');
   assert.ok(APP_JS.includes("querySelector('.player-sub')"),
     'paintProgramTitle must still reach .player-sub (WS19)');
   // The dead scoped rule must be gone, or a reader assumes two text cells.

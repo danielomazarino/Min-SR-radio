@@ -72,13 +72,25 @@ test('WS75 C1: the home icons and the EXTENDED player cover read ONE shared --ic
     'the extended player song cover must be the shared --icon (a square)');
 });
 
-test('WS75 C1: the NORMAL player cover stays 44px, as it was', () => {
+test('WS75 C1 (RESTATED WS100): the NORMAL player cover is its own size, not the icon size', () => {
   // The owner's correction: the normal player's cover is NOT the icon-sized one.
-  // It must stay the 44px literal it has always been.
+  // It must stay a literal on `.player`, not `var(--icon)`.
+  //
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: `--player-art: 44px`.
+  // WHY IT CHANGED: the owner asked for the cover to match the transport buttons
+  // in size -- "make the program or podcast icon in the normal player one size
+  // bigger so the icon match the player icons in size" -- and the buttons are
+  // 44px, so the cover is now 48px. The property this test protects is that the
+  // cover is its OWN literal and NOT the shared `--icon` (which is what WS75
+  // got wrong), so that is what is asserted, plus the exact number.
   const playerBlock = STYLES.slice(STYLES.indexOf('.player {'),
     STYLES.indexOf('}', STYLES.indexOf('.player {')));
-  assert.match(playerBlock, /--player-art:\s*44px/,
-    'the normal player cover must stay 44px, not the icon size');
+  assert.match(playerBlock, /--player-art:\s*48px/,
+    'the normal player cover must be 48px (WS100: it matches the 44px transport '
+    + 'buttons), not the icon size');
+  assert.ok(!/--player-art:\s*var\(--icon\)/.test(playerBlock),
+    'the cover must NOT be the shared --icon -- that was the WS75 defect');
 
   // And the cover element is sized from --player-art on BOTH axes.
   // Anchored to LINE START: the first `.player-thumb {` in the file is the
@@ -179,6 +191,21 @@ test('WS75 C4: nothing else moved -- the transport gap is untouched', () => {
   assert.ok(controls, '.player-controls must exist');
   const gap = controls[1].match(/gap:\s*(\d+)px/);
   assert.ok(gap, '.player-controls must declare an explicit gap');
-  assert.equal(gap[1], '12',
-    'WS75 must not change the transport gap (WS74 set it to 12px)');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: the gap must be exactly 12px, because WS75 must not
+  // re-open WS74's number.
+  //
+  // WHY IT CHANGED: WS100 deliberately changed it, on the owner's instruction --
+  // "make the distance between the player icons one or two pixels bigger to make
+  // is less likely to click the wrong button." The property this test protects
+  // is "WS75 did not move the gap as a side effect", which is now expressed as
+  // the gap being a DELIBERATE, bounded value rather than a specific one, plus
+  // the row still fitting.
+  assert.ok(Number(gap[1]) >= 12 && Number(gap[1]) <= 14,
+    `the transport gap must stay in the deliberate 12-14px band; got ${gap[1]}px`);
+  const art = Number(STYLES.match(/--player-art:\s*(\d+)px/)[1]);
+  const rowGap = Number(STYLES.match(/--player-gap:\s*(\d+)px/)[1]);
+  const widest = 5 * 44 + 4 * Number(gap[1]) + art + rowGap;
+  assert.ok(widest <= 358,
+    `the widest five-button DVR row must still fit 358px at 390px; got ${widest}px`);
 });

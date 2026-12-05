@@ -2152,7 +2152,26 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // every caller keeps working unchanged -- the state still has exactly ONE
   // writer, which is what this function exists to guarantee.
   function setExpandOpen(open) {
+    // ---- WS100 (owner, 2026-12-05): THE CHEVRON IS BACK ----
+    // OWNER: "bring back the chevron for opening and closing the extended
+    // player, and move the sound quality pill left."
+    //
+    // WS97 removed the chevron on the owner's instruction and left the swipe and
+    // the description preview as the only openers. He has now asked for it back,
+    // so the button returns -- and this function is still the ONE writer of open
+    // state, which is why the chevron is driven from here rather than from its
+    // own click handler. Two writers is the defect class this repo has paid for
+    // repeatedly (AGENTS.md 3).
+    //
+    // The class on $player stays: it is what the CSS uses to colour the grab
+    // pill, and it is the only observable hook for the open state now that the
+    // panel node itself is created and destroyed.
     $player.classList.toggle('expand-open', open);
+    const btn = $player.querySelector('.player-expand-btn');
+    if (!btn) return;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.classList.toggle('open', open);
+    btn.setAttribute('aria-label', open ? 'Dölj programinformation' : 'Visa programinformation');
   }
 
   // ---- ITEM 4 (2026-10-03), owner verbatim ----
@@ -8392,7 +8411,28 @@ function seekMeasureRecordText() {
     // buttons exist at all. Only the picture the button wears changed.
     const backBtn = el('button', {
       class: 'player-btn dvr-step-btn dvr-step-back', type: 'button', 'aria-label': 'Bakåt 15 sekunder',
-      html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>',
+      // ---- WS100 (owner, 2026-12-05): THE ARC IS CENTRED ON THE RING ----
+      // OWNER: "the 15s +- ones where the arrows looks like the are positioned
+      // low compared to the outser ring of the button. this is because the
+      // radius of the arrow is not having the exact same circle centre as the
+      // outer ring."
+      //
+      // He diagnosed it exactly. MEASURED by sampling the path with
+      // getPointAtLength: the arc's leftmost and rightmost points sit at
+      // y = 13.03, so the arc's circle centre is (12, 13.03) while the ring's is
+      // (12, 12). The arc was drawn 1.03 units low -- 1.03px at the 24px glyph
+      // size -- and no CSS nudge can fix that, because a translate moves the
+      // arrowhead with it.
+      //
+      // The old path put the arc's top at y=7 and its bottom at y=19, so its
+      // circle centre was (12, 13) while the ring's is (12, 12) -- one unit low,
+      // which is 1px at the 24px glyph size. The whole glyph is therefore
+      // shifted UP by exactly one unit: every y in the path is 1 less than it
+      // was. That moves the arc's centre to 12 and carries the arrowhead with
+      // it, so the glyph's internal proportions are untouched -- same radius
+      // (6), same stroke, same arrowhead. Shifting only the arc would have
+      // detached the head from it.
+      html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 4V0L7 5l5 5V6c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>',
       onclick: () => {
         if (isDvr) seekBy(-SEEK_STEP_S_DVR);
         else audioEl.currentTime = Math.max(0, audioEl.currentTime - SEEK_STEP_S);
@@ -8432,7 +8472,9 @@ function seekMeasureRecordText() {
     const fwdBtn = el('button', {
       class: 'player-btn dvr-step-btn dvr-step-fwd', type: 'button', 'aria-label': 'Framåt 15 sekunder',
       // Same circular arrow as the back button, same reason (see backBtn).
-      html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 5V1l5 5-5 5V7c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6h2c0 4.42-3.58 8-8 8s-8-3.58-8-8 3.58-8 8-8z"/></svg>',
+      // Same geometry as backBtn, mirrored -- see the note there. The arc's
+      // circle centre is (12, 12) so it shares the ring's centre exactly.
+      html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 4V0l5 5-5 5V6c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6h2c0 4.42-3.58 8-8 8s-8-3.58-8-8 3.58-8 8-8z"/></svg>',
       onclick: () => {
         if (isDvr) { seekBy(SEEK_STEP_S_DVR); return; }
         const d = Number.isFinite(audioEl.duration) && audioEl.duration > 0
@@ -8994,13 +9036,70 @@ function seekMeasureRecordText() {
     // The close button is now the LAST child, hard right, which is the owner's
     // "move the close button top right". The codec pill sits immediately left of
     // it, so it reads as belonging to the player rather than to the row.
+    // ---- WS100 (owner, 2026-12-05): THE CHEVRON RETURNS, RIGHT OF THE PILL ----
+    // OWNER: "bring back the chevron for opening and closing the extended
+    // player, and move the sound quality pill left."
+    //
+    // CORRECTED (owner, same day, with the mock-up): the order is
+    //   watch · spacer · programme · PILL · CHEVRON · close
+    // not `programme · chevron · pill · close`. The owner's mock-up reads
+    // "Fun! MP3 ⌄ ✕", and the pill is LEFT of the chevron. I had built the
+    // reverse and said so in this comment, which is how the owner caught it.
+    //
+    // The pill still moves left by exactly one control's width, because the
+    // chevron now occupies the slot the pill used to hold against the close
+    // button -- that is the owner's "move the sound quality pill left", and it
+    // is satisfied by the chevron being to its RIGHT, not to its left.
+    //
+    // The glyph points UP when closed and DOWN when open, which is the same
+    // affordance the panel's own grab pill gives: the panel grows upward, so
+    // "up" means "there is more above".
+    const expandBtn = el('button', {
+      class: 'player-btn player-expand-btn', type: 'button',
+      'aria-label': 'Visa programinformation',
+      'aria-expanded': 'false',
+      html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>',
+      onclick: () => {
+        // A tap is MANUAL intent, exactly like the swipe: without this the next
+        // song repaint would auto-fold a panel the owner had just opened.
+        setExpandManual(true);
+        if (expandPanelToggle) expandPanelToggle();
+      },
+    });
+
+    // ---- WS100 (owner, 2026-12-05): THE TITLE OPENS THE CARD ----
+    // OWNER: "make a click on the program or podcast title open the card for
+    // episodes or the tableau for radio channels."
+    //
+    // The title is the programme name on a live channel and the episode name on
+    // a podcast, so it is the natural handle for "tell me more about this".
+    // Which card opens is decided by the KIND of what is playing, not by the
+    // title text:
+    //   live channel -> the tablå card (yesterday + today), the same card the
+    //                   long-press on the channel icon opens
+    //   podcast      -> the episode list for the show
+    //
+    // It is a <button>, not a div with a click handler: a tappable element that
+    // is not focusable and announces nothing is a defect on its own, and the
+    // owner's iPhone is the reference device. The button carries the same
+    // `.player-sub` class so every existing rule and every paint target
+    // (`paintProgramTitle` queries `.player-sub`) keeps working unchanged.
+    const titleText = live
+      ? (cur._srProgramTitle || cur.subtitle || 'Direkt')
+      : (cur.title || '');
+    const titleBtn = el('button', {
+      class: 'player-sub player-sub-btn', type: 'button',
+      'aria-label': `Öppna information om ${titleText}`,
+      text: titleText,
+      onclick: openTitleCard,
+    });
+
     const headerLine = el('div', { class: 'player-header' },
       sleepBtn,
       headerSpacer,
-      live
-        ? el('div', { class: 'player-sub', text: cur._srProgramTitle || cur.subtitle || 'Direkt' })
-        : el('div', { class: 'player-sub', text: cur.title || '' }),
+      titleBtn,
       quality,
+      expandBtn,
       closeBtn);
 
     // Song line: BELOW the player content, ABOVE the seek row. aria-live and
@@ -9342,6 +9441,18 @@ function seekMeasureRecordText() {
         audioUrl: ep.audioUrl,
         duration: ep.duration,
         artwork: pod.image,
+        // ---- WS100 (owner, 2026-12-05): THE SHOW'S ID RIDES ON THE TRACK ----
+        // The owner asked for a tap on the title to open the episode list. That
+        // needs the PROGRAMME id, and until now it only existed on
+        // `audioEl._podProgramId` -- a property of the media element, which is
+        // the wrong place to read it from: it is cleared on stop, it is not part
+        // of the track, and a card built from it would be reading playback
+        // plumbing rather than "what is playing".
+        //
+        // Carried on the track so `openTitleCard()` can answer "which show is
+        // this?" from the same object every other surface reads.
+        programId,
+        provider: pod.provider || 'sr',
         // WS88: the EPISODE's description first; the podcast blurb is only
         // the fallback for an episode that carries none.
         description: ep.description || pod.description || null,
@@ -9413,6 +9524,9 @@ function seekMeasureRecordText() {
         artwork: ep.artwork || pod.image,
         description: ep.description || pod.description || null,
         programName: pod.name,
+        // WS100: the show's id, so a tap on the title can open its episode list.
+        programId: pod.id ?? null,
+        provider: pod.provider || 'itunes',
         image: pod.image || null,
         // WS95: the episode's own page from the feed.
         url: ep.link || null,
@@ -11501,6 +11615,9 @@ function seekMeasureRecordText() {
                       subtitle: ev.programName || channel.name,
                       audioUrl, duration,
                       artwork: ev.image || channel.image,
+                      // WS100: the show's id, for the title-tap card.
+                      programId: channel.id ?? null,
+                      provider: channel.provider || 'sr',
                       // WS88: the EPISODE's description travels with the
                       // track, so the player's preview describes THIS
                       // episode, not the series.
@@ -11551,6 +11668,9 @@ function seekMeasureRecordText() {
                         subtitle: ev.programName || channel.name,
                         audioUrl, duration,
                         artwork: ev.image || channel.image,
+                        // WS100: the show's id, for the title-tap card.
+                        programId: channel.id ?? null,
+                        provider: channel.provider || 'sr',
                         // WS88: the EPISODE's description travels with the
                         // track, so the player's preview describes THIS
                         // episode, not the series.
@@ -11842,6 +11962,61 @@ function seekMeasureRecordText() {
     };
   }
 
+  // ---- WS100 (owner, 2026-12-05): ONE resolver for "the title was tapped" ----
+  // OWNER: "make a click on the program or podcast title open the card for
+  // episodes or the tableau for radio channels."
+  //
+  // The decision is made from the KIND of the current track, never from the
+  // title string: a podcast episode and a live programme can both be called
+  // "Sommar" and must still open different cards.
+  //
+  //   live channel -> openChannelCard, the tablå card the long-press opens
+  //   podcast      -> openPodcastCard, the episode list for the show
+  //
+  // Both need the ORIGINAL item (id, image, provider), which the track does not
+  // carry in full. `state.current` keeps `id` and `artwork`, and the provider is
+  // resolved from the same store the long-press uses, so the star on the card
+  // reads the right list. If the item cannot be reconstructed the card is not
+  // opened at all -- a card built from a half-filled object would show the wrong
+  // programme's episodes, which is worse than nothing happening.
+  function openTitleCard() {
+    const cur = state.current;
+    if (!cur) return;
+    if (cur.kind === 'episode') {
+      // A news broadcast has no programme to list; its card is the article.
+      if (cur.isNewsBroadcast) {
+        showToast('Nyhetssändning — ingen avsnittslista.');
+        return;
+      }
+      const pod = {
+        id: cur._podProgramId ?? cur.programId ?? null,
+        name: cur.programName || cur.subtitle || cur.title || '',
+        image: cur.artwork || null,
+        description: cur.description || null,
+        provider: cur.provider || 'sr',
+      };
+      if (pod.id == null) {
+        showToast('Ingen avsnittslista hittades för det här programmet.');
+        return;
+      }
+      openPodcastCard(pod);
+      return;
+    }
+    // Live channel: the tablå card needs the channel's own id and image.
+    const channel = {
+      id: cur.id,
+      name: cur.title || cur.subtitle || '',
+      image: cur.artwork || null,
+      tagline: cur.description || null,
+      provider: cur.provider || 'sr',
+    };
+    if (channel.id == null) {
+      showToast('Ingen tablå hittades för den här kanalen.');
+      return;
+    }
+    openChannelCard(channel);
+  }
+
   function openNowPlayingInfoCard() {
     const info = resolveNowPlayingInfo();
     if (!info) {
@@ -12054,6 +12229,9 @@ function seekMeasureRecordText() {
                 subtitle: pod.name,
                 audioUrl, duration,
                 artwork: pod.image,
+                // WS100: the show's id, for the title-tap card.
+                programId: pod.id ?? null,
+                provider: pod.provider || 'sr',
                 // WS88: the EPISODE's description travels with the track, so
                 // the player's preview describes THIS episode, not the series.
                 description: ep.description || null,
@@ -12141,6 +12319,8 @@ function seekMeasureRecordText() {
                 duration: ep.duration,
                 artwork: ep.artwork || pod.image,
                 provider: 'itunes',
+                // WS100: the show's id, for the title-tap card.
+                programId: pod.id ?? null,
                 // WS88: the EPISODE's description travels with the track.
                 description: ep.description || null,
                 // WS95: the episode's own page from the feed.

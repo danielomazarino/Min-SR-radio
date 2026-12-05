@@ -5622,10 +5622,38 @@ test('WS73: the transport gap widens without squeezing the text column', () => {
   // with the widest row -- five-button DVR + the 50.8px "MP3 96" pill: the text
   // column gets 54.1px and the pill still fits. 12 is the ceiling that holds at
   // that width; above it the column falls under 50.8px and the pill clips.
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: the gap must be >= 12 and <= 12, i.e. exactly 12px,
+  // because "every pixel of gap comes out of the title and the quality pill".
+  //
+  // WHY IT CHANGED: that premise is GONE. WS97 moved the codec pill to the
+  // header and the text column LEFT `.player-row` entirely -- the row is now
+  // `thumb + controls` only (app.js: `el('div', { class: 'player-row' }, thumb,
+  // controls)`), so a wider gap no longer squeezes any text. The owner then
+  // asked for more separation between the buttons: "make the distance between
+  // the player icons one or two pixels bigger to make is less likely to click
+  // the wrong button."
+  //
+  // The requirement this test protects -- the gap must be wide enough to see and
+  // must still FIT the widest (five-button DVR) row at 390px -- is preserved and
+  // is now asserted as the arithmetic rather than as a magic ceiling:
+  //   5 x 44px marks + 4 x gap + 48px artwork + 12px row gap <= 358px
+  // At gap 14: 220 + 56 + 60 = 336 <= 358, with 22px to spare.
   assert.ok(Number(gap[1]) >= 12,
     `the arrow-to-play gap must grow past the old 4px; got ${gap[1]}px`);
-  assert.ok(Number(gap[1]) <= 12,
-    `the gap must not exceed 12px -- the measured pill-clip threshold on a five-button DVR row at 390px; got ${gap[1]}px`);
+  assert.ok(Number(gap[1]) <= 14,
+    `the gap must not exceed 14px -- the widest five-button DVR row at 390px is `
+    + `5x44 + 4xgap + 48 artwork + 12 row gap, which must stay <= 358px; got ${gap[1]}px`);
+  const markRule = css.match(/^\.dvr-step-btn\s*\{([^}]*)\}/m);
+  assert.ok(markRule, '.dvr-step-btn must have a rule of its own');
+  const markW = markRule[1].match(/width:\s*(\d+)px/);
+  const art = css.match(/--player-art:\s*(\d+)px/);
+  const rowGap = css.match(/--player-gap:\s*(\d+)px/);
+  assert.ok(markW && art && rowGap, 'the transport geometry must be readable');
+  const widest = 5 * Number(markW[1]) + 4 * Number(gap[1])
+    + Number(art[1]) + Number(rowGap[1]);
+  assert.ok(widest <= 358,
+    `the widest DVR row must fit 358px at 390px; got ${widest}px`);
   // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
   // WHAT IT USED TO SAY: the programme-skip buttons must be 36px to match the
   // step buttons, and that narrowing "is what pays for the wider gap".
