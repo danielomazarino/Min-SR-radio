@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '98d9027';
+  const APP_BUILD = '4d80ab6';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -8062,9 +8062,33 @@ function seekMeasureRecordText() {
         const head = isEpisode ? null : resolvePlayheadMeta();
         const song = isEpisode ? episodeCurrentTrack : (head ? head.song : null);
         if (!song || !song.title) {
+          // WS103: the programme cover opens the album view too. It is the same
+          // 512px SR image the row already shows, so the bigger drawing costs
+          // nothing. The title/artist passed are the PROGRAMME's, because that
+          // is what this cover describes -- passing the song's would label a
+          // programme image with a song it does not belong to.
+          const progTitle = isEpisode ? (live.title || '') : (live._srProgramTitle || live.title || '');
+          // The second line is whatever the row itself would say under the
+          // title: the channel on a live programme, the PODCAST name on an
+          // episode. An episode has no artist, and leaving the line empty would
+          // make the big view look unfinished rather than honest.
+          const progArtist = isEpisode
+            ? (live.subtitle || live.programName || '')
+            : (live._srProgramTitle && live.title && live._srProgramTitle !== live.title ? live.title : '');
           content.appendChild(el('div', { class: 'expand-row' },
             live.artwork
-              ? el('img', { class: 'expand-img', src: live.artwork, alt: '' })
+              ? el('img', {
+                  class: 'expand-img expand-img-tap', src: live.artwork, alt: '',
+                  role: 'button', tabindex: '0',
+                  'aria-label': `Visa stor bild: ${progTitle}`,
+                  onclick: () => openAlbumView({ src: live.artwork, title: progTitle, artist: progArtist }),
+                  onkeydown: (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openAlbumView({ src: live.artwork, title: progTitle, artist: progArtist });
+                    }
+                  },
+                })
               : el('div', { class: 'expand-img expand-img-placeholder', 'aria-hidden': 'true' }, '♪'),
             el('div', { class: 'expand-text' },
               el('div', { class: 'expand-label', text: 'Spelas just nu' }),
@@ -8103,9 +8127,24 @@ function seekMeasureRecordText() {
         const songArtwork = isEpisode
           ? (nowPlaying.episodeArtwork || live.artwork || null)
           : (head ? head.artwork : null);
+        // WS103: the song cover opens the album view. The title and artist are
+        // the SONG's, which is what this cover describes -- the same pair the
+        // row prints beside it, so the big view cannot label the picture with
+        // something the row does not say.
+        const openAlbum = songArtwork
+          ? () => openAlbumView({ src: songArtwork, title: song.title || '', artist: song.artist || '' })
+          : null;
         content.appendChild(el('div', { class: 'expand-row' },
           songArtwork
-            ? el('img', { class: 'expand-img expand-img-song', src: songArtwork, alt: '' })
+            ? el('img', {
+                class: 'expand-img expand-img-song expand-img-tap', src: songArtwork, alt: '',
+                role: 'button', tabindex: '0',
+                'aria-label': `Visa stor bild: ${song.title || ''}`,
+                onclick: openAlbum,
+                onkeydown: (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAlbum(); }
+                },
+              })
             : el('div', { class: 'expand-img expand-img-placeholder', 'aria-hidden': 'true' }, '♪'),
           el('div', { class: 'expand-text' },
             el('div', { class: 'expand-label', text: 'Spelas just nu' }),
@@ -11433,6 +11472,71 @@ function seekMeasureRecordText() {
 
     for (const r of sorted.rows) wrap.appendChild(rowFor(r));
     return wrap;
+  }
+
+  // ---- WS103 (owner, 2026-12-05): THE ALBUM VIEW ----
+  // OWNER: "implement the album view as proposed in the mock-up".
+  //
+  // The panel's cover is 99.5px. The source image is ALREADY 600x600 -- the
+  // artwork lookup rewrites iTunes' `100x100bb` to `600x600bb` -- so drawing it
+  // at 334px costs NO extra request. The bytes are already downloaded; this is
+  // purely a bigger drawing of the same file.
+  //
+  // WHY A SEPARATE SURFACE AND NOT A BIGGER PANEL COVER: the panel is
+  // `max-height: 40dvh` and its row is a flex line, so growing the cover there
+  // narrows the text column. A full-screen view gets the whole width without
+  // taking anything from the title, the artist or the search links.
+  //
+  // THREE WAYS OUT, because a full-screen surface with one exit is a trap:
+  //   * the ✕ button
+  //   * a tap anywhere on the backdrop
+  //   * Escape (desktop and any hardware keyboard)
+  // The image itself does NOT close it -- tapping the cover is what opened it,
+  // and a tap on the artwork reading as "close" would be a surprise.
+  //
+  // It is built as its own overlay rather than through openContextCard: that
+  // card is a bottom sheet with a grab zone, a sticky header and a scroll body,
+  // none of which this needs, and reusing it would mean disabling three
+  // behaviours to get a picture.
+  function openAlbumView({ src, title, artist }) {
+    // No image, no view. A placeholder blown up to 334px is worse than nothing,
+    // and the caller already guards this -- the guard is repeated here so the
+    // function cannot be misused into showing an empty black screen.
+    if (!src) return;
+    const overlay = el('div', { class: 'album-view', role: 'dialog', 'aria-modal': 'true',
+      'aria-label': title || 'Album' });
+    const closeBtn = el('button', {
+      class: 'album-view-close', type: 'button', 'aria-label': 'Stäng',
+      html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
+    });
+    const img = el('img', { class: 'album-view-art', src, alt: '' });
+    const meta = el('div', { class: 'album-view-meta' },
+      title ? el('div', { class: 'album-view-title', text: title }) : null,
+      artist ? el('div', { class: 'album-view-artist', text: artist }) : null);
+    overlay.appendChild(closeBtn);
+    overlay.appendChild(img);
+    overlay.appendChild(meta);
+
+    const close = () => {
+      document.removeEventListener('keydown', onKey);
+      overlay.remove();
+      // Only release the scroll lock if nothing else is holding it. The player
+      // panel can be open underneath, and it does not lock the body -- but a
+      // context card might be, and clearing the lock here would let the page
+      // scroll behind it.
+      if (!$sheetRoot.firstChild) document.body.style.overflow = '';
+    };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    closeBtn.addEventListener('click', close);
+    // A tap on the BACKDROP closes; a tap on the artwork or the text does not.
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    document.addEventListener('keydown', onKey);
+
+    document.body.style.overflow = 'hidden';
+    $sheetRoot.appendChild(overlay);
+    // Focus the close button so a keyboard or switch-control user lands on the
+    // only control, and so Escape works without hunting for focus first.
+    closeBtn.focus();
   }
 
   function openContextCard({ title, subtitle, image, buildBody, maxHeightPx }) {
