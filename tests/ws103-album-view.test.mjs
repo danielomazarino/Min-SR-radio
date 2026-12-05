@@ -1,0 +1,162 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const APP_JS = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const STYLES_RAW = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
+const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+const CODE = stripComments(APP_JS);
+const CSS = stripComments(STYLES_RAW);
+
+/**
+ * Extract a function by brace matching, from the real source.
+ *
+ * Handles BOTH forms, because this file uses both and a matcher keyed on
+ * `function NAME(` silently returns nothing for the other one:
+ *   function NAME(...) { ... }        a declaration
+ *   const NAME = (...) => { ... }     an arrow-function const
+ * `renderSongView` is the second form, and `openAlbumView` is nested inside
+ * another function -- so the search is by NAME, not by column.
+ */
+function fnDecl(name) {
+  const decl = CODE.indexOf(`function ${name}(`);
+  const arrow = CODE.indexOf(`const ${name} = `);
+  const start = decl !== -1 ? decl : arrow;
+  assert.notEqual(start, -1, `${name} must exist, as a declaration or an arrow const`);
+  // The BODY brace, not the first brace after the name. A destructuring
+  // signature -- `function openAlbumView({ src, title, artist })` -- closes its
+  // own brace before the body opens, so `indexOf('{')` lands on the parameter
+  // list and the matcher returns a 46-character fragment. This is the trap
+  // AGENTS.md records from WS84-WS89, and it fails SILENTLY: the slice is
+  // non-empty, so every `assert.ok` on it reports a missing feature rather than
+  // a broken extractor.
+  const sigEnd = CODE.indexOf(')', start);
+  assert.notEqual(sigEnd, -1, `${name} must have a parameter list`);
+  const open = CODE.indexOf('{', sigEnd);
+  assert.notEqual(open, -1, `${name} must have a body`);
+  let depth = 0;
+  for (let i = open; i < CODE.length; i++) {
+    if (CODE[i] === '{') depth++;
+    else if (CODE[i] === '}') { depth--; if (depth === 0) return CODE.slice(start, i + 1); }
+  }
+  throw new Error(`unbalanced braces in ${name}`);
+}
+
+/** Every declaration block whose selector list is EXACTLY `selector`. */
+function rules(selector) {
+  const out = [];
+  const needle = `\n${selector} {`;
+  let i = CSS.indexOf(needle);
+  while (i !== -1) {
+    const open = CSS.indexOf('{', i);
+    const close = CSS.indexOf('}', open);
+    if (open === -1 || close === -1) break;
+    out.push(CSS.slice(open + 1, close));
+    i = CSS.indexOf(needle, close);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// WS103 — the album view, 2026-12-05
+// ---------------------------------------------------------------------------
+//
+// OWNER: "implement the album view as proposed in the mock-up".
+//
+// The panel cover is 99.5px and the source image is already 600x600, so this is
+// a bigger drawing of bytes already downloaded -- no extra request.
+
+test('WS103 1: the panel cover opens the album view, and is a real button', () => {
+  // THE FAILURE THIS CATCHES: a cover that looks tappable and does nothing, or
+  // one that is only tappable by touch -- a div with a click handler is not
+  // focusable and announces nothing, which is a defect on its own.
+  const body = fnDecl('renderSongView');
+  assert.ok(/openAlbumView\(/.test(body),
+    'the panel cover must open the album view');
+  assert.ok(/expand-img-tap/.test(body),
+    'the cover must carry the tappable class, or the magnifier badge never shows');
+  // BOTH covers must be buttons -- the programme cover and the song cover.
+  // A first draft asserted `role: 'button'` once, and a mutation that stripped
+  // the SONG cover's role still passed, because the PROGRAMME cover's role
+  // satisfied the regex. Counting is what makes the guard able to fail.
+  const roles = (body.match(/role: 'button'/g) || []).length;
+  assert.equal(roles, 2,
+    'BOTH the programme cover and the song cover must be buttons in the '
+    + `accessibility tree; found ${roles}`);
+  const tabs = (body.match(/tabindex: '0'/g) || []).length;
+  assert.equal(tabs, 2,
+    `both covers must be focusable, or a keyboard user cannot reach them; found ${tabs}`);
+  const labels = (body.match(/'aria-label': `Visa stor bild/g) || []).length;
+  assert.equal(labels, 2,
+    `both covers must announce what they do; found ${labels}`);
+  const keys = (body.match(/onkeydown:/g) || []).length;
+  assert.equal(keys, 2,
+    `both covers must handle Enter and Space, as any button does; found ${keys}`);
+  assert.ok(/Enter/.test(body) && /' '/.test(body),
+    'Enter AND Space must open it');
+});
+
+test('WS103 2: the album view has THREE ways out, and the artwork is not one', () => {
+  // THE FAILURE THIS CATCHES: a full-screen surface with one exit is a trap.
+  // And the opposite mistake -- letting a tap on the artwork close it -- is a
+  // surprise, because tapping the cover is what OPENED it.
+  const body = fnDecl('openAlbumView');
+  assert.ok(/album-view-close/.test(body),
+    'the ✕ button must exist');
+  assert.ok(/closeBtn\.addEventListener\('click', close\)/.test(body),
+    'the ✕ must close it');
+  assert.ok(/e\.target === overlay/.test(body),
+    'a tap on the BACKDROP must close it -- and the target check is what keeps '
+    + 'a tap on the artwork from closing it');
+  assert.ok(/Escape/.test(body),
+    'Escape must close it');
+  assert.ok(/document\.removeEventListener\('keydown', onKey\)/.test(body),
+    'the keydown listener must be removed on close, or every open leaks one');
+  // The artwork must NOT carry a close handler.
+  assert.ok(!/img\.addEventListener\('click'/.test(body),
+    'the artwork must not close the view -- tapping the cover is what opened it');
+});
+
+test('WS103 3: no image, no view', () => {
+  // THE FAILURE THIS CATCHES: a placeholder blown up to 334px, which is worse
+  // than nothing. The caller guards it, and the function guards it again so it
+  // cannot be misused into an empty black screen.
+  const body = fnDecl('openAlbumView');
+  assert.ok(/if \(!src\) return;/.test(body),
+    'the album view must refuse to open without an image');
+});
+
+test('WS103 4: the view is sized from the mock-up and capped by the viewport', () => {
+  // THE FAILURE THIS CATCHES: a fixed 334px that overflows a 320px phone, or a
+  // size that is not the one the owner approved.
+  const art = rules('.album-view-art');
+  assert.equal(art.length, 1, '.album-view-art must have exactly one rule');
+  assert.match(art[0], /width:\s*min\(334px, calc\(100vw - 56px\)\)/,
+    'the artwork must be 334px, capped by the viewport so a small phone shrinks '
+    + 'it rather than overflowing');
+  assert.match(art[0], /height:\s*min\(334px, calc\(100vw - 56px\)\)/,
+    'and square, or the cover is distorted');
+  assert.match(art[0], /object-fit:\s*cover/,
+    'the image must fill the box without letterboxing');
+
+  // It must sit ABOVE the player (30) and the sheet overlay (40), because it can
+  // be opened from a card as well as from the panel.
+  const view = rules('.album-view');
+  assert.equal(view.length, 1, '.album-view must have exactly one rule');
+  const z = view[0].match(/z-index:\s*(\d+)/);
+  assert.ok(z, 'the album view must declare a z-index');
+  assert.ok(Number(z[1]) > 40,
+    `the album view must sit above the sheet overlay (40); got ${z[1]}`);
+});
+
+test('WS103 5: the second line is what the row itself would say', () => {
+  // THE FAILURE THIS CATCHES: an episode's big view showing a title and an
+  // EMPTY second line, which reads as unfinished. An episode has no artist, so
+  // the podcast name is the honest second line -- the same thing the row shows.
+  const body = fnDecl('renderSongView');
+  assert.ok(/live\.subtitle \|\| live\.programName/.test(body),
+    'an episode must fall back to the podcast name for the second line');
+});

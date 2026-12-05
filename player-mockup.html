@@ -406,35 +406,6 @@
   .aa .aa-progress .fill{position:absolute;inset:0 auto 0 0;border-radius:2px;background:#4a9eff}
   .aa .aa-times{display:flex;justify-content:space-between;font-size:10px;color:#6e6e76;margin-top:5px}
   .aa .aa-note{position:absolute;left:18px;bottom:6px;font-size:9px;color:#3f3f47}
-  /* browse view */
-  .aa .aa-browse{display:flex;height:calc(100% - 34px)}
-  .aa .aa-tabs{
-    width:150px;flex:0 0 150px;background:#0e0e11;padding:12px 0;
-    border-right:1px solid #1e1e22;
-  }
-  .aa .aa-tab{
-    padding:9px 16px;font-size:12px;color:#8b8b93;display:flex;align-items:center;gap:9px;
-  }
-  .aa .aa-tab.active{color:#4a9eff;background:#141419;font-weight:700}
-  .aa .aa-tab .dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
-  .aa .aa-list{flex:1 1 auto;padding:10px 0;overflow:hidden}
-  .aa .aa-row{
-    display:flex;align-items:center;gap:12px;padding:7px 18px;
-  }
-  .aa .aa-row .thumb{
-    width:44px;height:44px;border-radius:4px;flex:none;
-    background:#1a2a3a;display:grid;place-items:center;
-    font-size:13px;font-weight:800;color:#4a9eff;
-  }
-  .aa .aa-row .txt{min-width:0;flex:1 1 auto}
-  .aa .aa-row .t1{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .aa .aa-row .t2{font-size:11px;color:#8b8b93;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .aa .aa-row .prog{
-    width:60px;height:3px;border-radius:2px;background:#242428;flex:none;position:relative;
-  }
-  .aa .aa-row .prog .fill{position:absolute;inset:0 auto 0 0;border-radius:2px;background:#4a9eff}
-  .aa .aa-row.playing .t1{color:#4a9eff}
-
   /* ============================================================
      NOTES TABLE
      ============================================================ */
@@ -794,17 +765,18 @@
 </section>
 
 <!-- ============================================================
-     PROPOSAL A — TAP THE COVER FOR A FULL-SCREEN ALBUM VIEW
+     ALBUM VIEW — IMPLEMENTED (WS103)
      ============================================================ -->
 <section class="case">
-  <h2>Proposal A — tap the cover to expand it</h2>
-  <p class="case-sub">The panel's cover is 99.5&nbsp;px. The source image is already <strong>600&nbsp;×&nbsp;600</strong> (the app rewrites iTunes' <code>100x100bb</code> to <code>600x600bb</code>), so a large view costs <strong>no extra request</strong> — the bytes are already downloaded and simply drawn bigger. Tapping the cover opens a full-screen view; tapping anywhere or the ✕ closes it.</p>
+  <h2>Album view — implemented</h2>
+  <p class="case-sub">The panel's cover is 99.5&nbsp;px. The source image is already <strong>600&nbsp;×&nbsp;600</strong> (the app rewrites iTunes' <code>100x100bb</code> to <code>600x600bb</code>), so the large view costs <strong>no extra request</strong> — the bytes are already downloaded and simply drawn bigger. Tapping the cover opens a full-screen view at <strong>334&nbsp;px</strong>.</p>
+  <p class="case-sub"><strong>Three ways out, and the artwork is not one:</strong> the ✕ button, a tap on the backdrop, or Escape. A tap on the artwork itself does <em>not</em> close it — tapping the cover is what opened it, so a tap there reading as "close" would be a surprise. The cover is a real button in the accessibility tree (<code>role</code>, <code>tabindex</code>, <code>aria-label</code>), so Enter and Space open it too.</p>
 
-  <div class="strip-label prop">Proposal — the album view</div>
+  <div class="strip-label now">Implemented — the album view</div>
   <div class="strip">
 
     <figure>
-      <figcaption class="prop">Panel — cover is tappable <span class="tag prop">NEW</span></figcaption>
+      <figcaption class="now">Panel — cover is tappable <span class="tag">DONE</span></figcaption>
       <div class="frame">
         <div class="app-bg">
           <div class="bg-bar w40"></div><div class="bg-bar w90"></div>
@@ -864,7 +836,7 @@
     </figure>
 
     <figure>
-      <figcaption class="prop">Album view — opened <span class="tag prop">NEW</span></figcaption>
+      <figcaption class="now">Album view — opened <span class="tag">DONE</span></figcaption>
       <div class="frame">
         <div class="app-bg">
           <div class="bg-bar w40"></div><div class="bg-bar w90"></div>
@@ -929,7 +901,7 @@
     </figure>
 
     <figure>
-      <figcaption class="prop">Album view — podcast <span class="tag prop">NEW</span></figcaption>
+      <figcaption class="now">Album view — podcast <span class="tag">DONE</span></figcaption>
       <div class="frame">
         <div class="app-bg">
           <div class="bg-bar w40"></div><div class="bg-bar w90"></div>
@@ -1268,11 +1240,12 @@
      CASE 4 — ANDROID AUTO
      ============================================================ -->
 <section class="case">
-  <h2>Case 4 — Android Auto</h2>
-  <p class="case-sub">Android Auto is a <strong>different situation from the Volvo</strong>, and the difference matters. The Volvo's built-in Sensus system only receives the four MediaSession fields and draws them itself. Android Auto instead runs a <strong>projection</strong> of a media app on the phone, and it has its own <strong>browse tree</strong> — so it can show lists, grids, tabs and per-item progress, not just one now-playing card.</p>
-  <p class="case-sub"><strong>What that means for this app:</strong> a PWA cannot register a MediaBrowserService, so Android Auto will show the <strong>now-playing card only</strong> — the same four fields the Volvo gets. The browse views below are what a native wrapper would unlock. They are drawn so you can decide whether that is worth building.</p>
+  <h2>Case 4 — Android Auto and Bluetooth</h2>
+  <p class="case-sub"><strong>OWNER DECISION, 2026-12-05:</strong> "this is still a pwa so no android auto browse tree solution if not supported. we shall show what is possible over bluetooth to different car solutions as nice and complete as possible with pwa now."</p>
+  <p class="case-sub">So the browse tree is <strong>out of scope</strong> — a PWA cannot register a <code>MediaBrowserService</code>, and the frames that showed it are kept only as a record of what a native wrapper would give. What is <strong>in scope</strong> is the one surface every car solution reads: the <strong>MediaSession metadata</strong>, delivered over Bluetooth (A2DP for audio, AVRCP for the text and the buttons).</p>
+  <p class="case-sub"><strong>The constraint that shapes everything below:</strong> AVRCP gives us exactly <strong>four text fields</strong> — <code>title</code>, <code>artist</code>, <code>album</code>, and the artwork — plus the transport buttons. Every car draws those four fields in its own layout, and we cannot change the layout. So "as nice and complete as possible" means <strong>choosing what goes in each field</strong>, and that choice is the same for every car.</p>
 
-  <div class="strip-label now">Current — what Android Auto receives today</div>
+  <div class="strip-label now">Current — what every car receives today</div>
   <div class="strip">
     <figure>
       <figcaption class="now">Now playing — radio</figcaption>
@@ -1323,84 +1296,10 @@
     </figure>
   </div>
 
-  <div class="strip-label prop">Proposal — what a native wrapper would unlock</div>
+  <div class="strip-label prop">Proposal — the same four fields, better chosen</div>
   <div class="strip">
     <figure>
-      <figcaption class="prop">Browse — channels and podcasts <span class="tag prop">NEW</span></figcaption>
-      <div class="aa">
-        <div class="aa-top"><span class="aa-app">MIN RADIO</span><span>BROWSE</span></div>
-        <div class="aa-browse">
-          <div class="aa-tabs">
-            <div class="aa-tab active"><span class="dot"></span>Kanaler</div>
-            <div class="aa-tab"><span class="dot"></span>Poddar</div>
-            <div class="aa-tab"><span class="dot"></span>Favoriter</div>
-            <div class="aa-tab"><span class="dot"></span>Senast</div>
-          </div>
-          <div class="aa-list">
-            <div class="aa-row playing">
-              <div class="thumb">P3</div>
-              <div class="txt"><div class="t1">P3</div><div class="t2">Musikhjälpen · spelas nu</div></div>
-              <div class="prog"><div class="fill" style="width:62%"></div></div>
-            </div>
-            <div class="aa-row">
-              <div class="thumb">P1</div>
-              <div class="txt"><div class="t1">P1</div><div class="t2">Ekot</div></div>
-            </div>
-            <div class="aa-row">
-              <div class="thumb">P2</div>
-              <div class="txt"><div class="t1">P2</div><div class="t2">Notturno</div></div>
-            </div>
-            <div class="aa-row">
-              <div class="thumb" style="background:#2a1e33;color:#c9a6e0">P3</div>
-              <div class="txt"><div class="t1">P3 Soul</div><div class="t2">George Clinton del 4</div></div>
-              <div class="prog"><div class="fill" style="width:31%"></div></div>
-            </div>
-            <div class="aa-row">
-              <div class="thumb" style="background:#2a1e33;color:#c9a6e0">P3</div>
-              <div class="txt"><div class="t1">P3 Dokumentär</div><div class="t2">Avsnitt 412</div></div>
-            </div>
-          </div>
-        </div>
-        <div class="aa-note">browse tree: tabs + list items, with per-item completion progress</div>
-      </div>
-    </figure>
-
-    <figure>
-      <figcaption class="prop">Browse — episode list <span class="tag prop">NEW</span></figcaption>
-      <div class="aa">
-        <div class="aa-top"><span class="aa-app">MIN RADIO</span><span>P3 SOUL</span></div>
-        <div class="aa-browse">
-          <div class="aa-tabs">
-            <div class="aa-tab active"><span class="dot"></span>Avsnitt</div>
-            <div class="aa-tab"><span class="dot"></span>Om</div>
-          </div>
-          <div class="aa-list">
-            <div class="aa-row playing">
-              <div class="thumb" style="background:#2a1e33;color:#c9a6e0">P3</div>
-              <div class="txt"><div class="t1">George Clinton del 4 – Dr Funkenstein</div><div class="t2">25 nov · 45 min</div></div>
-              <div class="prog"><div class="fill" style="width:31%"></div></div>
-            </div>
-            <div class="aa-row">
-              <div class="thumb" style="background:#2a1e33;color:#c9a6e0">P3</div>
-              <div class="txt"><div class="t1">Isaiah Rashad och magin i kuckelimuckmedicinen</div><div class="t2">18 nov · 52 min</div></div>
-            </div>
-            <div class="aa-row">
-              <div class="thumb" style="background:#2a1e33;color:#c9a6e0">P3</div>
-              <div class="txt"><div class="t1">Soulen i Norrland</div><div class="t2">11 nov · 48 min</div></div>
-              <div class="prog"><div class="fill" style="width:100%"></div></div>
-            </div>
-            <div class="aa-row">
-              <div class="thumb" style="background:#2a1e33;color:#c9a6e0">P3</div>
-              <div class="txt"><div class="t1">Det svenska soullundret</div><div class="t2">4 nov · 51 min</div></div>
-            </div>
-          </div>
-        </div>
-        <div class="aa-note">completion status: unplayed · partially played · fully played</div>
-      </div>
-    </figure>
-
-    <figure>
-      <figcaption class="prop">Now playing — programme row <span class="tag prop">NEW</span></figcaption>
+      <figcaption class="prop">Radio — programme on its own line <span class="tag prop">NEW</span></figcaption>
       <div class="aa">
         <div class="aa-top"><span class="aa-app">MIN RADIO</span><span>P3</span></div>
         <div class="aa-body">
@@ -1419,10 +1318,91 @@
             <div class="aa-times"><span>12:15</span><span>LIVE</span></div>
           </div>
         </div>
-        <div class="aa-note">same four fields, but the programme is its own line instead of being glued to the artist</div>
+        <div class="aa-note">artist = the performer alone · album = programme · channel · LIVE</div>
+      </div>
+    </figure>
+
+    <figure>
+      <figcaption class="prop">Podcast — episode leads <span class="tag prop">NEW</span></figcaption>
+      <div class="aa">
+        <div class="aa-top"><span class="aa-app">MIN RADIO</span><span>P3 SOUL</span></div>
+        <div class="aa-body">
+          <div class="aa-art"><div class="aa-img" style="background:#2a1e33;color:#c9a6e0">P3</div></div>
+          <div class="aa-info">
+            <div class="aa-kicker">Avsnitt</div>
+            <div class="aa-title">George Clinton del 4 – Dr Funkenstein</div>
+            <div class="aa-artist">P3 Soul</div>
+            <div class="aa-album" style="color:#8b8b93">Spelas: Atomic Dog · George Clinton</div>
+            <div class="aa-controls">
+              <button class="aa-btn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
+              <button class="aa-btn main"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="5" width="3.6" height="14" rx="1.2"/><rect x="13.4" y="5" width="3.6" height="14" rx="1.2"/></svg></button>
+              <button class="aa-btn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6zm9-12h2v12h-2z"/></svg></button>
+            </div>
+            <div class="aa-progress"><div class="fill" style="width:31%"></div></div>
+            <div class="aa-times"><span>14:02</span><span>45:18</span></div>
+          </div>
+        </div>
+        <div class="aa-note">title = the EPISODE you chose · artist = the podcast · album = the song playing</div>
+      </div>
+    </figure>
+
+    <figure>
+      <figcaption class="prop">Talk — no song <span class="tag prop">NEW</span></figcaption>
+      <div class="aa">
+        <div class="aa-top"><span class="aa-app">MIN RADIO</span><span>P1</span></div>
+        <div class="aa-body">
+          <div class="aa-art"><div class="aa-img">P1</div></div>
+          <div class="aa-info">
+            <div class="aa-kicker">Program</div>
+            <div class="aa-title">Ekot</div>
+            <div class="aa-artist">P1</div>
+            <div class="aa-album" style="color:#8b8b93">Direktsänt · <span style="color:#4a9eff">LIVE</span></div>
+            <div class="aa-controls">
+              <button class="aa-btn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
+              <button class="aa-btn main"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="5" width="3.6" height="14" rx="1.2"/><rect x="13.4" y="5" width="3.6" height="14" rx="1.2"/></svg></button>
+              <button class="aa-btn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6zm9-12h2v12h-2z"/></svg></button>
+            </div>
+            <div class="aa-progress"><div class="fill" style="width:62%"></div></div>
+            <div class="aa-times"><span>12:15</span><span>LIVE</span></div>
+          </div>
+        </div>
+        <div class="aa-note">no song: title = programme · artist = channel · album = "Direktsänt"</div>
       </div>
     </figure>
   </div>
+
+  <div class="strip-label prop">The four fields, and what each one should carry</div>
+  <div class="notes" style="margin-top:0">
+    <table>
+      <tr><th>Field</th><th>Radio, song playing</th><th>Radio, talk</th><th>Podcast</th></tr>
+      <tr>
+        <td><code>title</code></td>
+        <td>the song</td>
+        <td>the programme</td>
+        <td>the <strong>episode</strong> — what you chose to play</td>
+      </tr>
+      <tr>
+        <td><code>artist</code></td>
+        <td>the performer <strong>alone</strong></td>
+        <td>the channel</td>
+        <td>the podcast</td>
+      </tr>
+      <tr>
+        <td><code>album</code></td>
+        <td>programme · channel · LIVE</td>
+        <td>"Direktsänt" · LIVE</td>
+        <td>the song playing, if any</td>
+      </tr>
+      <tr>
+        <td><code>artwork</code></td>
+        <td>the album cover (600&nbsp;×&nbsp;600)</td>
+        <td>the channel image (512&nbsp;×&nbsp;512)</td>
+        <td>the album cover, else the podcast image</td>
+      </tr>
+    </table>
+  </div>
+  <p class="case-sub" style="margin-top:14px"><strong>Why this is better than today:</strong> the artist line currently reads <code>Tommy Körberg · Musikhjälpen · P3</code> — three facts glued together, which most cars truncate to the first one anyway. Splitting them puts the performer where the car expects a performer, and the programme where the car expects an album. Nothing new is fetched; the same four values are simply assigned differently.</p>
+  <p class="case-sub"><strong>What a PWA cannot do over Bluetooth, and should not pretend to:</strong> no browse tree, no episode list, no seek, no per-item progress. The car's own transport buttons (play/pause, next/previous) work, because AVRCP carries them. Everything else is the phone.</p>
 </section>
 
 <!-- ============================================================
@@ -1433,10 +1413,10 @@
   <table>
     <tr><th>Proposal</th><th>What changes</th><th>Cost</th><th>Risk</th></tr>
     <tr>
-      <td><strong>A — album view</strong></td>
-      <td>Tapping the panel cover opens a full-screen view at 334&nbsp;px. Tap anywhere or ✕ closes it.</td>
+      <td><strong>Album view</strong> <span class="tag">DONE</span></td>
+      <td>Tapping the panel cover opens a full-screen view at 334&nbsp;px. ✕, a backdrop tap, or Escape closes it; a tap on the artwork does not.</td>
       <td><span class="ok">No new request.</span> The image is already 600&nbsp;×&nbsp;600 in memory; it is drawn bigger.</td>
-      <td><span class="warn">Medium.</span> A new surface, so it needs its own close gesture and its own guard against opening on a placeholder.</td>
+      <td><span class="ok">Shipped (WS103).</span> Code-proven in the browser; never device-verified.</td>
     </tr>
     <tr>
       <td><strong>B — bigger panel cover</strong></td>
@@ -1471,8 +1451,8 @@
     <tr>
       <td><strong>Android Auto — browse tree</strong></td>
       <td>Channels, podcasts, favourites and episode lists, with per-item completion progress.</td>
-      <td><span class="bad">A native wrapper.</span> A PWA cannot register a <code>MediaBrowserService</code>, which is what Android Auto requires for browsing.</td>
-      <td><span class="bad">High.</span> A second codebase to keep in step with the PWA, and the browse tree would be a second answer to "what can I play".</td>
+      <td><span class="bad">Not possible in a PWA.</span> A PWA cannot register a <code>MediaBrowserService</code>, which is what Android Auto requires for browsing.</td>
+      <td><span class="bad">Rejected by the owner, 2026-12-05:</span> "this is still a pwa so no android auto browse tree solution if not supported." The frames stay as a record of what a native wrapper would give, not as a plan.</td>
     </tr>
   </table>
 </div>
