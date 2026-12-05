@@ -771,3 +771,150 @@ test('WS100 6b: the stylesheet has no stray top-level brace', () => {
   assert.equal(depth, 0,
     `the stylesheet must be brace-balanced; ended at depth ${depth}`);
 });
+
+// ---------------------------------------------------------------------------
+// WS101 — the owner's four-item follow-up, 2026-12-05
+// ---------------------------------------------------------------------------
+//
+// OWNER, verbatim:
+//   "1. The grab pill has too many pixels above itself to the card borderline.
+//    remove some for the balance i told i want to achieve with same amount of
+//    pixels below the grab pill as above it. ... check for both players, radio
+//    channels and podcasts. 2. on the card attached i see that an old close
+//    button is not replaced by the correctly centered one. replace the old
+//    wrongly designed one with the newer and centered one. 3. when i clicked on
+//    the live playing p2 program title in the normal player it correctly opened
+//    the tabley ... when this program plays and i open it i would expect it to
+//    show the episode info ... The new way i describe shows instead a text in
+//    swedish saying that there is no info. 4. in the image i don't see the
+//    sound quality pill. please check howcome it is not showing."
+
+test('WS101 1: the grab pill has equal air above and below', () => {
+  // THE FAILURE THIS CATCHES: the pill sits 28px from the card border and 8px
+  // from the label. MEASURED before the fix, at 390px with the panel open:
+  //   card border 414.5 · pill 442.5 (28px above) · label 455.5 (8px below)
+  //
+  // The 8/8 the grab zone's own padding produces was already correct; the extra
+  // 20px was `.player`'s own `padding-top: 20px`, which the panel inherits
+  // because it is the player's first child. The fix cancels it on the player
+  // ONLY while the panel is open, so the closed player keeps its air.
+  const open = rules('.player.expand-open');
+  assert.equal(open.length, 1,
+    'the open-panel state must have exactly one rule -- it is what cancels the '
+    + 'player padding that made the pill 28px from the border');
+  assert.match(open[0], /padding-top:\s*0/,
+    'the player must drop its own top padding while the panel is open, or the '
+    + 'grab pill sits 20px further from the card border than from the label');
+
+  // The closed player must KEEP its padding -- removing it there would move
+  // every row up, which the owner did not ask for.
+  const player = rules('.player');
+  assert.equal(player.length, 1, '.player must have exactly one rule');
+  assert.match(player[0], /padding:\s*20px 16px/,
+    'the closed player must keep its 20px top padding');
+
+  // And the grab zone's own padding is what produces the 8px on both sides.
+  const zone = rules('.expand-grab-zone');
+  assert.equal(zone.length, 1, 'the grab zone must have exactly one rule');
+  assert.match(zone[0], /padding:\s*8px 0/,
+    'the grab zone must keep 8px above and below the pill');
+});
+
+test('WS101 2: the card close is the PLAYER\'s SVG, not a text glyph', () => {
+  // THE FAILURE THIS CATCHES: the card drew the TEXT character `✕` while the
+  // player drew an SVG cross. A text glyph is centred by its FONT metrics, not
+  // by the box, so it sits a fraction off-centre and its stroke weight does not
+  // match -- which is exactly what the owner photographed.
+  const code = stripComments(APP_JS);
+  const card = code.slice(
+    code.indexOf('function openContextCard('),
+    code.indexOf('function openContextCard(') + 3000,
+  );
+  assert.ok(card.length > 0, 'openContextCard must exist');
+  assert.ok(!/class: 'sheet-close'[^}]*text: '✕'/.test(card),
+    'the card close must NOT be the text glyph `✕` -- it is centred by font '
+    + 'metrics, not by the box, which is the off-centre the owner reported');
+  assert.match(card, /class: 'sheet-close'[^}]*html: '<svg/,
+    'the card close must be an SVG, the same drawing the player uses');
+
+  // The two must be the SAME path, or they are two different crosses again.
+  const paths = [...code.matchAll(/<path d="(M19 6\.41[^"]*)"/g)].map((m) => m[1]);
+  assert.ok(paths.length >= 2,
+    'the player and the card must both draw the cross from the same path');
+  assert.equal(new Set(paths).size, 1,
+    'the player and the card must use ONE cross path, not two variants');
+
+  // And the SVG must be sized, or it renders at its 300x150 default and blows
+  // the 32px circle apart.
+  const svg = rules('.sheet-close svg');
+  assert.equal(svg.length, 1, 'the card close SVG must have exactly one rule');
+  assert.match(svg[0], /width:\s*16px/,
+    'the card close SVG must be 16px, the same size the player uses');
+});
+
+test('WS101 3: a past programme carries the PROGRAMME id, not the channel id', () => {
+  // THE FAILURE THIS CATCHES, in the owner's words: "when this program plays and
+  // i open it i would expect it to show the episode info ... The new way i
+  // describe shows instead a text in swedish saying that there is no info."
+  //
+  // THE CAUSE: the tablå play paths set `programId: channel.id`, which is the
+  // CHANNEL (P2 = 163), not the PROGRAMME. `openTitleCard` then asked SR for the
+  // episode list of channel 163, which has none, and the card correctly said
+  // "Inga avsnitt hittades."
+  //
+  // The schedule row already carries the right id -- `ev.programId`, parsed from
+  // `ev.program.id` in fetchSchedule -- so the guard is that the play paths use
+  // it and do NOT use the channel id as the primary source.
+  const code = stripComments(APP_JS);
+  const wrong = [...code.matchAll(/programId:\s*channel\.id/g)];
+  assert.deepEqual(wrong, [],
+    'no play path may set programId from channel.id -- that is the CHANNEL, and '
+    + 'asking SR for its episode list is what produced "Inga avsnitt hittades."');
+
+  const right = [...code.matchAll(/programId:\s*ev\.programId/g)];
+  assert.ok(right.length >= 2,
+    'both tablå play paths must carry the PROGRAMME id from the schedule row; '
+    + `found ${right.length}`);
+
+  // The schedule parser must actually produce that field, or the fix reads
+  // undefined and silently falls back to the channel id again.
+  assert.match(code, /programId:\s*ev\.program\?\.id\s*\?\?\s*null/,
+    'fetchSchedule must parse the programme id off the schedule row -- without '
+    + 'it the play paths have nothing correct to carry');
+});
+
+test('WS101 4: a past programme still gets a quality pill', () => {
+  // THE FAILURE THIS CATCHES: the pill was MISSING on exactly the screen the
+  // owner photographed. MEASURED against api.sr.se: a past programme played
+  // from the tablå does not use the live HLS stream -- its audio comes from
+  // `broadcast.broadcastfiles[0].url`, and every one of those is `.m4a`:
+  //   Notturno (P2, 2026-12-04) -> .../notturno_20261204_0000_192.m4a
+  // `.m4a` matched no branch, so streamFormatLabel returned null, qualityLabel
+  // returned null, and renderPlayer built NO pill at all.
+  // The region is COMMENT-STRIPPED on purpose, and that is the whole point of
+  // this guard's shape: the first draft read the raw source, matched `.m4a`
+  // inside the explanatory comment above the branch, and reported GREEN with
+  // the branch deleted. A mutation caught it. A guard that a comment can satisfy
+  // is not a guard.
+  const code = stripComments(APP_JS);
+  const fn = code.slice(
+    code.indexOf('function streamFormatLabel('),
+    code.indexOf('function fetchStreamBitrate('),
+  );
+  assert.ok(fn.length > 0, 'streamFormatLabel must exist');
+  assert.ok(!/\/\*/.test(fn),
+    'the region must be comment-free, or a comment can satisfy the assertions '
+    + 'below -- which is exactly how the first draft of this guard went green '
+    + 'with the fix deleted');
+  assert.match(fn, /u\.includes\('\.m4a'\)/,
+    'streamFormatLabel must recognise `.m4a` in CODE -- it is what SR serves for '
+    + 'every past programme, and without it the pill is not built at all');
+  assert.match(fn, /return 'AAC'/,
+    '`.m4a` is an MPEG-4 audio container carrying AAC -- a format fact, not a '
+    + 'guess from a filename');
+
+  // The bitrate must NOT be invented: the API exposes no bitrate field for
+  // these files, so the pill shows the codec alone.
+  assert.ok(!/m4a[^\n]*bitrate/i.test(fn),
+    'no bitrate may be invented for `.m4a` -- the API carries none');
+});

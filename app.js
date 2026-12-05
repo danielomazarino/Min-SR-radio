@@ -1694,6 +1694,28 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     const u = url.toLowerCase();
     if (u.includes('.m3u8')) return 'HLS';
     if (u.includes('flac')) return 'FLAC';
+    // ---- WS101 (owner, 2026-12-05): `.m4a` IS AAC, AND IT WAS MISSING ----
+    // OWNER: "in the image i don't see the sound quality pill. please check
+    // howcome it is not showing."
+    //
+    // THE CAUSE, MEASURED against api.sr.se: a PAST programme played from the
+    // tablå does not use the live HLS stream. Its audio comes from
+    // `broadcast.broadcastfiles[0].url`, and every one of those is `.m4a`:
+    //   Notturno (P2, 2026-12-04) -> .../notturno_20261204_0000_192.m4a
+    //   Aamu på finska           -> .../aamu_p_finska_20261204_0600_192.m4a
+    // `.m4a` matched none of the branches below, so `streamFormatLabel`
+    // returned null, `qualityLabel` returned null, and `renderPlayer` built NO
+    // pill at all -- the header simply had one fewer child. That is why the
+    // pill was missing on exactly the screen the owner photographed and
+    // present on a live channel.
+    //
+    // `.m4a` is an MPEG-4 AUDIO container, and SR encodes these as AAC. That is
+    // a format fact, not a guess from a filename: the container is defined to
+    // carry AAC. The bitrate is NOT invented -- the API exposes no bitrate
+    // field for these files (verified: the broadcastfile object carries only
+    // duration, id, publishdateutc, statkey and url), so the pill shows the
+    // codec alone, which is the honest label.
+    if (u.includes('.m4a') || u.includes('.mp4')) return 'AAC';
     if (u.includes('-aac-') || u.includes('.aac')) return 'AAC';
     if (u.includes('.mp3') || u.includes('-mp3-')) return 'MP3';
     return null;
@@ -7626,7 +7648,7 @@ function seekMeasureRecordText() {
       });
       const miniStop = el('button', {
         class: 'player-btn player-btn-close', type: 'button', 'aria-label': 'Stäng spelaren',
-        html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 13.41 12z"/></svg>',
+        html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
         onclick: () => { playerMinimized = false; stopAndClosePlayer(); },
       });
       const mini = el('div', { class: 'player-mini' },
@@ -11332,8 +11354,20 @@ function seekMeasureRecordText() {
         el('div', { class: 'card-head-text' },
           el('div', { class: 'sheet-title', text: title }),
           subtitle ? el('div', { class: 'card-sub', text: subtitle }) : null)),
+      // ---- WS101 (owner, 2026-12-05): THE CARD'S CLOSE IS THE PLAYER'S ----
+      // OWNER: "on the card attached i see that an old close button is not
+      // replaced by the correctly centered one. replace the old wrongly
+      // designed one with the newer and centered one."
+      //
+      // He is right, and the two were genuinely different controls: the player
+      // drew an SVG cross, the card drew the TEXT character `✕`. A text glyph
+      // is centred by its FONT metrics, not by the box, so it sits a fraction
+      // off-centre and its stroke weight does not match the player's -- which
+      // is exactly what he photographed. The card now uses the same SVG path
+      // the player uses, so the two are the same drawing at the same size.
       el('button', {
-        class: 'sheet-close', type: 'button', 'aria-label': 'Stäng', text: '✕',
+        class: 'sheet-close', type: 'button', 'aria-label': 'Stäng',
+        html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
         onclick: close,
       }));
     const body = el('div', { class: 'card-body' });
@@ -11615,8 +11649,29 @@ function seekMeasureRecordText() {
                       subtitle: ev.programName || channel.name,
                       audioUrl, duration,
                       artwork: ev.image || channel.image,
-                      // WS100: the show's id, for the title-tap card.
-                      programId: channel.id ?? null,
+                      // ---- WS101 (owner, 2026-12-05): THE PROGRAMME id, NOT
+                      // THE CHANNEL id ----
+                      // OWNER: "when i clicked on the live playing p2 program
+                      // title in the normal player it correctly opened the
+                      // tabley and went back in time and selected the program
+                      // from earlier ... when this program plays and i open it
+                      // i would expect it to show the episode info ... The new
+                      // way i describe shows instead a text in swedish saying
+                      // that there is no info."
+                      //
+                      // THE CAUSE, and it is a one-word mistake: this line set
+                      // `channel.id`, which is the CHANNEL (P2 = 163), not the
+                      // PROGRAMME. `openTitleCard` then asked SR for the episode
+                      // list of channel 163, which has none, and the card
+                      // correctly said "Inga avsnitt hittades."
+                      //
+                      // The schedule row already carries the right id --
+                      // `ev.programId`, parsed from `ev.program.id` in
+                      // fetchSchedule -- so the fix is to use it. The channel id
+                      // stays as the fallback for a row that carries no
+                      // programme, which is the honest answer rather than a
+                      // guess.
+                      programId: ev.programId ?? channel.id ?? null,
                       provider: channel.provider || 'sr',
                       // WS88: the EPISODE's description travels with the
                       // track, so the player's preview describes THIS
@@ -11668,8 +11723,11 @@ function seekMeasureRecordText() {
                         subtitle: ev.programName || channel.name,
                         audioUrl, duration,
                         artwork: ev.image || channel.image,
-                        // WS100: the show's id, for the title-tap card.
-                        programId: channel.id ?? null,
+                        // WS101: the PROGRAMME id from the schedule row, not
+                        // the channel id -- see the long comment on the tap
+                        // path above. `channel.id` is P2; `ev.programId` is the
+                        // programme that is actually playing.
+                        programId: ev.programId ?? channel.id ?? null,
                         provider: channel.provider || 'sr',
                         // WS88: the EPISODE's description travels with the
                         // track, so the player's preview describes THIS

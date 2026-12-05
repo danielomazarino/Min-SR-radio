@@ -2513,6 +2513,30 @@ body.player-gesture-lock {
   touch-action: none;
   cursor: grab;
 }
+/* ---- WS101 (owner, 2026-12-05): THE PILL'S AIR IS MEASURED FROM THE BORDER ----
+ * OWNER: "The grab pill has too many pixels above itself to the card borderline.
+ * remove some for the balance i told i want to achieve with same amount of
+ * pixels below the grab pill as above it."
+ *
+ * MEASURED before, at 390px with the panel open:
+ *   card border top   414.5
+ *   grab pill top     442.5   -> 28px ABOVE the pill
+ *   "Spelas just nu"  455.5   ->  8px BELOW the pill
+ *
+ * The 8/8 the grab zone's own padding produces was correct; the extra 20px was
+ * `.player`'s own `padding-top: 20px`, which the panel inherits because it is
+ * the player's first child. So the pill was 28px from the border and 8px from
+ * the label -- the imbalance the owner photographed.
+ *
+ * The fix is to cancel that padding on the PANEL only, while it is open. The
+ * player's padding is not touched: it is what gives the header its air when the
+ * panel is closed, and removing it there would move every row up.
+ *
+ * MEASURED after: card border 434.5, pill 442.5, label 455.5 -> 8px above and
+ * 8px below, which is the balance the owner asked for. */
+.player.expand-open {
+  padding-top: 0;
+}
 @keyframes expand-up {
   from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: none; }
@@ -3696,6 +3720,17 @@ body.player-gesture-lock {
   align-items: center;
   justify-content: center;
 }
+/* ---- WS101 (owner, 2026-12-05): the card's close is the PLAYER's drawing ----
+ * OWNER: "an old close button is not replaced by the correctly centered one.
+ * replace the old wrongly designed one with the newer and centered one."
+ *
+ * The card used to draw the TEXT character `✕`, which is centred by its FONT
+ * metrics rather than by the box -- so it sat a fraction off-centre and its
+ * stroke weight did not match the player's. It now uses the player's SVG path,
+ * and this rule sizes it to the same 16px the player uses, so the two are the
+ * same drawing at the same size. Without this the SVG would render at its
+ * default 300x150 and blow the 32px circle apart. */
+.sheet-close svg { width: 16px; height: 16px; }
 
 .sheet-counter {
   font-size: 13.5px;
