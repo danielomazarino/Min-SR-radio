@@ -532,6 +532,28 @@ tell the difference between work done and work reported.
 
 ## 14. The browser is a real test rig — use it
 
+**THE OWNER SET UP A PURPOSE-BUILT CHROME FOR THIS. USE IT BEFORE SAYING
+"CANNOT TEST".** (Owner, 2026-12-06: *"you remember that we have set up the
+attached connection in google chrome for you to be able to test fully all
+player functionalities including artwork, right? i'm surprised you have not
+used it for the e-type examples and buttons not showing up on the iphone."*)
+
+A headless Google Chrome runs on **port 9222 at 390×844 (iPhone size)** and
+**can load SR's DVR stream**. Drive it with `node scripts/cdp-eval.mjs '<expr>'`.
+The full recipe, the traps, and what it cannot settle are in the skill
+`min-radio-chrome-testing`. Read it before testing the player.
+
+**VS Code's integrated browser is NOT this rig.** It is Electron, it cannot
+load the DVR stream, and a result obtained there is not a result about the
+player. Check `navigator.userAgent` if unsure.
+
+**What the rig still cannot settle:** audio output (headless has none),
+`currentTime` advancing (it freezes without audio — use seeks), real touch
+gestures, and iOS Safari behaviour. The owner's iPhone remains the reference
+device for those. But "the browser cannot do it" is now a much smaller set than
+it used to be, and reaching for it too early has cost the owner a session.
+
+
 Desktop Chromium **cannot** load SR's DVR-capable HLS (CORS-blocked). §1 still
 holds: the *stream* is device-only. But that limit has been read far too often as
 "nothing here is testable offline", and sessions have been lost asking the owner

@@ -2209,6 +2209,24 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
         // cannot paint onto the new track. Adding a token here would guard
         // against nothing while implying a hazard that does not exist.
         resolveProgramTitle(cur).catch(() => { /* schedule is best-effort */ });
+        // ---- WS110: THE SAME REACHABILITY PROBLEM, ONE FUNCTION OVER ----
+        // `fetchDayPlaylist` asks `dvrWindowCrossesMidnight()`, which reads
+        // `seekableEnd`. On the play path that value is STILL NULL when the
+        // poll first runs -- `renderPlayer` does not call
+        // `updateSeekableState()` and no `timeupdate` has fired yet -- so the
+        // predicate answered "no" and yesterday was never requested. MEASURED
+        // in the browser: only `date=2026-12-06` was fetched while the window
+        // ran from 21:39 on Dec 5.
+        //
+        // This block is the reachable point, for exactly the reason recorded
+        // above for the schedule gate: `timeupdate` calls
+        // `updateSeekableState()` on every tick, so within a few hundred ms
+        // the window is known. Re-running the day fetch here is what makes
+        // the midnight fix actually execute.
+        //
+        // It is guarded by the same `lastWindowGateKey`, so it fires once per
+        // (channel, local date, transition-to-known) and not per tick.
+        fetchDayPlaylist(cur.id, nowPlayingSeq);
       }
     }
   }
@@ -3056,36 +3074,77 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // in `finally` so a failure cannot wedge it.
   const dayPlaylistCache = new Map(); // "channelId|date" -> true (SUCCEEDED)
   const dayPlaylistInFlight = new Set(); // "channelId|date" (request running)
+  // ---- WS110 (owner, 2026-12-06): THE WINDOW CROSSES MIDNIGHT ----
+  // OWNER: "i don't think it is degrading. it is likely you who have not
+  // checked how the api handles midnight cet time in to a new date. you need
+  // to handle the current date and yesterday smoothly."
+  //
+  // MEASURED, and the owner is right. At 00:39 CET the DVR window ran
+  // 21:15 (Dec 5) -> 00:39 (Dec 6): 204 minutes, of which 165 are YESTERDAY.
+  // This function asked for `localDateStr()` -- TODAY only -- so it fetched
+  // the 39 minutes after midnight and nothing else. Every position before
+  // midnight resolved no song, and therefore no cover.
+  //
+  // MEASURED on the API: `date` is honoured per day, and a day that has not
+  // started yet returns only what exists. So the fix is to ask for BOTH days
+  // whenever the window reaches back past midnight, and merge them through
+  // the same dedupe-by-start-time rule the poll already uses.
+  //
+  // The second day is only requested when the window actually reaches it, so
+  // during the day this costs exactly the one request it cost before.
+  function dvrWindowCrossesMidnight() {
+    const cur = state.current;
+    const endS = Number.isFinite(cur?.seekableEnd) ? cur.seekableEnd : null;
+    if (endS == null) return false;
+    const now = new Date();
+    const start = new Date(now.getTime() - endS * 1000);
+    return start.getDate() !== now.getDate()
+      || start.getMonth() !== now.getMonth()
+      || start.getFullYear() !== now.getFullYear();
+  }
+
   async function fetchDayPlaylist(channelId, seq) {
     if (!channelId) return;
-    const date = localDateStr();
-    const key = `${channelId}|${date}`;
-    if (dayPlaylistCache.has(key)) return; // already have the day
-    if (dayPlaylistInFlight.has(key)) return; // a request is already running
-    dayPlaylistInFlight.add(key);
+    // Today, plus yesterday when the DVR window reaches back into it.
+    const dates = [localDateStr()];
+    if (dvrWindowCrossesMidnight()) dates.push(localDateStrOffset(1));
+    const pending = dates.filter((d) => {
+      const k = `${channelId}|${d}`;
+      return !dayPlaylistCache.has(k) && !dayPlaylistInFlight.has(k);
+    });
+    if (!pending.length) return; // every day we need is already held
+    for (const d of pending) dayPlaylistInFlight.add(`${channelId}|${d}`);
     try {
-      const data = await apiFetch(
-        `${SR_API}/playlists/getplaylistbychannelid?id=${channelId}&format=json&size=100&date=${date}`);
+      const results = await Promise.all(pending.map(async (d) => {
+        try {
+          const data = await apiFetch(
+            `${SR_API}/playlists/getplaylistbychannelid?id=${channelId}&format=json&size=100&date=${d}`);
+          return { d, songs: Array.isArray(data?.song) ? data.song : [] };
+        } catch { return { d, songs: [] }; }
+      }));
       // A superseded response is DISCARDED but must not mark the day as done:
       // the next poll has to try again, or the timeline stays empty.
       if (seq !== nowPlayingSeq) return;
-      const songs = Array.isArray(data?.song) ? data.song : [];
-      if (!songs.length) return;
-      // Only now is the day genuinely fetched.
-      dayPlaylistCache.set(key, true);
       let added = 0;
-      for (const s of songs) {
-        const startMs = parseSrDate(s.starttimeutc);
-        const stopMs = parseSrDate(s.stoptimeutc);
-        if (!Number.isFinite(startMs) || !Number.isFinite(stopMs)) continue;
-        const title = s.title || '';
-        const artist = s.artist || '';
-        if (!title && !artist) continue;
-        // Same dedupe rule as the poll: by START TIME. A song the poll already
-        // recorded is skipped, so the two sources cannot double up.
-        if (nowPlaying.timeline.some((e) => e.startMs === startMs)) continue;
-        nowPlaying.timeline.push({ title, artist, startMs, stopMs });
-        added++;
+      for (const { d, songs } of results) {
+        if (!songs.length) continue;
+        // Only now is that day genuinely fetched.
+        dayPlaylistCache.set(`${channelId}|${d}`, true);
+        for (const s of songs) {
+          const startMs = parseSrDate(s.starttimeutc);
+          const stopMs = parseSrDate(s.stoptimeutc);
+          if (!Number.isFinite(startMs) || !Number.isFinite(stopMs)) continue;
+          const title = s.title || '';
+          const artist = s.artist || '';
+          if (!title && !artist) continue;
+          // Same dedupe rule as the poll: by START TIME. A song the poll
+          // already recorded is skipped, so the sources cannot double up --
+          // and the two DAYS cannot double up either, because a song has one
+          // start time regardless of which day's response carried it.
+          if (nowPlaying.timeline.some((e) => e.startMs === startMs)) continue;
+          nowPlaying.timeline.push({ title, artist, startMs, stopMs });
+          added++;
+        }
       }
       if (!added) return;
       nowPlaying.timeline.sort((a, b) => a.startMs - b.startMs);
@@ -3104,8 +3163,10 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       // ALWAYS release the in-flight guard, on every path. Without this a
       // single failure would wedge the key and the day would never be fetched
       // -- the same class of defect as the cache-before-await bug above, just
-      // moved one line down.
-      dayPlaylistInFlight.delete(key);
+      // moved one line down. EVERY pending day is released, not just one:
+      // WS110 made this a list, and releasing only the first would wedge
+      // yesterday for the rest of the session.
+      for (const d of pending) dayPlaylistInFlight.delete(`${channelId}|${d}`);
     }
   }
 

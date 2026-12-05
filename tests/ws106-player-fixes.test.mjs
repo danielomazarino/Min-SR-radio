@@ -477,17 +477,87 @@ test('WS109 2: the day playlist is retried, not attempted once', () => {
   // MEASURED: after a reload the request IS made; on a later channel tap it is
   // NOT, because the first attempt had poisoned the cache.
   const body = fnDecl('fetchDayPlaylist');
-  // The success marker must come AFTER the supersede check, not before the
-  // request.
-  const cacheSet = body.indexOf('dayPlaylistCache.set(key, true)');
+  // ---- WS110 SUPERSEDES THE LITERAL EXPRESSIONS, NOT THE PROPERTY ----
+  // WS110 made this function fetch a LIST of days (today, plus yesterday when
+  // the DVR window crosses midnight), so the key is now built per day and the
+  // old `set(key, true)` / `add(key)` / `delete(key)` literals no longer
+  // appear. The property is unchanged and is asserted on the SHAPE instead:
+  // the success marker must still come after the supersede check, and the
+  // in-flight guard must still be released on every path.
+  const cacheSet = body.indexOf('dayPlaylistCache.set(');
   const seqCheck = body.indexOf('if (seq !== nowPlayingSeq) return;');
   assert.ok(cacheSet > seqCheck && seqCheck !== -1,
     'the day must be marked fetched only AFTER the response is accepted, or a '
     + 'superseded attempt blocks every retry');
   // A separate in-flight guard, released on every path.
-  assert.ok(/dayPlaylistInFlight\.add\(key\)/.test(body),
+  assert.ok(/dayPlaylistInFlight\.add\(/.test(body),
     'a second poll must not race the same request');
-  assert.ok(/finally\s*\{[\s\S]{0,300}?dayPlaylistInFlight\.delete\(key\)/.test(body),
+  assert.ok(/finally\s*\{[\s\S]{0,600}?dayPlaylistInFlight\.delete\(/.test(body),
     'the in-flight guard must be released in `finally`, or one failure wedges '
     + 'the key and the day is never fetched');
+  // WS110: EVERY pending day is released, not just the first. Releasing one
+  // would wedge yesterday for the rest of the session -- the same defect one
+  // level down.
+  assert.ok(/for \(const d of pending\) dayPlaylistInFlight\.delete\(/.test(body),
+    'every pending day must be released, not only the first');
+});
+
+test('WS110: the day playlist covers YESTERDAY when the DVR window crosses midnight', () => {
+  // THE FAILURE THIS CATCHES, and the owner found it, not me.
+  // OWNER: "i don't think it is degrading. it is likely you who have not
+  // checked how the api handles midnight cet time in to a new date. you need
+  // to handle the current date and yesterday smoothly."
+  //
+  // MEASURED at 00:39 CET: the DVR window ran 21:15 (Dec 5) -> 00:39 (Dec 6),
+  // 204 minutes of which 165 are YESTERDAY. The function asked for
+  // `localDateStr()` -- today only -- so it fetched the 39 minutes after
+  // midnight and nothing else. Every position before midnight resolved no
+  // song, and therefore no cover. That is the owner's "covers show randomly".
+  //
+  // The user-visible failure if this regresses: scrub back before midnight and
+  // the panel goes blank, with no cover, for the whole first three hours of
+  // every day.
+  const body = fnDecl('fetchDayPlaylist');
+  assert.ok(/localDateStrOffset\(1\)/.test(body),
+    'yesterday must be requested, or every position before midnight resolves '
+    + 'no song and no cover');
+  assert.ok(/dvrWindowCrossesMidnight\(\)/.test(body),
+    'yesterday must be requested CONDITIONALLY, so the daytime path still '
+    + 'costs exactly one request');
+  // The predicate itself must compare the window START to now, not the clock.
+  const pred = fnDecl('dvrWindowCrossesMidnight');
+  assert.ok(/seekableEnd/.test(pred),
+    'the predicate must read the real DVR window, not the wall clock alone');
+  assert.ok(/getDate\(\) !== now\.getDate\(\)/.test(pred),
+    'it must compare the window start day against today');
+  // Both days merge through the SAME dedupe rule, so a song cannot appear
+  // twice just because two day-responses carried it.
+  assert.ok(/nowPlaying\.timeline\.some\(\(e\) => e\.startMs === startMs\)/.test(body),
+    'the two days must dedupe by start time, or a song near midnight is '
+    + 'pushed twice and the timeline gains a duplicate');
+});
+
+test('WS110 2: the midnight gate is REACHABLE, not merely correct', () => {
+  // THE FAILURE THIS CATCHES, and it is the WS21/WS26 trap a third time.
+  // `dvrWindowCrossesMidnight()` reads `seekableEnd`. On the play path that
+  // value is STILL NULL when the poll first runs: `renderPlayer` does not call
+  // `updateSeekableState()` and no `timeupdate` has fired yet. So the
+  // predicate answered "no" and yesterday was never requested.
+  //
+  // MEASURED in the browser after the first version of this fix: only
+  // `date=2026-12-06` was fetched, while the DVR window ran from 21:39 on
+  // Dec 5. The fix was correct and never executed.
+  //
+  // A test that only asserts the predicate EXISTS passes in exactly that
+  // state. This one asserts the CALL SITE that runs once the window is known.
+  const upd = fnDecl('updateSeekableState');
+  assert.ok(/fetchDayPlaylist\(/.test(upd),
+    'the day fetch must be re-run from updateSeekableState, or the midnight '
+    + 'gate reads a null window and yesterday is never requested');
+  // And it must sit inside the same once-per-(channel,date) guard as the
+  // schedule re-evaluation, or a 4 Hz listener refetches four times a second.
+  const gateIdx = upd.indexOf('lastWindowGateKey !== key');
+  const callIdx = upd.indexOf('fetchDayPlaylist(');
+  assert.ok(gateIdx !== -1 && callIdx > gateIdx,
+    'the refetch must be inside the lastWindowGateKey guard, not on every tick');
 });
