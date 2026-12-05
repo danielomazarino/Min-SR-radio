@@ -470,10 +470,30 @@ test('episode expanded artwork never borrows a live channel song artwork', () =>
 });
 
 test('stopping live metadata invalidates pending artwork lookups', () => {
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-05 ----------------------
+  // WHAT IT USED TO SAY: `stopNowPlayingPoll()` must contain `artworkSeq += 1`.
+  //
+  // WHY IT CHANGED: WS102 replaced the ONE shared counter with a counter PER
+  // WRITER, because the shared one let the 45 s poll cancel an in-flight seek
+  // lookup -- the cover then stayed blank until the song changed. The
+  // requirement this test protects is unchanged and is asserted at least as
+  // strongly: after a channel or episode transition, EVERY pending artwork
+  // response must be stale, whichever path asked for it. Asserting one counter
+  // would now pass while two of the three writers stayed live.
   const start = APP_JS.indexOf('  function stopNowPlayingPoll() {');
   const end = APP_JS.indexOf('\n  async function fetchNowPlaying', start);
-  assert.ok(APP_JS.slice(start, end).includes('artworkSeq += 1'),
-    'pending iTunes artwork response must be stale after channel/episode transition');
+  const fn = APP_JS.slice(start, end);
+  assert.ok(fn.length > 0, 'the stopNowPlayingPoll slice must not be empty');
+  for (const writer of ['poll', 'playhead', 'episode']) {
+    assert.ok(fn.includes(`artworkSeqByKind.${writer} += 1`),
+      `a pending '${writer}' artwork response must be stale after a channel or `
+      + 'episode transition -- otherwise the old channel\'s cover can land in '
+      + 'the new one');
+  }
+  // And the shared counter must be gone, or the two mechanisms can disagree.
+  assert.ok(!/\bartworkSeq\s*\+=/.test(APP_JS),
+    'the single shared artworkSeq counter must not survive beside the per-writer '
+    + 'ones -- two mechanisms for one guard is the defect class this repo pays for');
 });
 
 test('BUG 1: swipe-to-close on the sheet never covers a scrolling surface', () => {
