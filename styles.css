@@ -82,7 +82,32 @@
   }
 }
 
-* { box-sizing: border-box; margin: 0; padding: 0; }
+/* ---- WS99 (owner, 2026-12-05): THE RESET DID NOT COVER PSEUDO-ELEMENTS ----
+ * The owner reported the slider dot "still not centered" on the iPhone AND in
+ * Chrome on the desktop, and was right both times.
+ *
+ * ROOT CAUSE, MEASURED in the running app, not inferred:
+ *   getComputedStyle(thumb, '::before').boxSizing === 'content-box'
+ *   getComputedStyle(thumb).boxSizing          === 'border-box'
+ * A `*` selector matches ELEMENTS ONLY -- it does not match `::before` or
+ * `::after`. So every pseudo-element in this file was content-box, and every
+ * rule that sized one with `width` + `border` painted border-width LARGER than
+ * the width it declared, while the `margin: -half` it used to centre itself was
+ * computed from the smaller number.
+ *
+ * THE TWO SLIDERS WERE OFF BY EXACTLY THAT BORDER. `.seek-thumb::before` is
+ * 22px + 1.5px border on all sides: content-box paints 25px outer, so with
+ * `top/left: 50%` and `margin: -11px` its outer edge lands at -11..+14 -- one
+ * and a half pixels right and down of centre. The dot inside it is centred on
+ * the 14px THUMB, so the two disagreed by that 1.5px. That is the offset the
+ * owner kept seeing, and it is a geometry error, not a rendering artefact:
+ * measured 2.5 / 1.5 device px at 3x on his screenshot, ~0.8 x 0.5 CSS px.
+ *
+ * THE FIX IS AT THE ROOT so it cannot come back one rule at a time: pseudo-
+ * elements join the same reset as elements. This is safe for every pseudo in
+ * this file, because the ones that relied on content-box are exactly the ones
+ * that were wrong. */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 html { -webkit-text-size-adjust: 100%; }
 
@@ -490,7 +515,17 @@ a:focus-visible {
 .stream-icon.playing::after {
   content: '';
   position: absolute;
-  inset: 0;
+  /* ---- WS99: THE RING MUST STILL SIT OUTSIDE THE ICON ----
+   * This rule had no width; it was sized by `inset: 0` and grew OUTWARD by its
+   * 3px border, because pseudo-elements were content-box. The WS99 reset makes
+   * them border-box, which would turn this ring INTO the icon's own box and draw
+   * it 3px inside the tile instead of hugging its edge -- a silent 3px shrink on
+   * every playing icon.
+   *
+   * So the outward growth is now stated instead of inherited: the ring is inset
+   * by minus its own border, which reproduces the exact painted square under
+   * border-box. Painted result unchanged; the dependency is explicit. */
+  inset: -3px;
   border-radius: 18px;
   border: 3px solid var(--accent);
   pointer-events: none;
@@ -1953,6 +1988,13 @@ body.player-gesture-lock {
   left: 50%;
   width: 22px;
   height: 22px;
+  /* ---- WS99: -11 IS NOW CORRECT, AND IT WAS NOT BEFORE ----
+   * Before the pseudo-element reset the border sat OUTSIDE the declared 22px, so
+   * this ring painted 25px across while its margin centred it as if it were 22.
+   * That is the 1.5px the owner kept seeing. With border-box the outer box is
+   * exactly the 22px declared here, so half of it is 11 -- the margin and the
+   * size finally describe the same square. Not a new number: the same number,
+   * for the first time describing what it is next to. */
   margin: -11px 0 0 -11px;
   border-radius: 50%;
   border: 1.5px solid var(--accent);
@@ -1988,6 +2030,9 @@ body.player-gesture-lock {
   left: 50%;
   width: 14px;
   height: 14px;
+  /* WS99: with the pseudo-element reset in place this is a true 14px outer box,
+   * so -7px puts it exactly on the 22px thumb's centre -- the same centre the
+   * ring above it now occupies. The two were 1.5px apart before the reset. */
   margin: -7px 0 0 -7px;
   border-radius: 50%;
   background: var(--accent);

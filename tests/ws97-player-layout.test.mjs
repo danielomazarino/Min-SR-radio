@@ -355,3 +355,105 @@ test('WS98 3: the grab pill is accent-coloured at rest, and centred', () => {
   assert.ok(!/margin-left:\s*-?[1-9]/.test(grab[0]),
     'no nudge may be introduced -- the geometry was already centred at 0.00px');
 });
+
+// ---------------------------------------------------------------------------
+// WS99 (owner, 2026-12-05): "the slider dot is still not centered", reported on
+// the iPhone AND in Chrome on the desktop, after WS98 had "fixed" it.
+// ---------------------------------------------------------------------------
+//
+// The owner was right both times. WS98 centred the dot on the THUMB, which is
+// correct, and then measured the result through the DOM and believed it. The
+// residual offset was not in the dot's rule at all:
+//
+//   getComputedStyle(thumb, '::before').boxSizing === 'content-box'
+//   getComputedStyle(thumb).boxSizing            === 'border-box'
+//
+// A `*` selector matches ELEMENTS ONLY. It never matched `::before` or `::after`,
+// so every pseudo-element in this stylesheet was content-box, and every rule that
+// sized one with `width` + `border` painted border-width WIDER than declared
+// while the `margin: -half` centring it was computed from the declared number.
+// The 22px slider ring with its 1.5px border painted 25px and sat 1.5px right and
+// down; it drifted away from the dot, which is centred on the 22px thumb.
+
+test('WS99 1: the box-sizing reset covers pseudo-elements, not just elements', () => {
+  // THE FAILURE THIS CATCHES, exactly as it happened: a `*` rule that reads like
+  // a global reset while silently omitting every ::before and ::after. The
+  // symptom is a 1-3px misalignment on every ringed mark in the app, which reads
+  // as "not centred" and is easy to dismiss as a rendering artefact -- it was
+  // dismissed once already.
+  const reset = rules('*, *::before, *::after');
+  assert.equal(reset.length, 1,
+    'the reset must be the grouped selector `*, *::before, *::after`; a bare `*` '
+    + 'does NOT match pseudo-elements and leaves every ring content-box (WS99)');
+  assert.match(reset[0], /box-sizing:\s*border-box/,
+    'pseudo-elements must be border-box too, so a declared width means the painted width');
+  // And the bare-`*`-only form must be gone, or the app carries two contradictory
+  // resets and the next reader believes the wrong one.
+  assert.ok(!/^\*\s*\{\s*box-sizing/m.test(stripComments(STYLES_RAW)),
+    'the old bare `* { box-sizing }` rule must not survive alongside the grouped one');
+});
+
+test('WS99 2: every bordered ring centres itself by half of what it PAINTS', () => {
+  // THE FAILURE THIS CATCHES: a `margin: -half` that is half of the declared
+  // width rather than half of the painted box. Under border-box these are the
+  // same number; under content-box they differ by the border, and the ring lands
+  // off-centre. This asserts the relationship, so it holds whichever box model
+  // applies -- it is the property that was wrong, not a literal.
+  const rings = [
+    ['.seek-thumb::before', 'the slider dot\'s ring'],
+    ['.dvr-step-btn::before', 'the +/-15s circle'],
+    ['.dvr-program-btn::before', 'the skip rounded rectangle'],
+  ];
+  for (const [sel, what] of rings) {
+    const r = rules(sel);
+    assert.equal(r.length, 1, `${what} (${sel}) must have exactly one rule`);
+    const w = Number((r[0].match(/width:\s*([\d.]+)px/) || [])[1]);
+    const border = Number((r[0].match(/border:\s*([\d.]+)px\s+solid/) || [])[1] || 0);
+    const m = r[0].match(/margin:\s*-?([\d.]+)px 0 0 -?([\d.]+)px/);
+    assert.ok(m, `${what} must be centred by a shorthand negative margin`);
+    // The box model that APPLIES to this rule: its own declaration wins over the
+    // reset, so read the rule first. An earlier version of this guard read only
+    // the global reset and reported green when the ring rule carried
+    // `box-sizing: content-box` -- a mutation caught it, and a guard that cannot
+    // see the override is the WS99 defect wearing a test's clothes.
+    const declared = (r[0].match(/box-sizing:\s*(border-box|content-box)/) || [])[1];
+    const reset = (rules('*, *::before, *::after')[0] || '');
+    const borderBox = declared
+      ? declared === 'border-box'
+      : /box-sizing:\s*border-box/.test(reset);
+    assert.ok(!declared || declared === 'border-box',
+      `${what} must not opt out of border-box: a content-box ring paints `
+      + `${border}px wider than it declares on every side, which is the exact `
+      + 'asymmetry the owner reported (WS99)');
+    const painted = borderBox ? w : w + border * 2;
+    assert.equal(Number(m[1]), painted / 2,
+      `${what}: the top margin (${m[1]}px) must be half the PAINTED size `
+      + `(${painted}px = ${w}px width ${borderBox ? 'incl.' : '+'} ${border}px border). `
+      + 'A margin derived from the declared width is the WS99 defect.');
+    assert.equal(m[1], m[2], `${what}: both axes must use the same half`);
+  }
+});
+
+test('WS99 3: the slider dot and its ring share ONE centre', () => {
+  // THE FAILURE THIS CATCHES: they are two separate elements, so they can drift
+  // apart even when each one looks right on its own -- which is precisely what
+  // the owner kept seeing. The dot is centred on the 22px thumb; the ring must
+  // therefore also be 22px across after borders, not 25px.
+  const thumb = rules('.dvr-bar .seek-thumb');
+  assert.equal(thumb.length, 1, 'the DVR thumb must have exactly one rule');
+  const thumbW = Number((thumb[0].match(/width:\s*([\d.]+)px/) || [])[1]);
+  const ring = rules('.seek-thumb::before');
+  const ringW = Number((ring[0].match(/width:\s*([\d.]+)px/) || [])[1]);
+  assert.equal(ringW, thumbW,
+    `the ring (${ringW}px) and the thumb it circles (${thumbW}px) must be the same `
+    + 'size, and border-box is what makes the declared width the painted width');
+
+  // The dot must be a solid accent disc: the owner asked for "fully coloured" and
+  // the --surface halo is what made any residual offset visible.
+  for (const sel of ['.dvr-bar .seek-thumb::after', '.episode-seek-bar .seek-thumb::after']) {
+    const d = rules(sel);
+    assert.equal(d.length, 1, `${sel} must have exactly one rule`);
+    assert.ok(!/border:\s*[1-9]/.test(d[0]),
+      `${sel} must carry no border -- "fully coloured" is the owner's remedy`);
+  }
+});
