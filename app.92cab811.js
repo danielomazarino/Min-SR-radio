@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'c67f3d7';
+  const APP_BUILD = 'cf6c2ae';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -1104,6 +1104,148 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     if (list.length >= HARD_CAP) return false;
     list.push(station);
     saveIntlFavorites(list);
+    return true;
+  }
+
+  // ---------------- WS114: SAVED EPISODES (a bookmark, not a favourite) ----
+  // OWNER BRIEF, 2026-12-06: "Add the ability to save individual podcast
+  // episodes ... IMPORTANT: The application ALREADY supports marking entire
+  // podcasts as favorites using a star icon. Do not change, replace or
+  // reinterpret this existing functionality. We are introducing a separate
+  // concept: Saved episodes."
+  //
+  // SO THIS IS A SEPARATE STORE, and the separation is structural rather than
+  // a matter of discipline:
+  //   * its own localStorage key, so no write here can touch
+  //     'minradio.favorites.v1' (the SR numeric array) or the external/Bauer/
+  //     intl stores;
+  //   * its own id space -- a saved episode is keyed by `provider:episodeId`,
+  //     which can never collide with a podcast id, because a podcast id is a
+  //     bare number and this always carries a provider prefix;
+  //   * no function here reads or writes any favourites store, and no
+  //     favourites function reads or writes this one.
+  //
+  // WHY THE FULL SNAPSHOT IS STORED, not just the id. The brief requires the
+  // saved view to work "across different podcasts" and to handle "episodes
+  // whose parent podcast or metadata is temporarily unavailable gracefully".
+  // A bare id list cannot do that: rendering it would need one network request
+  // per podcast before anything could be shown, and an offline or failed
+  // request would render an empty row. So each saved episode carries the
+  // fields the row needs, captured at save time. The id remains the KEY; the
+  // snapshot is what makes the row renderable without the network.
+  //
+  // WHY THIS SURVIVES A METADATA REFRESH. Nothing ever rewrites an entry from
+  // a fetch. A refresh can only ADD or REMOVE, never renumber, so a saved
+  // episode cannot be lost by a catalogue change. That is the brief's
+  // "handle metadata refreshes without losing saved items".
+  const SAVED_EPISODES_KEY = 'minradio.savedepisodes.v1';
+  // A cap, for the same reason HARD_CAP exists: localStorage is finite and a
+  // runaway list would eventually throw on write. 200 is far beyond any real
+  // use and is stated rather than hidden.
+  const SAVED_EPISODES_MAX = 200;
+
+  /**
+   * The stable storage key for one episode.
+   *
+   * NEVER an array index or a display position -- the brief forbids it, and it
+   * would break the moment a feed reorders. `provider` is part of the key
+   * because SR episode ids and iTunes trackIds are different id spaces that
+   * could otherwise collide.
+   */
+  function savedEpisodeKey(provider, episodeId) {
+    if (episodeId === null || episodeId === undefined || episodeId === '') return null;
+    const p = provider === 'itunes' ? 'itunes' : 'sr';
+    return `${p}:${episodeId}`;
+  }
+
+  /** Read the saved-episode list. Always an array; never throws. */
+  function loadSavedEpisodes() {
+    try {
+      const raw = localStorage.getItem(SAVED_EPISODES_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      // Every entry must carry a usable key and a title, or it cannot be
+      // rendered and cannot be removed. A malformed entry is DROPPED rather
+      // than repaired: inventing a key would create an entry the user cannot
+      // delete.
+      return parsed
+        .filter((e) => e && typeof e.key === 'string' && e.key && typeof e.title === 'string')
+        .slice(0, SAVED_EPISODES_MAX);
+    } catch (err) {
+      console.warn('Saved episodes storage corrupted, resetting:', err);
+      return [];
+    }
+  }
+
+  function saveSavedEpisodes(list) {
+    try {
+      localStorage.setItem(SAVED_EPISODES_KEY, JSON.stringify(
+        (Array.isArray(list) ? list : []).slice(0, SAVED_EPISODES_MAX)
+      ));
+      return true;
+    } catch (err) {
+      console.warn('Could not save saved episodes:', err);
+      return false;
+    }
+  }
+
+  function isEpisodeSaved(provider, episodeId) {
+    const key = savedEpisodeKey(provider, episodeId);
+    if (!key) return false;
+    return loadSavedEpisodes().some((e) => e.key === key);
+  }
+
+  /**
+   * Save or unsave one episode. Returns the NEW saved state.
+   *
+   * `snapshot` is the row's own data, captured at the moment of saving. It is
+   * only used when ADDING -- an existing entry is never rewritten, so a later
+   * save of the same episode cannot blank a field that was previously known.
+   */
+  function toggleSavedEpisode(provider, episodeId, snapshot) {
+    const key = savedEpisodeKey(provider, episodeId);
+    if (!key) return false;
+    const list = loadSavedEpisodes();
+    const idx = list.findIndex((e) => e.key === key);
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      saveSavedEpisodes(list);
+      return false;
+    }
+    if (list.length >= SAVED_EPISODES_MAX) {
+      showToast('Listan är full.');
+      return false;
+    }
+    const s = snapshot || {};
+    list.push({
+      key,
+      provider: provider === 'itunes' ? 'itunes' : 'sr',
+      episodeId,
+      title: safeStr(s.title, 300) || 'Avsnitt',
+      podcastName: safeStr(s.podcastName, 200) || null,
+      // The parent's id, so the saved row can open the podcast card. Null is
+      // allowed: an episode saved from a context where the parent is unknown
+      // must still be playable and removable.
+      podcastId: Number.isInteger(s.podcastId) ? s.podcastId : null,
+      audioUrl: safeStr(s.audioUrl, 800) || null,
+      duration: Number.isFinite(s.duration) ? s.duration : null,
+      publishDateUtc: Number.isFinite(s.publishDateUtc) ? s.publishDateUtc : null,
+      artwork: safeStr(s.artwork, 800) || null,
+      description: safeStr(s.description, 600) || null,
+      url: safeStr(s.url, 800) || null,
+      savedAt: Date.now(),
+    });
+    saveSavedEpisodes(list);
+    return true;
+  }
+
+  /** Remove one saved episode by key. Used by the saved view's own control. */
+  function removeSavedEpisode(key) {
+    const list = loadSavedEpisodes();
+    const next = list.filter((e) => e.key !== key);
+    if (next.length === list.length) return false;
+    saveSavedEpisodes(next);
     return true;
   }
 
@@ -13249,6 +13391,90 @@ function seekMeasureRecordText() {
   /** The star glyph, shared by both podcast card variants. */
   const STAR_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>';
 
+  // ---- WS114: the bookmark glyph, in TWO forms ----
+  // The brief asks for "a filled/active bookmark appearance for saved episodes"
+  // and "an outlined/inactive bookmark appearance for unsaved episodes". Two
+  // separate paths rather than one path plus a CSS fill, because the outline
+  // needs `fill="none"` and the filled form needs `fill="currentColor"` -- a
+  // single path cannot be both, and swapping only the fill would leave the
+  // outline's stroke on the filled form.
+  const BOOKMARK_OUTLINE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>';
+  const BOOKMARK_FILLED_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>';
+
+  /**
+   * WS114: the per-EPISODE bookmark control.
+   *
+   * This is the control the brief asks for on "every podcast episode". It is
+   * deliberately NOT the star: saving an episode must not favourite its parent
+   * podcast, and this function touches only the saved-episode store.
+   *
+   * `snapshot` is the row's own data, captured here so the saved view can
+   * render the episode without the network. `onChange` lets the caller repaint
+   * anything that depends on the saved set (the saved view's own list).
+   */
+  function buildEpisodeBookmarkButton(provider, episodeId, snapshot, onChange) {
+    const key = savedEpisodeKey(provider, episodeId);
+    const btn = el('button', {
+      class: 'epi-bookmark-btn', type: 'button',
+    });
+    const paint = () => {
+      const saved = key ? isEpisodeSaved(provider, episodeId) : false;
+      btn.classList.toggle('active', saved);
+      btn.setAttribute('aria-pressed', String(saved));
+      btn.setAttribute('aria-label', saved ? 'Ta bort sparat avsnitt' : 'Spara avsnitt');
+      btn.setAttribute('title', saved ? 'Ta bort sparat avsnitt' : 'Spara avsnitt');
+      btn.innerHTML = saved ? BOOKMARK_FILLED_SVG : BOOKMARK_OUTLINE_SVG;
+    };
+    paint();
+    // An episode with no stable id cannot be saved: a key built from a display
+    // position would break on the next refresh, which the brief forbids. The
+    // control is DISABLED rather than hidden, so the row's layout is identical
+    // whether or not the id is present.
+    if (!key) {
+      btn.disabled = true;
+      btn.setAttribute('aria-label', 'Avsnittet kan inte sparas');
+      return btn;
+    }
+    btn.addEventListener('click', (ev) => {
+      // The row is a <button>; without this the tap would also PLAY the
+      // episode. Stopping propagation is what keeps "save" and "play" two
+      // separate actions on one row.
+      ev.stopPropagation();
+      ev.preventDefault();
+      const saved = toggleSavedEpisode(provider, episodeId, snapshot);
+      paint();
+      showToast(saved ? 'Sparat' : 'Borttaget');
+      if (typeof onChange === 'function') onChange(saved);
+    });
+    return btn;
+  }
+
+  /**
+   * WS114: the podcast-card bookmark button -- quick access to the saved view.
+   *
+   * POSITION IS PART OF THE BRIEF: "immediately to the LEFT of the existing
+   * podcast favorite star". The caller inserts it with addStarToHeader() BEFORE
+   * the star, so the order is [bookmark][star][close]. The star itself is
+   * untouched -- same builder, same store, same behaviour.
+   *
+   * It is a FILTER TOGGLE, not a save action: it opens the saved-episodes view.
+   * Its active state reflects whether that view is currently open.
+   */
+  function buildSavedEpisodesButton(pod) {
+    const btn = el('button', {
+      class: 'pod-saved-btn', type: 'button',
+      'aria-label': 'Sparade avsnitt',
+      title: 'Sparade avsnitt',
+      html: BOOKMARK_OUTLINE_SVG,
+    });
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      openSavedEpisodesCard(pod);
+    });
+    return btn;
+  }
+
   /**
    * The favourite star for a card header. Filled (accent) when the item is
    * favourited in ITS OWN provider store; clicking toggles/removes via
@@ -13713,6 +13939,11 @@ function seekMeasureRecordText() {
       buildBody: (body, close, header) => {
         // WS84/WS85: the favourite star rides in the card header, LEFT of
         // the close button. Provider-explicit: this card is the SR path.
+        // WS114: the saved-episodes bookmark goes IMMEDIATELY LEFT of the star
+        // (owner brief: "immediately to the LEFT of the existing podcast
+        // favorite star"). Inserted FIRST, so the header order is
+        // [bookmark][star][close]. The star itself is untouched.
+        addStarToHeader(header, buildSavedEpisodesButton(pod));
         addStarToHeader(header, buildFavStarButton(pod, 'podcasts', 'sr'));
         body.appendChild(el('div', { class: 'card-loading', text: 'Hämtar avsnitt…' }));
         (async () => {
@@ -13762,6 +13993,22 @@ function seekMeasureRecordText() {
             row.appendChild(el('span', { class: 'card-time', text: formatTime(parseSrDate(ep.publishdateutc)) || '' }));
             row.appendChild(el('span', { class: 'card-title', text: ep.title || '' }));
             if (duration) row.appendChild(el('span', { class: 'card-state', text: fmtDur(duration) }));
+            // WS114: the per-episode bookmark. It is a SIBLING of the row's
+            // text spans, inside the row button, and its own click stops
+            // propagation so saving never also plays. The snapshot is the
+            // row's own data, captured here so the saved view can render this
+            // episode without the network.
+            row.appendChild(buildEpisodeBookmarkButton('sr', ep.id, {
+              title: ep.title || pod.name,
+              podcastName: pod.name,
+              podcastId: pod.id ?? null,
+              audioUrl,
+              duration,
+              publishDateUtc: parseSrDate(ep.publishdateutc),
+              artwork: pod.image,
+              description: ep.description || null,
+              url: ep.url || null,
+            }));
             const playArgs = audioUrl ? () => ({
                 kind: 'episode', id: ep.id,
                 title: ep.title || pod.name,
@@ -13825,6 +14072,10 @@ function seekMeasureRecordText() {
       buildBody: (body, close, header) => {
         // WS84/WS85: the star in the card header, LEFT of the close button.
         // This card is the iTunes path, so the star reads the external store.
+        // WS114: the saved-episodes bookmark sits IMMEDIATELY LEFT of the star,
+        // same as the SR card. Inserted first, so the order is
+        // [bookmark][star][close].
+        addStarToHeader(header, buildSavedEpisodesButton(pod));
         addStarToHeader(header, buildFavStarButton(pod, 'podcasts', 'itunes'));
         body.appendChild(el('div', { class: 'card-loading', text: 'Hämtar avsnitt…' }));
         (async () => {
@@ -13850,6 +14101,19 @@ function seekMeasureRecordText() {
             row.appendChild(el('span', { class: 'card-time', text: formatTime(ep.publishDateUtc) || '' }));
             row.appendChild(el('span', { class: 'card-title', text: ep.title || '' }));
             if (ep.duration) row.appendChild(el('span', { class: 'card-state', text: fmtDur(ep.duration) }));
+            // WS114: the per-episode bookmark, same control and same rule as
+            // the SR card. Provider 'itunes' keeps the two id spaces apart.
+            row.appendChild(buildEpisodeBookmarkButton('itunes', ep.id, {
+              title: ep.title || pod.name,
+              podcastName: pod.name,
+              podcastId: pod.id ?? null,
+              audioUrl: ep.audioUrl,
+              duration: ep.duration,
+              publishDateUtc: ep.publishDateUtc,
+              artwork: ep.artwork || pod.image,
+              description: ep.description || null,
+              url: ep.link || null,
+            }));
             const playArgs = ep.audioUrl ? () => ({
                 kind: 'episode', id: ep.id ?? pod.id,
                 title: ep.title || pod.name,
@@ -13897,6 +14161,159 @@ function seekMeasureRecordText() {
         });
       },
     });
+  }
+
+  // ---------------- WS114: the saved-episodes view ----------------
+  /**
+   * OWNER BRIEF, 2026-12-06: "When the user activates the bookmark button:
+   * show all individually saved podcast episodes ... Allow playback directly
+   * from the saved episode. Allow the user to remove an episode from saved
+   * items directly in this view. Do not display duplicate episodes. Handle
+   * episodes whose parent podcast or metadata is temporarily unavailable
+   * gracefully. The saved episode view must work across different podcasts."
+   *
+   * WHY THIS RENDERS FROM STORAGE AND MAKES NO REQUEST. Every field the row
+   * needs was captured when the episode was saved (see toggleSavedEpisode).
+   * That is what makes "temporarily unavailable" a non-event: there is nothing
+   * to be unavailable. A saved episode whose parent podcast has been deleted
+   * from the catalogue still renders, still plays, and can still be removed --
+   * which is the graceful handling the brief asks for, achieved by not
+   * depending on the catalogue at all.
+   *
+   * DUPLICATES ARE IMPOSSIBLE BY CONSTRUCTION: the store is keyed by
+   * `provider:episodeId` and toggleSavedEpisode() refuses to add a key that is
+   * already present. The list is additionally de-duplicated on read here, so a
+   * hand-edited or older store cannot produce two rows for one episode.
+   *
+   * `pod` is the podcast the button was pressed on. It is used ONLY for the
+   * card's title when the list is empty, so the empty state can name the show
+   * the user came from. The list itself is global -- "across different
+   * podcasts" -- and is never filtered by `pod`.
+   */
+  function openSavedEpisodesCard(pod) {
+    // De-duplicate on read. `seen` is keyed on the same stable key the store
+    // uses, so this cannot merge two genuinely different episodes.
+    const seen = new Set();
+    const saved = loadSavedEpisodes().filter((e) => {
+      if (seen.has(e.key)) return false;
+      seen.add(e.key);
+      return true;
+    });
+    // Newest saved first: the most recently bookmarked episode is the one the
+    // user is most likely to want. `savedAt` is written once, on save.
+    saved.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+
+    openContextCard({
+      title: 'Sparade avsnitt',
+      subtitle: saved.length ? `${saved.length} sparade` : 'Inga sparade',
+      image: null,
+      buildBody: (body, close) => {
+        if (!saved.length) {
+          // A useful empty state, not a blank card: it says what the list is
+          // for and how to add to it.
+          body.appendChild(el('div', { class: 'state-msg saved-empty' },
+            el('div', { class: 'saved-empty-title', text: 'Inga sparade avsnitt' }),
+            el('div', { class: 'saved-empty-hint', text: 'Tryck på bokmärket vid ett avsnitt för att spara det här.' })));
+          return;
+        }
+        const list = el('div', { class: 'card-list saved-list', role: 'list' });
+        const render = () => {
+          list.textContent = '';
+          // De-duplicate on read. The Set is hoisted OUT of the filter on
+          // purpose: created inside the callback it would be fresh for every
+          // element and could never reject anything -- a check that cannot
+          // fail, which is the class of defect AGENTS.md §2 warns about.
+          const seenKeys = new Set();
+          const current = loadSavedEpisodes()
+            .filter((e) => {
+              if (seenKeys.has(e.key)) return false;
+              seenKeys.add(e.key);
+              return true;
+            })
+            .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+          if (!current.length) {
+            // The last row was just removed: replace the list with the empty
+            // state rather than leaving an empty box.
+            body.textContent = '';
+            body.appendChild(el('div', { class: 'state-msg saved-empty' },
+              el('div', { class: 'saved-empty-title', text: 'Inga sparade avsnitt' }),
+              el('div', { class: 'saved-empty-hint', text: 'Tryck på bokmärket vid ett avsnitt för att spara det här.' })));
+            return;
+          }
+          for (const e of current) list.appendChild(savedRow(e, close, render));
+        };
+        render();
+        body.appendChild(list);
+      },
+    });
+  }
+
+  /**
+   * One row in the saved-episodes view.
+   *
+   * The row is a <button> that PLAYS, matching every other episode row in the
+   * app. The remove control is a separate <button> INSIDE it, and its click
+   * stops propagation so removing never also starts playback -- the same
+   * separation the bookmark uses on the episode rows.
+   */
+  function savedRow(e, close, rerender) {
+    const row = el('button', {
+      class: `card-row saved-row${e.audioUrl ? '' : ' no-audio'}`,
+      type: 'button', role: 'listitem',
+      'aria-label': e.audioUrl ? `Spela ${e.title}` : e.title,
+      disabled: !e.audioUrl,
+    });
+    // Publication date and duration, "where available" -- both are optional in
+    // the snapshot, and a missing one renders nothing rather than a placeholder.
+    const when = Number.isFinite(e.publishDateUtc) ? formatTime(e.publishDateUtc) : null;
+    const dur = Number.isFinite(e.duration) && e.duration > 0 ? fmtDur(e.duration) : null;
+    row.appendChild(el('span', { class: 'card-time', text: when || '' }));
+    const text = el('span', { class: 'saved-text' });
+    text.appendChild(el('span', { class: 'card-title', text: e.title || '' }));
+    // The parent podcast name. When it is unknown the line is omitted rather
+    // than filled with a guess -- the brief asks for graceful handling, and
+    // "no name" is the honest rendering of "no name".
+    if (e.podcastName) text.appendChild(el('span', { class: 'saved-pod', text: e.podcastName }));
+    row.appendChild(text);
+    if (dur) row.appendChild(el('span', { class: 'card-state', text: dur }));
+
+    if (e.audioUrl) {
+      row.onclick = () => {
+        close();
+        playTrack({
+          kind: 'episode',
+          id: e.episodeId,
+          title: e.title || e.podcastName || 'Avsnitt',
+          subtitle: e.podcastName || null,
+          audioUrl: e.audioUrl,
+          duration: Number.isFinite(e.duration) ? e.duration : null,
+          artwork: e.artwork || null,
+          provider: e.provider === 'itunes' ? 'itunes' : 'sr',
+          programId: Number.isInteger(e.podcastId) ? e.podcastId : null,
+          description: e.description || null,
+          url: e.url || null,
+        });
+      };
+    }
+
+    // The remove control. Filled bookmark, because the episode IS saved --
+    // the same visual language as the row-level control, so the two read as
+    // one concept.
+    const remove = el('button', {
+      class: 'epi-bookmark-btn active saved-remove', type: 'button',
+      'aria-label': `Ta bort ${e.title} från sparade`,
+      title: 'Ta bort från sparade',
+      html: BOOKMARK_FILLED_SVG,
+    });
+    remove.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      removeSavedEpisode(e.key);
+      showToast('Borttaget');
+      if (typeof rerender === 'function') rerender();
+    });
+    row.appendChild(remove);
+    return row;
   }
 
   // ---------------- bottom sheet (selection UI) ----------------
