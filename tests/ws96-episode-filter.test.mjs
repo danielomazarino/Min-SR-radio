@@ -256,7 +256,8 @@ test('WS96: the box is mounted ABOVE the list, inside the card body', () => {
 function makeSrCardWorld({ episodes, onFetch }) {
   const factory = new Function('deps', `
     const { document, apiFetch, openContextCard, addStarToHeader,
-            buildFavStarButton, addLongPress, openEpisodeInfoCard, playTrack } = deps;
+            buildFavStarButton, addLongPress, openEpisodeInfoCard, playTrack,
+            buildSavedEpisodesButton, buildEpisodeBookmarkButton } = deps;
     ${grab('el')}
     ${grab('foldForSearch')}
     ${grab('mountEpisodeFilter')}
@@ -269,12 +270,22 @@ function makeSrCardWorld({ episodes, onFetch }) {
     ${grab('openPodcastCard')}
     return { openPodcastCard };
   `);
+  // The fake document is created ONCE and shared, so the stubs below can build
+  // real fake elements from it.
+  const doc = makeDocument();
   return factory({
-    document: makeDocument(),
+    document: doc,
     apiFetch: onFetch,
     openContextCard: (cfg) => { makeSrCardWorld.last = cfg; },
     addStarToHeader: () => {},
     buildFavStarButton: () => null,
+    // WS114: the card now also builds the saved-episodes bookmark and the
+    // per-episode bookmark. Injected as stubs for the same reason the star
+    // is: this harness tests the CARD's structure, not the controls. They
+    // return a real fake ELEMENT rather than null, because the card appends
+    // them to a row and this fake DOM does not skip null children.
+    buildSavedEpisodesButton: () => doc.createElement('button'),
+    buildEpisodeBookmarkButton: () => doc.createElement('button'),
     addLongPress: () => {},
     openEpisodeInfoCard: () => {},
     playTrack: () => {},
@@ -408,7 +419,8 @@ test('WS96: the iTunes card asks for the card limit, and the cache key carries i
 test('WS96: the iTunes card mounts the filter over its rows', async () => {
   const factory = new Function('deps', `
     const { document, extEpisodes, openContextCard, addStarToHeader,
-            buildFavStarButton, addLongPress, openEpisodeInfoCard, playTrack } = deps;
+            buildFavStarButton, addLongPress, openEpisodeInfoCard, playTrack,
+            buildSavedEpisodesButton, buildEpisodeBookmarkButton } = deps;
     ${grab('el')}
     ${grab('foldForSearch')}
     ${grab('mountEpisodeFilter')}
@@ -424,19 +436,26 @@ test('WS96: the iTunes card mounts the filter over its rows', async () => {
   ];
   let cfg = null;
   const limits = [];
+  const doc = makeDocument();
   const world = factory({
-    document: makeDocument(),
+    document: doc,
     extEpisodes: async (id, limit) => { limits.push(limit); return eps; },
     openContextCard: (c) => { cfg = c; },
     addStarToHeader: () => {},
     buildFavStarButton: () => null,
+    // WS114: the card now also builds the saved-episodes bookmark and the
+    // per-episode bookmark. Injected as stubs for the same reason the star
+    // is: this harness tests the CARD's structure, not the controls. They
+    // return a real fake ELEMENT rather than null, because the card appends
+    // them to a row and this fake DOM does not skip null children.
+    buildSavedEpisodesButton: () => doc.createElement('button'),
+    buildEpisodeBookmarkButton: () => doc.createElement('button'),
     addLongPress: () => {},
     openEpisodeInfoCard: () => {},
     playTrack: () => {},
   });
   world.openExternalPodcastCard({ id: 308339623, name: 'P3 Dokumentär', provider: 'itunes' });
   assert.ok(cfg, 'the external card must open a context card');
-  const doc = makeDocument();
   const body = doc.createElement('div');
   body.className = 'card-body';
   cfg.buildBody(body, () => {}, doc.createElement('div'));
