@@ -663,3 +663,98 @@ test('WS111 5: the cover is taken from a release that HAS one', () => {
   assert.ok(/x\.score >= 90/.test(body),
     'a low-confidence MusicBrainz match must be rejected');
 });
+
+// ---- WS112 (owner, 2026-12-06): THE SONG WAS AN HOUR OFF ----
+// OWNER: "check why the attached song comes up around 01:41 on P3. it is not
+// playing anywhere near the timestamp."
+//
+// MEASURED, and this is the whole defect. SR splits a long programme into
+// HOURLY schedule entries that all carry the SAME `episodeid`:
+//     00:02 -> 01:00  epId 2864594  Musikhjälpen
+//     01:02 -> 02:00  epId 2864594  Musikhjälpen
+// The ondemand track list is relative to the EPISODE's true start (00:02), but
+// the code anchored it to the slice CONTAINING the playhead (01:02) -- a +1 h
+// shift. Measured at playhead 01:41: ondemand says Snowman at relative
+// 00:38:10, SR says Snowman played 00:40:10, and the app showed 01:40:10.
+// Popitop, which SR says played 01:40:55, was anchored to 02:38:55 and was
+// therefore never a candidate.
+//
+// These guards are BEHAVIOURAL where they can be: the anchor rule is extracted
+// from the real source and EXECUTED against the real schedule shape, because a
+// source-text assertion cannot tell a correct anchor from a plausible one.
+
+test('WS112 1: the track anchor is the EPISODE start, not the hourly slice', () => {
+  // THE FAILURE THIS CATCHES: anchoring to `entry.startMs` (the slice that
+  // contains the playhead). That is the shipped defect, and it is invisible in
+  // a single-entry programme -- which is why it survived until a programme was
+  // split across midnight.
+  const body = fnDecl('resolveSeekTracksFromSr');
+  assert.ok(/const episodeStartMs = schedule\.reduce\(/.test(body),
+    'the anchor must be derived from the schedule, not taken from the '
+    + 'containing entry');
+  assert.ok(/e\.episodeId === entry\.episodeId/.test(body),
+    'the anchor must be the earliest entry carrying THIS episode id');
+  assert.ok(/Math\.min\(min, e\.startMs\)/.test(body),
+    'the anchor must be the MINIMUM start among the episode\'s entries');
+  // The entries must be built from the episode anchor. Asserted positively:
+  // a negative check for `entry.startMs` would pass if the line were deleted.
+  assert.ok(/stopMs = episodeStartMs \+ e \* 1000;/.test(body),
+    'track END must be anchored to the episode start');
+  assert.ok(/startMs: episodeStartMs \+ s \* 1000/.test(body),
+    'track START must be anchored to the episode start');
+  assert.ok(!/entry\.startMs \+ s \* 1000/.test(body),
+    'the containing slice must not be used as the anchor anywhere');
+});
+
+test('WS112 2: the anchor rule, EXECUTED, puts Snowman at 00:40 not 01:40', () => {
+  // The real schedule shape, measured from SR on 2026-12-06 for P3.
+  const schedule = [
+    { startMs: Date.parse('2026-12-06T00:02:00+01:00'), endMs: Date.parse('2026-12-06T01:00:00+01:00'), episodeId: 2864594, title: 'Musikhjälpen' },
+    { startMs: Date.parse('2026-12-06T01:02:00+01:00'), endMs: Date.parse('2026-12-06T02:00:00+01:00'), episodeId: 2864594, title: 'Musikhjälpen' },
+    { startMs: Date.parse('2026-12-06T02:02:00+01:00'), endMs: Date.parse('2026-12-06T03:00:00+01:00'), episodeId: 2864594, title: 'Musikhjälpen' },
+    { startMs: Date.parse('2026-12-06T03:02:00+01:00'), endMs: Date.parse('2026-12-06T04:00:00+01:00'), episodeId: 2864595, title: 'Musikhjälpen' },
+  ];
+  // The playhead at 01:41 falls in the SECOND slice -- that is the entry the
+  // old code anchored to, and the reason the song was an hour late.
+  const entry = schedule[1];
+  // The EXACT expression shipped in app.js, extracted from the source so this
+  // test cannot drift from the implementation.
+  const body = fnDecl('resolveSeekTracksFromSr');
+  const expr = /const episodeStartMs = (schedule\.reduce\([\s\S]*?entry\.startMs\));/.exec(body);
+  assert.ok(expr, 'the anchor expression must be extractable from the real source');
+  // eslint-disable-next-line no-new-func
+  const anchorOf = new Function('schedule', 'entry', `return ${expr[1]};`);
+  const anchor = anchorOf(schedule, entry);
+
+  assert.equal(anchor, schedule[0].startMs,
+    'the anchor must be the FIRST slice of the episode (00:02), not the '
+    + 'containing slice (01:02)');
+  // The measured ondemand relative time for Snowman.
+  const snowmanRelS = 38 * 60 + 10; // 00:38:10
+  const snowmanWall = new Date(anchor + snowmanRelS * 1000);
+  assert.equal(snowmanWall.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' }),
+    '00:40',
+    'Snowman must land at 00:40, which is what SR published');
+  // And the song that WAS playing at 01:41 must now be reachable.
+  const popitopRelS = 98 * 60 + 55; // 01:38:55
+  const popitopWall = new Date(anchor + popitopRelS * 1000);
+  assert.equal(popitopWall.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' }),
+    '01:40',
+    'Popitop must land at 01:40, so a playhead at 01:41 can resolve it');
+});
+
+test('WS112 3: a programme that is NOT split is unaffected', () => {
+  // The fix must not move the common case. One entry per episode: the earliest
+  // entry IS the containing entry, so the anchor is unchanged.
+  const schedule = [
+    { startMs: Date.parse('2026-12-06T10:00:00+01:00'), endMs: Date.parse('2026-12-06T11:00:00+01:00'), episodeId: 111, title: 'A' },
+    { startMs: Date.parse('2026-12-06T11:00:00+01:00'), endMs: Date.parse('2026-12-06T12:00:00+01:00'), episodeId: 222, title: 'B' },
+  ];
+  const entry = schedule[1];
+  const body = fnDecl('resolveSeekTracksFromSr');
+  const expr = /const episodeStartMs = (schedule\.reduce\([\s\S]*?entry\.startMs\));/.exec(body);
+  // eslint-disable-next-line no-new-func
+  const anchorOf = new Function('schedule', 'entry', `return ${expr[1]};`);
+  assert.equal(anchorOf(schedule, entry), entry.startMs,
+    'an unsplit programme must anchor to its own start, exactly as before');
+});

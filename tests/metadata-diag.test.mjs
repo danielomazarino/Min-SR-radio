@@ -5221,8 +5221,19 @@ test('WS26 Part 3: a failed episode lookup leaves the POLLED timeline intact', a
     'a superseded lookup must return without merging');
   // A relativeEndTime that is missing must NOT be invented -- guessing an end
   // would create overlapping ranges and a title that shows in the wrong place.
-  assert.ok(/if \(e != null\) stopMs = entry\.startMs \+ e \* 1000;\s*else continue;/.test(RESOLVE),
+  //
+  // WS112 RESTATEMENT (AGENTS.md §7b, SUPERSEDED). The property is UNCHANGED:
+  // a track with no end is skipped, never given an invented end. What changed
+  // is the ANCHOR -- WS112 measured that the ondemand track list is relative to
+  // the EPISODE's true start, not to the hourly schedule slice containing the
+  // playhead (SR splits a long programme into hourly entries sharing one
+  // episodeid, so the old anchor put every song an hour late). The assertion is
+  // therefore restated on `episodeStartMs` and is STRONGER than before: it now
+  // pins the anchor as well as the skip, and it fails if the old anchor returns.
+  assert.ok(/if \(e != null\) stopMs = episodeStartMs \+ e \* 1000;\s*else continue;/.test(RESOLVE),
     'a track with no end must be skipped, not given an invented end');
+  assert.ok(!/stopMs = entry\.startMs \+ e \* 1000/.test(RESOLVE),
+    'the containing schedule slice must not be used as the track anchor');
   // The cache must store the EMPTY result too, or a talk programme would be
   // re-requested on every seek -- the wasteful outcome the cache exists to stop.
   const FETCH = (() => {
