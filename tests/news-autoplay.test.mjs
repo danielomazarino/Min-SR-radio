@@ -135,10 +135,10 @@ test('newsAutoplayQueue has exactly one writer and one clearer', () => {
 // environment. The functions are extracted verbatim from app.js; the stubs
 // stand in for the module-scope state they read (loadNewsAutoplay,
 // loadNewsCount, state.news, state.current, newsAutoplayQueue, playNews).
-function loadSequenceHarness({ autoplay, count, news, current, playNews }) {
+function loadSequenceHarness({ autoplay, count, news, current, playNewsTrack, resolveNewsAudio }) {
   const canary = { start: 0, advance: 0, played: [] };
   const factory = new Function(
-    'loadNewsAutoplay', 'loadNewsCount', 'state', 'playNews', 'canary', `
+    'loadNewsAutoplay', 'loadNewsCount', 'state', 'playNewsTrack', 'resolveNewsAudio', 'canary', `
     let newsAutoplayQueue = null;
     ${grab('clearNewsSequence')}
     ${grab('startNewsSequence')}
@@ -152,7 +152,12 @@ function loadSequenceHarness({ autoplay, count, news, current, playNews }) {
     };
   `);
   const state = { news, current: current ?? null };
-  const play = (item) => { canary.played.push(item.id); playNews(item); };
+  // WS115: the queue is built from CANDIDATES (audioDbId) because the URL is
+  // resolved lazily. The harness fixture gives every candidate an audioUrl,
+  // so advance takes the synchronous "already resolved" path and the resolver
+  // stub is never reached; that keeps the arithmetic under test unchanged.
+  const track = (item) => { canary.played.push(item.id); (playNewsTrack || (() => {}))(item); };
+  const resolve = resolveNewsAudio || (async (item) => item.audioUrl || null);
   // canary and state are attached INSIDE the factory so the returned object
   // keeps its queue accessor. Spreading the factory result ({...h}) would
   // evaluate `h.queue` once and copy it as a plain data property — writes to
@@ -163,17 +168,22 @@ function loadSequenceHarness({ autoplay, count, news, current, playNews }) {
     () => autoplay,
     () => count,
     state,
-    play,
+    track,
+    resolve,
     canary,
   );
   return h;
 }
 
+// A candidate is an item the feed marked with a clip id. The text-only flash
+// (id 7) has NO clip id and must never be queued. Every other item also
+// carries an audioUrl so advance takes the synchronous path.
 const NEWS_FIXTURE = [
-  { id: 1, audioUrl: 'u1' }, { id: 2, audioUrl: 'u2' }, { id: 3, audioUrl: 'u3' },
-  { id: 4, audioUrl: 'u4' }, { id: 5, audioUrl: 'u5' }, { id: 6, audioUrl: 'u6' },
-  { id: 7, audioUrl: null }, // a text-only flash: never part of a sequence
-  { id: 8, audioUrl: 'u8' },
+  { id: 1, audioDbId: 'd1', audioUrl: 'u1' }, { id: 2, audioDbId: 'd2', audioUrl: 'u2' },
+  { id: 3, audioDbId: 'd3', audioUrl: 'u3' }, { id: 4, audioDbId: 'd4', audioUrl: 'u4' },
+  { id: 5, audioDbId: 'd5', audioUrl: 'u5' }, { id: 6, audioDbId: 'd6', audioUrl: 'u6' },
+  { id: 7, audioDbId: null, audioUrl: null }, // a text-only flash: never queued
+  { id: 8, audioDbId: 'd8', audioUrl: 'u8' },
 ];
 
 test('CANARY: the harness executes the functions extracted from app.js', () => {
@@ -239,7 +249,7 @@ test('manual mode never builds a sequence and clears a stale one', () => {
 
 test('an unknown item builds no sequence', () => {
   const h = loadSequenceHarness({ autoplay: true, count: 4, news: NEWS_FIXTURE });
-  assert.equal(h.start({ id: 4242, audioUrl: 'x' }), null);
+  assert.equal(h.start({ id: 4242, audioDbId: 'dx' }), null);
 });
 
 // ---------------------------------------------------------------------------
@@ -249,7 +259,7 @@ test('an unknown item builds no sequence', () => {
 test('advance plays the next clip in order and only on a normal finish', () => {
   const h = loadSequenceHarness({
     autoplay: true, count: 4, news: NEWS_FIXTURE,
-    playNews: () => { /* stub: the real one goes through toggleTrack */ },
+    playNewsTrack: () => { /* stub: the real one goes through toggleTrack */ },
   });
   h.start(NEWS_FIXTURE[0]);
   // In the real app the `ended` event fires while the clip is still
@@ -265,7 +275,7 @@ test('advance plays the next clip in order and only on a normal finish', () => {
 test('the sequence ends at the limit and leaves the player in its normal state', () => {
   const h = loadSequenceHarness({
     autoplay: true, count: 3, news: NEWS_FIXTURE,
-    playNews: () => {},
+    playNewsTrack: () => {},
   });
   h.start(NEWS_FIXTURE[0]); // queue = [1, 2, 3]
   h.state.current = NEWS_FIXTURE[0];
@@ -281,7 +291,7 @@ test('the sequence ends at the limit and leaves the player in its normal state',
 test('the sequence ends at the end of the list without wrapping', () => {
   const h = loadSequenceHarness({
     autoplay: true, count: 20, news: NEWS_FIXTURE,
-    playNews: () => {},
+    playNewsTrack: () => {},
   });
   h.start(NEWS_FIXTURE[7]); // the last playable clip
   h.state.current = NEWS_FIXTURE[7];
@@ -293,7 +303,7 @@ test('the sequence ends at the end of the list without wrapping', () => {
 test('a failed advance clears the queue and starts nothing', () => {
   const h = loadSequenceHarness({
     autoplay: true, count: 4, news: NEWS_FIXTURE,
-    playNews: () => { throw new Error('playback rejected'); },
+    playNewsTrack: () => { throw new Error('playback rejected'); },
   });
   h.start(NEWS_FIXTURE[0]);
   h.state.current = NEWS_FIXTURE[0];
@@ -307,7 +317,7 @@ test('a failed advance clears the queue and starts nothing', () => {
 test('a queue-less advance is a no-op (autoplay turned off mid-playback)', () => {
   const h = loadSequenceHarness({
     autoplay: true, count: 4, news: NEWS_FIXTURE,
-    playNews: () => {},
+    playNewsTrack: () => {},
   });
   h.start(NEWS_FIXTURE[0]);
   h.queue = null; // the user toggled autoplay off: the click handler cleared it
@@ -339,10 +349,15 @@ test('the ended listener advances the sequence; pause and play never do', () => 
     'a successful advance must return before the pause/play repaint path');
 });
 
-test('playNews is the only entry that builds a sequence, and only for news', () => {
-  const pn = grab('playNews');
-  assert.ok(pn.includes('startNewsSequence(item)'),
-    'playNews must decide the sequence where "came from Nyheter" is knowable');
+test('playNewsTrack is the only entry that builds a sequence, and only for news', () => {
+  // WS115 RESTATED (not weakened): the single handoff that both the tap and
+  // the autoplay path use is playNewsTrack, so the sequence is decided there.
+  // The property is unchanged -- exactly one news entry builds a sequence.
+  const pt = grab('playNewsTrack');
+  assert.ok(pt.includes('startNewsSequence(item)'),
+    'playNewsTrack must decide the sequence where "came from Nyheter" is knowable');
+  assert.ok(grab('playNews').includes('playNewsTrack(item)'),
+    'playNews must route through the single handoff');
   // Podcast and radio paths must not build sequences.
   const pp = grab('playPodcast');
   const px = grab('playExternalPodcast');
@@ -423,11 +438,15 @@ test('podcast and radio playback are untouched by the sequence', () => {
   const callers = [...src.matchAll(/advanceNewsSequence\(\)/g)].length;
   assert.equal(callers, 2,
     'advanceNewsSequence must be called only from the ended listener and its own body');
-  // The existing news row behaviour is unchanged: same click handler, same
-  // reader branch, same labels.
+  // WS115 RESTATED: the reader branch now keys on the clip id (the URL is
+  // lazy), and the player handoff moved to playNewsTrack. Both properties --
+  // a text flash opens the reader, a playable clip uses the existing player --
+  // are asserted at least as strongly.
   const pn = grab('playNews');
-  assert.ok(pn.includes('if (!item.audioUrl)'), 'the no-audio reader branch must survive');
+  assert.ok(pn.includes('if (!item.audioDbId)'), 'the text-flash reader branch must survive');
   assert.ok(pn.includes('openArticle(item)'), 'a non-playable item still opens the reader');
-  assert.ok(pn.includes('toggleTrack({'), 'a playable item still goes to the existing player');
-  assert.ok(pn.includes('isNewsBroadcast: true'), 'the news-broadcast mark must survive');
+  assert.ok(pn.includes('playNewsTrack(item)'), 'a resolved item goes to the shared handoff');
+  const pt = grab('playNewsTrack');
+  assert.ok(pt.includes('toggleTrack({'), 'a playable item still goes to the existing player');
+  assert.ok(pt.includes('isNewsBroadcast: true'), 'the news-broadcast mark must survive');
 });

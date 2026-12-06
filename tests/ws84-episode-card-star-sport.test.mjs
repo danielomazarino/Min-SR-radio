@@ -180,7 +180,7 @@ test('Alla flashar fetches both feeds and merges them newest-first', async () =>
   const asyncFn = fn.replace(/^  /gm, '');
   const factory = new Function('deps', `
     const { localStorage, fetch, NEWS_FEEDS, NEWS_FEED_KEY, FETCH_TIMEOUT_MS,
-      unescapeXml, stripTags, textToParagraphs, newsClipDbId, newsAudioUrl } = deps;
+      unescapeXml, stripTags, textToParagraphs, newsClipDbId, newsImageUuid } = deps;
     ${grab('loadNewsFeed').replace(/^  /gm, '')}
     ${asyncFn}
     return { fetchNewsFlashes };
@@ -212,7 +212,7 @@ test('Alla flashar fetches both feeds and merges them newest-first', async () =>
     stripTags: (s) => String(s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
     textToParagraphs: () => ['En lagom lång ingress för testet.'],
     newsClipDbId: () => null,
-    newsAudioUrl: () => null,
+    newsImageUuid: () => null,
   });
   const items = await world.fetchNewsFlashes(4);
   assert.deepEqual(calls, ['https://example.test/ekot', 'https://example.test/sport'],
@@ -227,7 +227,7 @@ test('Alla flashar still shows the other source when one feed fails', async () =
   const asyncFn = fn.replace(/^  /gm, '');
   const factory = new Function('deps', `
     const { localStorage, fetch, NEWS_FEEDS, NEWS_FEED_KEY, FETCH_TIMEOUT_MS,
-      unescapeXml, stripTags, textToParagraphs, newsClipDbId, newsAudioUrl } = deps;
+      unescapeXml, stripTags, textToParagraphs, newsClipDbId, newsImageUuid } = deps;
     ${grab('loadNewsFeed').replace(/^  /gm, '')}
     ${asyncFn}
     return { fetchNewsFlashes };
@@ -252,7 +252,7 @@ test('Alla flashar still shows the other source when one feed fails', async () =
     stripTags: (s) => String(s),
     textToParagraphs: () => [],
     newsClipDbId: () => null,
-    newsAudioUrl: () => null,
+    newsImageUuid: () => null,
   });
   const items = await world.fetchNewsFlashes(4);
   assert.deepEqual(items.map((i) => i.title), ['Sport bara'],

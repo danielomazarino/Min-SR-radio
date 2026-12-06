@@ -3359,12 +3359,15 @@ test('E3: exactly one writer marks a track as news', () => {
     .replace(/window\.__srFoldProbe[\s\S]*?\n  };/, '')
     .matchAll(/isNewsBroadcast:\s*true/g)].length;
   assert.equal(playbackWrites, 1,
-    'only playNews() may mark a track as a news broadcast');
-  // Window measured, not guessed: the marker sits after the audioUrl guard
-  // and a 6-line comment. 600 chars was too small and reported a missing
-  // write on code that has one.
-  assert.match(APP_JS, /function playNews\([\s\S]{0,1400}isNewsBroadcast: true/,
+    'only the news handoff may mark a track as a news broadcast');
+  // WS115 RESTATED: the single handoff moved from playNews to playNewsTrack
+  // (both the tap and the autoplay path use it), so the marker is asserted
+  // there. The property -- exactly one writer among the playback paths, at
+  // the point where "came from Nyheter" is knowable -- is unchanged.
+  assert.match(APP_JS, /function playNewsTrack\([\s\S]{0,1600}isNewsBroadcast: true/,
     'the marker must be written where "came from Nyheter" is still knowable');
+  assert.match(APP_JS, /playNewsTrack\(item\)/,
+    'playNews must route through the single news handoff');
   // The reader must be a strict equality check, not a truthy one, so a track
   // carrying some other truthy flag cannot be mistaken for news.
   assert.match(APP_JS, /cur\.isNewsBroadcast === true/,

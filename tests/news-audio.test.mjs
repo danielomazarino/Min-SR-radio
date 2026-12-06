@@ -1,31 +1,32 @@
 /**
- * News audio: the per-item "Lyssna:" clip becomes playable.
+ * News audio: the per-item "Lyssna:" clip becomes playable through SR's NEW
+ * player API.
  *
- * WHAT THE USER-VISIBLE FAILURE WAS
- * Every news row is a button whose accessible name promises one of two things:
- * "Spela nyhetssändning: <title>" (it will play) or "Öppna artikel: <title>"
- * (it will open the reader). fetchNewsFlashes() hardcoded `audioUrl: null`, so
- * EVERY row was permanently the second kind -- the app rendered a play-shaped
- * row for content it could not play, and the one piece of SR data that made
- * playback possible was thrown away.
+ * WHAT CHANGED (WS115, 2026-12-06)
+ * SR retired the Topsy resolver this file used to pin:
+ * `/topsy/ljudfil/{dbId}?publicationId={id}` now 302s to an HTML outage page,
+ * and SR's own web bundle labels that URL family "topsy audio URLs are
+ * decommissioned". The replacement is
+ *   GET https://web-api.sr.se/v1/player/ondemand?id={articleId}&type=article
+ * which returns a lyssna-cdn.sr.se .m4a.
  *
- * So the two properties that must hold, and would break if this regressed:
- *   1. a real feed entry with a clip id produces a Topsy resolver URL;
- *   2. an entry WITHOUT a usable clip id stays non-playable and still renders.
- * A test that only asserted (1) would pass if the code returned a URL for
- * EVERY row, including the ones that cannot play -- which is a worse bug than
- * the one it replaced.
+ * The feed's numeric <link> id is a legacy publication id, NOT the article id
+ * the new API needs (feed 9357098 -> article 9357092). SR's HTML pages are
+ * CORS-blocked, so the app cannot read the article page. The only CORS-enabled
+ * mapping is the search API, and identity is proved by the shared image UUID
+ * or by title-overlap + publish-date window.
+ *
+ * THE PROPERTIES THAT MUST HOLD (and would break if this regressed):
+ *   1. a feed item whose article can be proved the same story resolves to a
+ *      lyssna-cdn.sr.se .m4a, and NOT to a topsy URL;
+ *   2. a hit that is NOT provably the same story is never played (a wrong
+ *      story is the R6 defect on a fourth surface);
+ *   3. an item without a clip id stays on the read-the-article path;
+ *   4. the existing player is reused -- no second audio path.
  *
  * These tests EXECUTE the real extracted functions from app.js (AGENTS.md §7).
  * A canary counts invocations, because a harness that reports success without
  * running the code under test is worse than no harness at all.
- *
- * The DBID and the resolver shape are load-bearing facts measured against the
- * live feed on 2026-10-01, not guesses:
- *   - 20 of 20 Ekot entries carried a `Lyssna:` link with a numeric DBID;
- *   - `/topsy/ljudfil/{dbId}?publicationId={articleId}` returned 302 to a real
- *     .m4a for 20 of 20, with `access-control-allow-origin: *`.
- * If SR changes the feed, these tests are the thing that should go red.
  */
 
 import { test } from 'node:test';
@@ -69,39 +70,57 @@ function stripComments(src) {
   return out;
 }
 
-// Brace-matched extraction. Handles `function NAME(`.
-function grab(name) {
-  const src = stripComments(APP_JS);
-  const start = src.indexOf(`function ${name}(`);
-  assert.notEqual(start, -1, `${name} must exist in app.js`);
-  let d = 0, end = start;
+// Brace-matched extraction. `async` must be included in the search string, or
+// `function NAME(` matches inside `async function NAME(` and drops the
+// `async` -- the body then contains `await` and is not a valid function
+// (AGENTS.md §7).
+function grabFrom(src, name, isAsync) {
+  const prefix = isAsync ? `async function ${name}(` : `function ${name}(`;
+  const start = src.indexOf(prefix);
+  assert.notEqual(start, -1, `${prefix} must exist in app.js`);
+  let d = 0;
   for (let i = start; i < src.length; i++) {
     if (src[i] === '{') d++;
-    else if (src[i] === '}') { d--; if (d === 0) { end = i; break; } }
+    else if (src[i] === '}') { d--; if (d === 0) return src.slice(start, i + 1); }
   }
-  return src.slice(start, end + 1);
+  throw new Error(`unbalanced ${name}`);
 }
+function grab(name) { return grabFrom(stripComments(APP_JS), name, false); }
+function grabAsync(name) { return grabFrom(stripComments(APP_JS), name, true); }
 
 // Load the app's REAL functions.
 //
-// `TOPSY_CLIP_BASE` is EXTRACTED from app.js, never re-declared here. An
-// earlier version of this harness hardcoded the expected host in the test
-// file, and a mutation that typo'd the real constant (`topsy` -> `toppy`)
-// came back GREEN -- because the test was asserting against its own copy
-// instead of the app's. The constant is a load-bearing part of the URL, so the
-// harness reads the one the app will actually use.
+// The API host and the two identity thresholds are EXTRACTED from app.js,
+// never re-declared here: a test that asserts against its own copy of a
+// load-bearing constant goes green when the app's copy changes.
 function loadNewsAudio() {
-  const canary = { dbId: 0, url: 0 };
-  const decl = /const TOPSY_CLIP_BASE = (['"][^'"]*['"]);/.exec(APP_JS);
-  assert.ok(decl, 'TOPSY_CLIP_BASE must exist in app.js');
+  const canary = { dbId: 0, uuid: 0, pick: 0, audio: 0 };
+  const api = /const SR_PLAYER_API = (['"][^'"]*['"]);/.exec(APP_JS);
+  const win = /const NEWS_MATCH_WINDOW_MS = ([^;]+);/.exec(APP_JS);
+  const ov = /const NEWS_MATCH_MIN_OVERLAP = ([^;]+);/.exec(APP_JS);
+  assert.ok(api, 'SR_PLAYER_API must exist in app.js');
+  assert.ok(win, 'NEWS_MATCH_WINDOW_MS must exist in app.js');
+  assert.ok(ov, 'NEWS_MATCH_MIN_OVERLAP must exist in app.js');
   const factory = new Function('canary', `
-    ${grab('unescapeXml')}
+    const FETCH_TIMEOUT_MS = 15000;
+    const SR_PLAYER_API = ${api[1]};
+    const NEWS_MATCH_WINDOW_MS = ${win[1]};
+    const NEWS_MATCH_MIN_OVERLAP = ${ov[1]};
     ${grab('newsClipDbId')}
-    const TOPSY_CLIP_BASE = ${decl[1]};
-    ${grab('newsAudioUrl')}
+    ${grab('newsImageUuid')}
+    ${grab('newsTokens')}
+    ${grab('newsOverlap')}
+    ${grab('newsSearchQueries')}
+    ${grab('newsPickHit')}
+    ${grab('newsAudioFromOnDemand')}
+    ${grabAsync('newsFetchJson')}
+    ${grab('resolveNewsAudio')}
     return {
       newsClipDbId(s) { canary.dbId++; return newsClipDbId(s); },
-      newsAudioUrl(a, b) { canary.url++; return newsAudioUrl(a, b); },
+      newsImageUuid(s) { canary.uuid++; return newsImageUuid(s); },
+      newsPickHit(i, h) { canary.pick++; return newsPickHit(i, h); },
+      newsAudioFromOnDemand(j) { canary.audio++; return newsAudioFromOnDemand(j); },
+      newsTokens, newsOverlap, newsSearchQueries, resolveNewsAudio,
     };
   `);
   return { ...factory(canary), canary };
@@ -109,30 +128,70 @@ function loadNewsAudio() {
 
 // A verbatim shape of one real entry's decoded content, trimmed to what the
 // parser reads. The href is post-unescape: `&` not `&amp;`.
-const REAL_CONTENT = '<p><div><img src="https://static-cdn.sr.se/images/83/x.jpg" />' +
+const REAL_CONTENT = '<p><div><img src="https://static-cdn.sr.se/images/83/51af0368-2092-417b-b61c-9a6cfb47c350.png" />' +
   '<p><i>En 20-årig kvinna dömdes.</i></p></div></p>' +
   '<p><strong>Lyssna:</strong> <a href="http://api.sr.se/api/radio/radio.aspx' +
   '?type=db&id=10317199&codingformat=.m4a&metafile=m3u">Blomsterbud med pistol</a></p>' +
   '<p>20-årig kvinna får nästan tolv års fängelse.</p>';
 
+const FEED_ITEM = {
+  title: 'Samiska offergåvor lämnas tillbaka efter 111 år på museum',
+  audioDbId: '10369187',
+  audioUrl: null,
+  duration: null,
+  publishDateUtc: Date.parse('2026-12-06T17:58:00+01:00'),
+  imageUuid: '51af0368-2092-417b-b61c-9a6cfb47c350',
+  programName: 'Ekot',
+};
+
+const MATCHING_HIT = {
+  document: {
+    id: '9356374',
+    title: 'Efter 111 år på museum - samiska offergåvor vänder hem till Sápmi',
+    publishUtc: '2026-12-06T15:10:00Z',
+    // Same image UUID as the feed item: the strongest identity proof.
+    imageUrl: 'https://static-cdn.sr.se/images/83/51af0368-2092-417b-b61c-9a6cfb47c350.png',
+    publishedBy: 'Sameradion',
+  },
+};
+
+const ONDEMAND = {
+  item: {
+    audio: { src: [
+      'https://lyssna-cdn.sr.se/isidor/2026/12/x_a32.m4a?_h_publicationId=9356374',
+      'https://lyssna-cdn.sr.se/isidor/2026/12/x_a96.m4a?_h_publicationId=9356374',
+      'https://lyssna-cdn.sr.se/isidor/2026/12/x_a192.m4a?_h_publicationId=9356374',
+    ] },
+    duration: 87,
+    trackingProps: { audioId: '10369187' },
+  },
+};
+
+// A fetch stub: routes(url) returns a JSON body, or null for a 404.
+function stubFetch(routes) {
+  const calls = [];
+  const fn = async (url) => {
+    calls.push(url);
+    const body = routes(url);
+    if (body == null) return { ok: false, status: 404, json: async () => null };
+    return { ok: true, status: 200, json: async () => body };
+  };
+  fn.calls = calls;
+  return fn;
+}
+
 // ---------------------------------------------------------------------------
-// 1. Extracting the DBID
+// 1. Extracting the DBID (unchanged from the previous requirement)
 // ---------------------------------------------------------------------------
 
 test('newsClipDbId pulls the DBID out of the real Lyssna link', () => {
   const h = loadNewsAudio();
-  // Call FIRST, then read the canary. A canary asserted before the call is
-  // always 0 and would either fail forever or -- worse -- be "fixed" by
-  // deleting the assertion. The increment is the proof that the extracted
-  // function is the one that produced the value below.
   const dbId = h.newsClipDbId(REAL_CONTENT);
   assert.ok(h.canary.dbId > 0, 'canary: the extracted function never ran');
   assert.equal(dbId, '10317199');
 });
 
 test('newsClipDbId survives the entity-escaped form of the same link', () => {
-  // The app unescapes before matching, so this is the shape it really sees.
-  // The `(?:amp;)?` branch is the guard for a feed that stops escaping.
   const h = loadNewsAudio();
   const escaped = REAL_CONTENT.replace('?type=db&id=', '?type=db&amp;id=');
   assert.equal(h.newsClipDbId(escaped), '10317199',
@@ -146,172 +205,257 @@ test('newsClipDbId returns null when the entry has no Lyssna link', () => {
 
 test('newsClipDbId is null, not a partial match, for a malformed id', () => {
   const h = loadNewsAudio();
-  // A non-numeric id must not be scraped as digits -- `(\d+)` is what prevents
-  // "id=abc" from becoming a URL that 302s to somebody else's clip.
   assert.equal(h.newsClipDbId('radio.aspx?type=db&id=abc&x=1'), null);
   assert.equal(h.newsClipDbId('radio.aspx?type=db&id='), null);
 });
 
 // ---------------------------------------------------------------------------
-// 2. Constructing the Topsy URL
+// 2. The image UUID identity signal
 // ---------------------------------------------------------------------------
 
-test('newsAudioUrl builds the exact resolver SR actually serves', () => {
+test('newsImageUuid extracts the stable UUID from the feed image URL', () => {
   const h = loadNewsAudio();
-  // Call first, canary after -- see the note in the test above.
-  const url = h.newsAudioUrl(9311428, '10317199');
-  assert.ok(h.canary.url > 0, 'canary: the extracted function never ran');
-  // This exact string was measured returning 302 to a playable .m4a with
-  // `access-control-allow-origin: *`. Asserted literally, because a plausible
-  // but wrong path (the dead radio.aspx, a topsy/ljudfil typo) 302s or 404s
-  // and the row silently stops playing.
-  assert.equal(
-    url,
-    'https://www.sverigesradio.se/topsy/ljudfil/10317199?publicationId=9311428');
+  const uuid = h.newsImageUuid(REAL_CONTENT);
+  assert.ok(h.canary.uuid > 0, 'canary: the extracted function never ran');
+  assert.equal(uuid, '51af0368-2092-417b-b61c-9a6cfb47c350');
 });
 
-test('newsAudioUrl never uses the dead radio.aspx m3u the feed prints', () => {
+test('newsImageUuid is null when the entry has no image', () => {
   const h = loadNewsAudio();
-  const url = h.newsAudioUrl(9311428, '10317199');
-  assert.ok(!url.includes('radio.aspx'),
-    'radio.aspx?...&metafile=m3u returns an EMPTY playlist');
-  assert.ok(!url.includes('metafile'), 'the m3u variant must not be used');
-  assert.ok(url.startsWith('https://www.sverigesradio.se/topsy/ljudfil/'),
-    'must use the topsy resolver on the www host');
+  assert.equal(h.newsImageUuid('<p>Ingen bild.</p>'), null);
 });
 
 // ---------------------------------------------------------------------------
-// 3. A normal item becomes playable
+// 3. Title overlap and query generation
 // ---------------------------------------------------------------------------
 
-test('a normal feed entry becomes playable (dbId + resolver URL both present)', () => {
+test('a retitled but same story clears the overlap floor', () => {
   const h = loadNewsAudio();
-  const dbId = h.newsClipDbId(REAL_CONTENT);
-  const audioUrl = h.newsAudioUrl(9311428, dbId);
-  assert.equal(dbId, '10317199');
-  // This is the exact condition the renderer branches on.
-  assert.ok(Boolean(audioUrl), 'audioUrl must be truthy so the row is playable');
+  // Measured pair: feed "Kläbo bäst genom tiderna: 'Historisk'" vs article
+  // "Kläbo historisk – tog 115:e världscupsegern". The floor is 0.4, so this
+  // must pass; a different story must not.
+  assert.ok(h.newsOverlap('Kläbo bäst genom tiderna: ”Historisk”',
+    'Kläbo historisk – tog 115:e världscupsegern') >= 0.4,
+    'a retitled same-story title must clear the floor');
+  assert.ok(h.newsOverlap('Svensk storseger i handbolls-EM',
+    'Något helt annat om vädret i morgon') < 0.4,
+    'an unrelated title must not clear the floor');
+});
+
+test('newsSearchQueries tries the full title, prefixes and the longest terms', () => {
+  const h = loadNewsAudio();
+  const qs = h.newsSearchQueries('Öbergs monsterklättring: ”Bästa jag kunde göra”');
+  assert.ok(qs.length >= 3 && qs.length <= 6, 'queries must be bounded');
+  assert.ok(qs.includes('öbergs monsterklättring bästa jag kunde göra'), 'full title');
+  assert.ok(qs.includes('öbergs monsterklättring'), 'first-two-word prefix');
+  // "öbergs" is a distinctive single term the prefixes miss; it must be tried.
+  assert.ok(qs.includes('öbergs'), 'the longest content terms must be tried alone');
+  assert.ok(qs.every((q) => q.length >= 3), 'no empty or one-letter queries');
 });
 
 // ---------------------------------------------------------------------------
-// 4. Bad input stays safely non-playable
+// 4. Identity guard: never play a different story
 // ---------------------------------------------------------------------------
 
-test('an entry without a clip id stays non-playable (no dead play button)', () => {
+test('an image match is proof even when the title was rewritten', () => {
   const h = loadNewsAudio();
-  const dbId = h.newsClipDbId('<p>Ingen ljudfil här.</p>');
-  assert.equal(dbId, null);
-  assert.equal(h.newsAudioUrl(9311428, dbId), null,
-    'a missing DBID must leave audioUrl null, not undefined or a broken URL');
+  const hit = h.newsPickHit(FEED_ITEM, [{ document: {
+    id: '9356374', title: 'Helt annan rubrik', publishUtc: '2026-12-06T15:10:00Z',
+    imageUrl: 'https://static-cdn.sr.se/images/2327/51af0368-2092-417b-b61c-9a6cfb47c350.png',
+  } }]);
+  assert.ok(h.canary.pick > 0, 'canary: the extracted function never ran');
+  assert.equal(hit && hit.id, '9356374');
 });
 
-test('every broken-id shape is refused rather than half-built', () => {
+test('a same-words story OUTSIDE the date window is rejected', () => {
   const h = loadNewsAudio();
-  const cases = [
-    [9311428, null], [9311428, undefined], [9311428, ''],
-    [9311428, 'abc'], [9311428, '10a'], [9311428, ' 10317199'],
-    [null, '10317199'], [0, '10317199'], [NaN, '10317199'],
-    [9311428.5, '10317199'],
-  ];
-  for (const [articleId, dbId] of cases) {
-    assert.equal(h.newsAudioUrl(articleId, dbId), null,
-      `articleId=${articleId} dbId=${JSON.stringify(dbId)} must not produce a URL`);
-  }
+  const hit = h.newsPickHit(FEED_ITEM, [{ document: {
+    id: '1', title: 'Samiska offergåvor lämnas tillbaka efter 111 år på museum',
+    publishUtc: '2026-12-01T15:10:00Z', // 5 days earlier
+    imageUrl: 'https://static-cdn.sr.se/images/83/other.png',
+  } }]);
+  assert.equal(hit, null, 'the date window is the guard against an old story');
+});
+
+test('a low-overlap hit INSIDE the window is rejected', () => {
+  const h = loadNewsAudio();
+  const hit = h.newsPickHit(FEED_ITEM, [{ document: {
+    id: '2', title: 'Något helt annat om vädret',
+    publishUtc: '2026-12-06T15:10:00Z',
+    imageUrl: 'https://static-cdn.sr.se/images/83/other.png',
+  } }]);
+  assert.equal(hit, null, 'words that do not match must not win');
+});
+
+test('a cross-desk match is accepted (feed author is not the article desk)', () => {
+  const h = loadNewsAudio();
+  // Measured: the Ekot feed's author is "Ekot", but the same story is
+  // published by "Sameradion". A publisher GATE rejected every such match.
+  const hit = h.newsPickHit(FEED_ITEM, [MATCHING_HIT]);
+  assert.equal(hit && hit.id, '9356374');
+});
+
+test('no hits means no playable audio', () => {
+  const h = loadNewsAudio();
+  assert.equal(h.newsPickHit(FEED_ITEM, []), null);
 });
 
 // ---------------------------------------------------------------------------
-// 5. The wiring: fetchNewsFlashes must USE the helpers
+// 5. The on-demand payload
 // ---------------------------------------------------------------------------
 
-test('fetchNewsFlashes derives audioUrl from the helpers, not a literal null', () => {
-  // Guards the actual defect: `audioUrl: null` in the item literal. A test that
-  // only exercised the helpers would stay green if the wiring were reverted.
+test('newsAudioFromOnDemand picks the a96 variant from the CDN', () => {
+  const h = loadNewsAudio();
+  const url = h.newsAudioFromOnDemand(ONDEMAND);
+  assert.ok(h.canary.audio > 0, 'canary: the extracted function never ran');
+  assert.ok(url.endsWith('x_a96.m4a?_h_publicationId=9356374'), 'the middle quality');
+  assert.ok(url.startsWith('https://lyssna-cdn.sr.se/'), 'must be the SR CDN');
+});
+
+test('newsAudioFromOnDemand refuses a non-CDN source', () => {
+  const h = loadNewsAudio();
+  assert.equal(h.newsAudioFromOnDemand({ item: { audio: { src: ['https://evil.example/x.m4a'] } } }), null);
+  assert.equal(h.newsAudioFromOnDemand({ item: { audio: { src: [] } } }), null);
+  assert.equal(h.newsAudioFromOnDemand(null), null);
+});
+
+// ---------------------------------------------------------------------------
+// 6. The async resolver, executed against a stubbed fetch
+// ---------------------------------------------------------------------------
+
+test('resolveNewsAudio resolves a provable match to a CDN .m4a and caches it', async () => {
+  const h = loadNewsAudio();
+  const fetchFn = stubFetch((url) => {
+    if (url.includes('/v1/search/article')) return { hits: [MATCHING_HIT] };
+    if (url.includes('/v1/player/ondemand')) return ONDEMAND;
+    return null;
+  });
+  const item = { ...FEED_ITEM };
+  const url = await h.resolveNewsAudio(item, fetchFn);
+  assert.ok(url && url.startsWith('https://lyssna-cdn.sr.se/'),
+    'a provable match must produce a CDN URL');
+  assert.ok(!/topsy/.test(url), 'the retired topsy route must never be produced');
+  assert.equal(item.audioUrl, url, 'the resolved URL must be cached on the item');
+  assert.equal(item.resolvedArticleId, '9356374');
+  assert.equal(item.duration, 87, 'duration comes from the API payload');
+  // A second tap must reuse the cache, not repeat the network.
+  const calls = fetchFn.calls.length;
+  const again = await h.resolveNewsAudio(item, fetchFn);
+  assert.equal(again, url);
+  assert.equal(fetchFn.calls.length, calls, 'a resolved item must not re-fetch');
+});
+
+test('resolveNewsAudio returns null when no hit is provably the same story', async () => {
+  const h = loadNewsAudio();
+  const fetchFn = stubFetch((url) => {
+    if (url.includes('/v1/search/article')) {
+      return { hits: [{ document: {
+        id: '9', title: 'Något helt annat om vädret',
+        publishUtc: '2026-12-06T15:10:00Z',
+        imageUrl: 'https://static-cdn.sr.se/images/83/other.png',
+      } }] };
+    }
+    if (url.includes('/v1/player/ondemand')) throw new Error('ondemand must not be called');
+    return null;
+  });
+  const item = { ...FEED_ITEM };
+  assert.equal(await h.resolveNewsAudio(item, fetchFn), null);
+  assert.equal(item.audioUrl, null, 'no URL may be cached for an unmatched item');
+  assert.ok(!fetchFn.calls.some((u) => u.includes('/v1/player/ondemand')),
+    'ondemand must not be called for an unmatched item');
+});
+
+test('resolveNewsAudio is null for an item with no clip id', async () => {
+  const h = loadNewsAudio();
+  const fetchFn = stubFetch(() => { throw new Error('no fetch expected'); });
+  assert.equal(await h.resolveNewsAudio({ ...FEED_ITEM, audioDbId: null }, fetchFn), null);
+});
+
+// ---------------------------------------------------------------------------
+// 7. The wiring: fetchNewsFlashes must carry the identity, not a URL
+// ---------------------------------------------------------------------------
+
+test('fetchNewsFlashes carries the clip id and image UUID and leaves audioUrl lazy', () => {
   const body = grab('fetchNewsFlashes');
   assert.ok(body.includes('newsClipDbId(decoded)'),
     'the entry content must be scanned for the clip id');
-  assert.ok(body.includes('newsAudioUrl(articleId, audioDbId)'),
-    'audioUrl must be built by the resolver helper');
-  assert.ok(body.includes('const articleId = idMatch ? Number(idMatch[1]) : null;'),
-    'the article id must be read from the feed link for publicationId');
-  // The one thing that must NOT come back: a hardcoded null audio source.
-  assert.ok(!/audioUrl:\s*null/.test(body),
-    'audioUrl: null must not survive -- that is the defect this test exists for');
-});
-
-test('the clip id is kept on the item so the URL is derived, never guessed', () => {
-  assert.ok(grab('fetchNewsFlashes').includes('audioDbId,'),
+  assert.ok(body.includes('audioDbId,'),
     'the raw DBID must travel with the item');
+  assert.ok(body.includes('newsImageUuid(imgMatch ? imgMatch[1] : \'\')'),
+    'the image UUID must travel with the item');
+  assert.ok(/audioUrl:\s*null/.test(body),
+    'audioUrl must start null: it is resolved lazily on tap');
+  // The retired route must not come back anywhere in the feed path.
+  assert.ok(!/topsy|ljudfil|newsAudioUrl/.test(body),
+    'the feed path must not build a topsy URL');
 });
 
 // ---------------------------------------------------------------------------
-// 6. Existing behaviour preserved -- these are the regression guards
+// 8. The existing player is reused; one handoff only
 // ---------------------------------------------------------------------------
 
-test('the existing player is reused: no new audio path was introduced', () => {
-  // playNews() already branched on item.audioUrl and handed off to
-  // toggleTrack(). The requirement was to REUSE that, not to build a second
-  // player, so this asserts there is exactly one handoff and it is the old one.
-  const pn = grab('playNews');
-  assert.ok(pn.includes('if (!item.audioUrl)'), 'the no-audio reader branch must survive');
-  assert.ok(pn.includes('openArticle(item)'), 'a non-playable item still opens the reader');
+test('playNews resolves before playing and falls back to the reader', () => {
+  const pn = grabAsync('playNews');
+  assert.ok(pn.includes('resolveNewsAudio(item)'),
+    'the tap path must resolve the new API URL');
+  assert.ok(pn.includes('playNewsTrack(item)'),
+    'a resolved item goes to the shared player handoff');
+  assert.ok(pn.includes('openArticle(item)'),
+    'an unresolvable item still opens the reader');
+  assert.ok(pn.includes('if (!item.audioDbId)'),
+    'an item with no clip id is a text flash from the start');
+});
+
+test('playNewsTrack is the single handoff to the existing player', () => {
+  const pn = grab('playNewsTrack');
   assert.ok(pn.includes('toggleTrack({'), 'a playable item goes to the existing player');
-  assert.ok(pn.includes('audioUrl: item.audioUrl'), 'the item audioUrl is what is played');
+  assert.ok(pn.includes('audioUrl: item.audioUrl'), 'the resolved URL is what is played');
+  assert.ok(pn.includes('isNewsBroadcast: true'), 'the news mark must survive');
   // No second audio element, no direct .play(), no new <audio> construction.
-  assert.ok(!/new Audio\(/.test(pn), 'playNews must not construct its own player');
-  assert.ok(!/\.play\(\)/.test(pn), 'playNews must not call play() directly');
+  assert.ok(!/new Audio\(/.test(pn), 'no second player');
+  assert.ok(!/\.play\(\)/.test(pn), 'no direct play()');
 });
 
-test('the renderer still derives its label from audioUrl (no UI change needed)', () => {
-  // The play affordance was ALREADY conditional. This asserts the condition is
-  // still the same expression, so the newly-populated audioUrl activates the
-  // existing pattern rather than needing a new one.
-  assert.ok(APP_JS.includes('const hasAudio = Boolean(item.audioUrl);'),
-    'the row must keep branching on audioUrl');
+test('the renderer branches on the clip id, not the lazy URL', () => {
+  assert.ok(APP_JS.includes('const hasAudio = Boolean(item.audioDbId);'),
+    'the row must be playable before the URL is resolved');
   assert.ok(APP_JS.includes('`Spela nyhetssändning: ${item.title}`'),
     'the playable label must still exist');
   assert.ok(APP_JS.includes('`Öppna artikel: ${item.title}`'),
     'the read-the-article label must still exist');
 });
 
+// ---------------------------------------------------------------------------
+// 9. Feed, ordering, links, timestamps and styling are untouched
+// ---------------------------------------------------------------------------
+
 test('feed, ordering, links, timestamps and styling are untouched', () => {
-  // WS84 restated (was the literal `const RSS_URL = '…83…'`): the feed is now
-  // SELECTABLE (owner request), stored in NEWS_FEEDS with 'ekot' as the
-  // DEFAULT — so an existing user still gets Ekot. The restatement asserts the
-  // default and both feed URLs, which is stronger than the old single literal.
   assert.ok(APP_JS.includes("ekot: { url: 'https://api.sr.se/api/rss/program/83?format=145'"),
     'the default feed must stay the Ekot Atom feed');
   assert.ok(APP_JS.includes("sport: { url: 'https://api.sr.se/api/rss/program/179?format=145'"),
     'the sport feed must be the Radiosporten Atom feed');
   assert.ok(APP_JS.includes('NEWS_FEEDS[localStorage.getItem(NEWS_FEED_KEY)] || NEWS_FEEDS.ekot'),
     'an unknown stored value must fall back to Ekot');
-  // Newest-first ordering, unchanged.
   assert.ok(APP_JS.includes('items.sort((a, b) => (b.publishDateUtc ?? 0) - (a.publishDateUtc ?? 0))'),
     'news ordering must stay newest-first');
   assert.ok(APP_JS.includes('return items.slice(0, count)'),
     'the news count setting must still be honoured');
-  // Article links go through the existing helper, not a new form.
   assert.ok(APP_JS.includes('href: articleLinkFor(item)'),
     'article links must still use articleLinkFor');
-  // Lead text and timestamps still come from the same places.
   assert.ok(APP_JS.includes('lead: textToParagraphs(decoded)'), 'lead text extraction must survive');
   assert.ok(APP_JS.includes('publishDateUtc: publishedMs'), 'timestamp parsing must survive');
-  // The Lyssna line must still be filtered OUT of the visible lead.
   assert.ok(APP_JS.includes("!/^Lyssna:/i.test(t)"),
     'the Lyssna label must not appear in the article body');
-  // No stylesheet change was needed and none was made.
   const styles = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
   assert.ok(styles.includes('.news-item'), 'existing news styling must be intact');
 });
 
 // ---------------------------------------------------------------------------
-// 7. Out of scope: nothing here may touch DVR/HLS
+// 10. Out of scope: nothing here may touch DVR/HLS
 // ---------------------------------------------------------------------------
 
 test('this change touches no DVR, HLS or seek symbol', () => {
-  // WS41 is in flight on the metadata timebase. A news-audio change that moved
-  // any of these would be a regression, and the guard is cheapest as a
-  // negative assertion over the functions that were actually edited.
-  for (const fn of ['newsClipDbId', 'newsAudioUrl', 'fetchNewsFlashes', 'playNews']) {
+  for (const fn of ['fetchNewsFlashes', 'resolveNewsAudio', 'playNews', 'playNewsTrack']) {
     const body = grab(fn);
     assert.ok(!/HLS_CONFIG|seekableStart|seekableEnd|getStartDate|sampleStreamEdgeClock|trueEdgeWallMs|parseVariantEdge|readFreshSeekableEnd|seekToProgramTime|updateSeekableState/.test(body),
       `${fn} must not reference any DVR/HLS symbol`);
@@ -319,13 +463,7 @@ test('this change touches no DVR, HLS or seek symbol', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 8. When SR is the reason, the message says so (owner, 2026-11-28)
-//
-// During SR's declared outage every clip redirected to their reserve page,
-// which is an HTML document. The element reports that as an UNSUPPORTED
-// SOURCE, and the app used to answer "Försök igen" — advice that cannot work
-// while the service is down. These tests pin the mapping from (track, error)
-// to wording. They execute the real extracted function.
+// 11. When SR is the reason, the message says so (owner, 2026-11-28)
 // ---------------------------------------------------------------------------
 
 function loadFailureWording() {
@@ -355,15 +493,12 @@ test('MEDIA_ERR_SRC_NOT_SUPPORTED (code 4) on a news clip also names SR', () => 
 });
 
 test('a network-style rejection on a news clip keeps the generic wording', () => {
-  // An outage is NOT assumed from every failure: only "this URL is not audio".
   const { fn } = loadFailureWording();
   assert.equal(fn(GENERIC_FAILURE, NEWS_CLIP, { name: 'AbortError' }, { error: { code: 2 } }), GENERIC_FAILURE);
   assert.equal(fn(GENERIC_FAILURE, NEWS_CLIP, null, { error: { code: 2 } }), GENERIC_FAILURE);
 });
 
 test('a podcast failure is never labelled as an SR outage', () => {
-  // The scope is deliberate: podcasts and live radio come from other services,
-  // so the outage wording would misattribute a codec problem there.
   const { fn, outage } = loadFailureWording();
   const msg = fn(GENERIC_FAILURE, PODCAST, { name: 'NotSupportedError' }, { error: null });
   assert.equal(msg, GENERIC_FAILURE);
@@ -376,8 +511,6 @@ test('with no track there is nothing to attribute, so the generic wording stays'
 });
 
 test('REACHABILITY: every playback-failure site asks the helper, not a literal', () => {
-  // A helper nobody calls would pass every test above. This is the property
-  // that makes the message reachable: no failure site may keep the bare toast.
   const src = stripComments(APP_JS);
   const calls = (src.match(/playbackFailureMessage\(/g) || []).length;
   assert.ok(calls >= 6, `expected the helper at every failure site (definition + 6 calls), found ${calls}`);
