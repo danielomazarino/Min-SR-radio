@@ -694,16 +694,16 @@ a:focus-visible {
   background: var(--accent-soft);
 }
 
-/* WS119: the "Fortsätt lyssna" row reuses .news-item/.news-thumb, so only
-   the no-artwork fallback needs a rule: the initial sits centred in the same
-   64px square instead of at its top-left. */
-.last-played-letter {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 20px;
-  color: var(--accent);
+/* WS119b: the last-playback pop-up shows the artwork above its text. It sits
+   in the same .sleep-body as the sleep sheet's paragraph, so it only needs its
+   own size and spacing. */
+.last-played-art {
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  display: block;
+  margin: 0 auto 12px;
 }
 
 .news-text { min-width: 0; }
