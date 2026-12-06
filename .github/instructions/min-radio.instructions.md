@@ -41,8 +41,14 @@ Therefore:
   defect.
 
 **When you hand work back, tell the owner which build to check.** The build id is
-the small line under NYHETER on the main screen. If it does not match, they are
+in the **About overlay** — tap the ⓘ / "Om Min Radio" button in the header. It
+reads `<build> · Utvecklad av Danielo Mazarino`. If it does not match, they are
 testing old code — this has silently invalidated a whole session's results.
+
+**It is NOT under NYHETER any more.** That line was removed (WS12 Part A
+retired it; the About overlay is the one surface). Telling the owner to look
+under NYHETER sends them hunting for something that does not exist, and the
+owner had to correct this on 2026-12-06 after being told it repeatedly.
 
 **Red tests mean STOP, not "work around it".** On 2026-09-29 the working tree
 sat with 5 failing tests, modified `app.js`, and nothing committed — while the
