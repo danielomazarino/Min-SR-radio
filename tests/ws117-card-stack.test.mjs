@@ -343,13 +343,18 @@ test('WS117 4: a card opened from a card HAS a back control', () => {
     'the back control must be labelled for a screen reader');
 });
 
-test('WS117 5: a TOP-LEVEL card has NO back control', () => {
-  // A back control with nowhere to go is a dead button. The first card is
-  // opened from the app, so it must not offer one.
+test('WS117 5: a TOP-LEVEL card has the same left arrow, which closes it', () => {
+  // WS121 (owner): the left arrow is on EVERY card. With no parent it closes
+  // the card -- the only honest meaning of "back" at the top level, and the
+  // fix for "the top card is not in the functionalities".
   const w = makeCardWorld();
   const first = open(w, 'P3 Soul');
-  assert.equal(first.querySelector('.sheet-back'), null,
-    'a card with no parent must not show a back control');
+  const back = first.querySelector('.sheet-back');
+  assert.ok(back, 'the top-level card must carry the same left arrow as a child');
+  assert.equal(back.getAttribute('aria-label'), 'Tillbaka');
+  back.fire('click');
+  assert.equal(w.cardStack.length, 0, 'at the top level the arrow closes the card');
+  assert.equal(w._root.children.length, 0, 'and the card leaves the DOM');
 });
 
 test('WS117 6: the back control is at the START of the header, the close at the END', () => {
@@ -453,11 +458,14 @@ test('WS117 11: a top-level SURFACE clears the stack with the DOM it described',
     'the stack must be cleared with the DOM it described');
   assert.equal(w._root.children.length, 1, 'only the new surface is mounted');
 
-  // And the next card must be a genuine top-level card, with no back control.
+  // And the next card must be a genuine top-level card: the same left arrow,
+  // whose click closes it (WS121), not a back that goes nowhere.
   const fresh = open(w, 'P1');
   assert.equal(w.cardStack.length, 1, 'the new card is the only entry');
-  assert.equal(fresh.querySelector('.sheet-back'), null,
-    'it must not think it has a parent');
+  const back = fresh.querySelector('.sheet-back');
+  assert.ok(back, 'the top-level card carries the left arrow too');
+  back.fire('click');
+  assert.equal(w.cardStack.length, 0, 'with no parent the arrow closes the card');
 });
 
 test('WS117 11b: every top-level surface mounts through the shared helper', () => {

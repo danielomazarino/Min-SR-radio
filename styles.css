@@ -3904,10 +3904,25 @@ body.player-gesture-lock {
 
 .sheet-header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
   margin-bottom: 6px;
 }
+
+/* WS121: the controls row and the full-width title row.
+   MEASURED before: a 92-character episode title had 252px and took four lines;
+   the 133px header centred the back/close in the middle of the text block. The
+   controls now own a 44px row, and the title spans the card's full content
+   width below it. */
+.sheet-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+}
+.card-title-block { margin-top: 2px; }
 
 .sheet-title { font-size: 19px; font-weight: 700; }
 
