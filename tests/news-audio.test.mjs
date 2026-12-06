@@ -434,8 +434,14 @@ test('feed, ordering, links, timestamps and styling are untouched', () => {
     'the default feed must stay the Ekot Atom feed');
   assert.ok(APP_JS.includes("sport: { url: 'https://api.sr.se/api/rss/program/179?format=145'"),
     'the sport feed must be the Radiosporten Atom feed');
-  assert.ok(APP_JS.includes('NEWS_FEEDS[localStorage.getItem(NEWS_FEED_KEY)] || NEWS_FEEDS.ekot'),
-    'an unknown stored value must fall back to Ekot');
+  assert.ok(APP_JS.includes("kultur: { url: 'https://api.sr.se/api/rss/program/478?format=145'"),
+    'Kulturnytt must be a registered source');
+  assert.ok(APP_JS.includes("vetenskap: { url: 'https://api.sr.se/api/rss/program/406?format=145'"),
+    'Vetenskapsradion must be a registered source');
+  // WS116: a stored selection is a list; a corrupt or empty one still falls
+  // back to Ekot. Asserted on the app's own normaliser, not a retyped copy.
+  assert.ok(APP_JS.includes("return valid.length ? valid : ['ekot'];"),
+    'an empty/corrupt selection must fall back to Ekot');
   assert.ok(APP_JS.includes('items.sort((a, b) => (b.publishDateUtc ?? 0) - (a.publishDateUtc ?? 0))'),
     'news ordering must stay newest-first');
   assert.ok(APP_JS.includes('return items.slice(0, count)'),

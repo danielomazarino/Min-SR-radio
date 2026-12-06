@@ -47,6 +47,15 @@ function grabConst(name, src = APP) {
   return src.slice(start, end + 1) + ';';
 }
 
+// Array literals (NEWS_SOURCE_ORDER / NEWS_SINGLE) are not object literals, so
+// grabConst's brace matcher cannot read them. Extracted, never retyped, so a
+// change to the app's source list cannot go unnoticed by this harness.
+function grabArray(name, src = APP) {
+  const m = new RegExp(`const ${name} = (\\[[^\\]]*\\]);`).exec(src);
+  assert.ok(m, `const ${name} must be an array literal`);
+  return `const ${name} = ${m[1]};`;
+}
+
 // A world with the real store functions, the news-feed store, and a DOM stub
 // sufficient for buildFavStarButton (classList/setAttribute on one node).
 function makeWorld() {
@@ -66,8 +75,12 @@ function makeWorld() {
     const PODCAST_ORDER_KEY = 'minradio.podcasts.order.v1';
     ${grabConst('NEWS_FEEDS').replace(/^  /gm, '')}
     const NEWS_FEED_KEY = 'minradio.newsfeed.v1';
-    ${grab('loadNewsFeed').replace(/^  /gm, '')}
-    ${grab('saveNewsFeed').replace(/^  /gm, '')}
+    ${grabArray('NEWS_SOURCE_ORDER')}
+    ${grabArray('NEWS_SINGLE')}
+    ${grab('normalizeNewsSelection').replace(/^  /gm, '')}
+    ${grab('loadNewsSelection').replace(/^  /gm, '')}
+    ${grab('saveNewsSelection').replace(/^  /gm, '')}
+    ${grab('newsSelectionLabel').replace(/^  /gm, '')}
     ${grab('safeStr').replace(/^  /gm, '')}
     ${grab('loadFavorites').replace(/^  /gm, '')}
     ${grab('saveFavorites').replace(/^  /gm, '')}
@@ -101,7 +114,7 @@ function makeWorld() {
       if (attrs.class) node.classList.add(...attrs.class.split(' ').filter(Boolean));
       return node;
     };
-    return { loadNewsFeed, saveNewsFeed, loadFavorites, saveFavorites,
+    return { loadNewsSelection, saveNewsSelection, newsSelectionLabel, loadFavorites, saveFavorites,
       loadExternalPodcasts, saveExternalPodcasts, removeFavoriteRow,
       podcastRowOrder, persistPodcastRowOrder, buildFavStarButton, addStarToHeader,
       raw: (k) => localStorage.getItem(k) };
@@ -129,50 +142,83 @@ function makeNodeStub() {
 
 // ---- Feature 3: the news source toggle -------------------------------------
 
-test('WS84: the news feed defaults to Ekot and an unknown stored value falls back to Ekot', () => {
+test('WS84/WS116: the news selection defaults to Ekot and a corrupt value falls back to Ekot', () => {
   const w = makeWorld();
-  assert.equal(w.loadNewsFeed().label, 'Nyheter', 'no stored value → Ekot');
-  w.saveNewsFeed('nonsense');
-  assert.equal(w.loadNewsFeed().label, 'Nyheter', 'a corrupt value must not break the feed');
+  assert.deepEqual(w.loadNewsSelection(), ['ekot'], 'no stored value → Ekot');
+  w.saveNewsSelection(['nonsense']);
+  assert.deepEqual(w.loadNewsSelection(), ['ekot'], 'a corrupt value must not break the feed');
 });
 
-test('WS84: selecting sport persists and is read back; switching back works', () => {
+test('WS84/WS116: the single choice persists, and the legacy strings still load', () => {
   const w = makeWorld();
-  w.saveNewsFeed('sport');
-  assert.equal(w.loadNewsFeed().label, 'Sport', 'sport must be selectable');
-  assert.equal(w.raw('minradio.newsfeed.v1'), 'sport', 'the choice must persist');
-  w.saveNewsFeed('ekot');
-  assert.equal(w.loadNewsFeed().label, 'Nyheter', 'switching back must work');
+  w.saveNewsSelection(['sport']);
+  assert.deepEqual(w.loadNewsSelection(), ['sport'], 'sport must be selectable');
+  assert.equal(w.raw('minradio.newsfeed.v1'), '["sport"]', 'the choice must persist as a list');
+  w.saveNewsSelection(['ekot']);
+  assert.deepEqual(w.loadNewsSelection(), ['ekot'], 'switching back must work');
+  // An existing user who stored the old single string keeps their choice.
+  w.storage.set('minradio.newsfeed.v1', 'sport');
+  assert.deepEqual(w.loadNewsSelection(), ['sport'], 'legacy single string must still load');
+  w.storage.set('minradio.newsfeed.v1', 'alla');
+  assert.deepEqual(w.loadNewsSelection(), ['ekot', 'sport', 'kultur', 'vetenskap'],
+    'legacy "alla" must become all four sources');
 });
 
-test('WS84: the sport feed URL is the Radiosporten feed and the parser URL follows the setting', () => {
-  // The parser must read the SELECTED feed, not a hardcoded one — otherwise
-  // the toggle would change the label while the app kept fetching Ekot.
+test('WS116: a multi-select is deduped, put in source order, and never empty', () => {
+  const w = makeWorld();
+  assert.deepEqual(w.saveNewsSelection(['vetenskap', 'ekot', 'kultur', 'ekot', 'nonsense']),
+    ['ekot', 'kultur', 'vetenskap'],
+    'duplicates and unknown keys are dropped; the source order is stable');
+  assert.deepEqual(w.saveNewsSelection([]), ['ekot'], 'an empty selection falls back to Ekot');
+});
+
+test('WS116: the all-sources selection is exactly the four verified feeds', () => {
+  const w = makeWorld();
+  assert.deepEqual(w.saveNewsSelection(['ekot', 'sport', 'kultur', 'vetenskap']),
+    ['ekot', 'sport', 'kultur', 'vetenskap'],
+    'the "Alla källor" selection must be the four feeds the app verified');
+});
+
+test('WS116: all four verified feeds are registered, with the parser following the selection', () => {
+  // The parser must read the SELECTED sources, not a hardcoded one — otherwise
+  // the setting would change the label while the app kept fetching Ekot.
   const fn = grab('fetchNewsFlashes');
-  assert.match(fn, /const feed = loadNewsFeed\(\);/,
-    'fetchNewsFlashes must read the selected feed, not a constant');
-  assert.match(fn, /feed\.sources[\s\S]*feed\.url/,
-    'the selected feed must drive both single and combined fetches');
+  assert.match(fn, /const selection = loadNewsSelection\(\);/,
+    'fetchNewsFlashes must read the selected sources, not a constant');
+  assert.match(fn, /selection\.map\(\(name\) => NEWS_FEEDS\[name\]\?\.url\)/,
+    'every selected source must be fetched');
   const feeds = grabConst('NEWS_FEEDS');
   assert.match(feeds, /ekot: \{ url: 'https:\/\/api\.sr\.se\/api\/rss\/program\/83\?format=145'/,
     'Ekot stays the default feed');
   assert.match(feeds, /sport: \{ url: 'https:\/\/api\.sr\.se\/api\/rss\/program\/179\?format=145'/,
     'sport is the Radiosporten feed (verified live 2026-11-11, same Atom shape)');
+  assert.match(feeds, /kultur: \{ url: 'https:\/\/api\.sr\.se\/api\/rss\/program\/478\?format=145'/,
+    'Kulturnytt (478) measured 2026-12-06: 20 entries, 20 Lyssna clips');
+  assert.match(feeds, /vetenskap: \{ url: 'https:\/\/api\.sr\.se\/api\/rss\/program\/406\?format=145'/,
+    'Vetenskapsradion (406) measured 2026-12-06: 20 entries, 20 Lyssna clips');
 });
 
-test('WS84: the home section title follows the selected feed', () => {
-  const src = APP;
-  assert.match(src, /text: loadNewsFeed\(\)\.label/,
-    'the news section title must come from the selected feed, not a literal');
+test('WS84/WS116: the home section title follows the selection', () => {
+  const w = makeWorld();
+  assert.equal(w.newsSelectionLabel(['ekot']), 'Nyheter');
+  assert.equal(w.newsSelectionLabel(['sport']), 'Sport');
+  assert.equal(w.newsSelectionLabel(['kultur']), 'Kulturnytt');
+  assert.equal(w.newsSelectionLabel(['ekot', 'kultur']), 'Flashar');
 });
 
-test('the settings heading spells Nyhetskälla and offers Flashar', () => {
+test('the settings heading spells Nyhetskälla and offers the Flashar dropdown', () => {
   const src = APP;
   assert.match(src, /text: 'Nyhetskälla'/, 'the settings heading must use Swedish spelling');
   assert.ok(!src.includes('Nyhedskälla'), 'the old misspelling must be gone');
+  // WS116: the "Flashar" single button became a multi-select dropdown; the
+  // two single choices (Ekot, Sport) stay as buttons.
+  assert.ok(src.includes("'aria-label': 'Välj nyhetskällor'"), 'the dropdown must exist');
+  assert.ok(src.includes('news-feed-panel'), 'the dropdown panel must exist');
+  assert.ok(src.includes("text: 'Alla källor'"), 'the all-sources option must exist');
   const feeds = grabConst('NEWS_FEEDS');
-  assert.match(feeds, /alla: \{ url: null, label: 'Flashar', sources: \['ekot', 'sport'\] \}/,
-    'the combined option must name both source feeds');
+  for (const name of ['Ekot', 'Radiosporten', 'Kulturnytt', 'Vetenskapsradion']) {
+    assert.ok(feeds.includes(`name: '${name}'`), `the dropdown must offer ${name}`);
+  }
 });
 
 test('Alla flashar fetches both feeds and merges them newest-first', async () => {
@@ -181,7 +227,10 @@ test('Alla flashar fetches both feeds and merges them newest-first', async () =>
   const factory = new Function('deps', `
     const { localStorage, fetch, NEWS_FEEDS, NEWS_FEED_KEY, FETCH_TIMEOUT_MS,
       unescapeXml, stripTags, textToParagraphs, newsClipDbId, newsImageUuid } = deps;
-    ${grab('loadNewsFeed').replace(/^  /gm, '')}
+    ${grabArray('NEWS_SOURCE_ORDER')}
+    ${grabArray('NEWS_SINGLE')}
+    ${grab('normalizeNewsSelection').replace(/^  /gm, '')}
+    ${grab('loadNewsSelection').replace(/^  /gm, '')}
     ${asyncFn}
     return { fetchNewsFlashes };
   `);
@@ -228,7 +277,10 @@ test('Alla flashar still shows the other source when one feed fails', async () =
   const factory = new Function('deps', `
     const { localStorage, fetch, NEWS_FEEDS, NEWS_FEED_KEY, FETCH_TIMEOUT_MS,
       unescapeXml, stripTags, textToParagraphs, newsClipDbId, newsImageUuid } = deps;
-    ${grab('loadNewsFeed').replace(/^  /gm, '')}
+    ${grabArray('NEWS_SOURCE_ORDER')}
+    ${grabArray('NEWS_SINGLE')}
+    ${grab('normalizeNewsSelection').replace(/^  /gm, '')}
+    ${grab('loadNewsSelection').replace(/^  /gm, '')}
     ${asyncFn}
     return { fetchNewsFlashes };
   `);

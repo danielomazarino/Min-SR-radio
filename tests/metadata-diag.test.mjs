@@ -1134,11 +1134,15 @@ test('WS2 Bug 3: swipe commit-expand leaves the same state as the chevron path',
   // Restated to name the ALLOWED writers. A new control is then a deliberate
   // addition to this list rather than an unexplained count drift, and a writer
   // aimed at the player panel still fails -- which a count never guaranteed.
+  // Classify by TARGET, not by value: two different controls both write the
+  // literal 'false', so a value-only filter cannot tell them apart.
   const ariaWriters = [...APP_CODE.matchAll(
-    /\.setAttribute\('aria-expanded',\s*([^)]*)\)/g)].map((m) => m[1].trim());
-  const newsToggle = ariaWriters.filter((a) => a.includes('newsExpanded'));
-  const playerHelper = ariaWriters.filter((a) => a.includes("'true' : 'false'"));
-  const dropdown = ariaWriters.filter((a) => a === "'false'" || a === "'true'");
+    /([A-Za-z_$][\w$]*)\.setAttribute\('aria-expanded',\s*([^)]*)\)/g)]
+    .map((m) => ({ target: m[1], value: m[2].trim() }));
+  const newsToggle = ariaWriters.filter((w) => w.value.includes('newsExpanded'));
+  const playerHelper = ariaWriters.filter((w) => w.value.includes("'true' : 'false'"));
+  const dropdown = ariaWriters.filter((w) => w.target === 'ws40Pick');
+  const newsSource = ariaWriters.filter((w) => w.target === 'multiBtn');
   // WS97: the player no longer publishes `aria-expanded` at all -- the button
   // that carried it is deleted. The single-writer property is the point of this
   // assertion and it is preserved at least as strongly: ZERO player writers means
@@ -1159,9 +1163,13 @@ test('WS2 Bug 3: swipe commit-expand leaves the same state as the chevron path',
   assert.equal(dropdown.length, 2,
     'ITEM 2: the programme dropdown writes aria-expanded twice -- open and '
     + 'close. Asserted explicitly so this count cannot drift silently.');
+  // WS116: the news-source dropdown is a legitimate new control. It writes its
+  // own aria-expanded twice (close, toggle) and never targets the player.
+  assert.equal(newsSource.length, 2,
+    'WS116: the news-source dropdown writes aria-expanded twice (close, toggle)');
   assert.equal(ariaWriters.length, playerHelper.length + newsToggle.length
-    + dropdown.length,
-    'every aria-expanded writer must be one of the three known controls. A new '
+    + dropdown.length + newsSource.length,
+    'every aria-expanded writer must be one of the four known controls. A new '
     + 'one is a deliberate decision, not an accident -- and none of them may '
     + 'target the player panel, which the helper assertion above enforces.');
   assert.ok(APP_CODE.includes("btn.setAttribute('aria-expanded', String(newsExpanded))"),
