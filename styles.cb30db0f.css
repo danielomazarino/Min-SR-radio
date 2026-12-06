@@ -694,6 +694,18 @@ a:focus-visible {
   background: var(--accent-soft);
 }
 
+/* WS119: the "Fortsätt lyssna" row reuses .news-item/.news-thumb, so only
+   the no-artwork fallback needs a rule: the initial sits centred in the same
+   64px square instead of at its top-left. */
+.last-played-letter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 20px;
+  color: var(--accent);
+}
+
 .news-text { min-width: 0; }
 
 .news-title {
