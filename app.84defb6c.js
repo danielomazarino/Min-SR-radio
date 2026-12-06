@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '96a4f49';
+  const APP_BUILD = 'ca164e3';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -725,10 +725,46 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     return `${provider}:${id}`;
   }
 
-  /** Normalise an iTunes artwork URL to a size the 64 px rows can use. */
+  /**
+   * Normalise an iTunes artwork URL to a size the 64 px rows can use.
+   *
+   * ---- WS113 (owner, 2026-12-06): 100x100 WAS TOO SMALL ----
+   * OWNER: "i believe i've seen poor quality on many icons. so if 600x600 is
+   * possible let's change".
+   *
+   * MEASURED, and he is right. This rewrote `600x600` to `100x100`, and the
+   * same URL is used for THREE surfaces with very different needs:
+   *
+   *   .fresh-img   34 CSS px  -> 102 physical px on a 3x iPhone
+   *   .card-img    44 CSS px  -> 132 physical px on a 3x iPhone
+   *   lock screen / car       -> the OS draws it large, and AOSP upscales
+   *
+   * So 100x100 was already being upscaled on the phone's own list rows, and
+   * badly upscaled on the lock screen. MEASURED byte cost of the same image:
+   *     100x100   4-6 KB
+   *     300x300  18-29 KB
+   *     600x600  42-80 KB
+   *
+   * WHY 600 AND NOT 300. The lock screen is the surface that was visibly poor,
+   * and it is the one surface whose drawn size the app does not control. 600
+   * is the size iTunes actually serves for `artworkUrl600`, so it is the
+   * sharpest the source can be -- asking for 300 would cap the lock screen at
+   * half the available detail to save ~40 KB on a row that is lazy-loaded.
+   *
+   * The list rows are NOT made heavier by this: `.fresh-img` and `.card-img`
+   * are drawn at 34/44 px, so the browser downsamples the 600 px file and the
+   * row still costs one request. The extra bytes are paid once per podcast,
+   * not once per row, because the URL is the cache key.
+   *
+   * A URL that is not a 600x600 iTunes URL is returned unchanged -- this must
+   * never mangle a feed's own artwork URL, which may use any size or none.
+   */
   function extArtwork(url) {
     if (typeof url !== 'string' || !url) return null;
-    return safeStr(url.replace('600x600', '100x100'), 800) || null;
+    // NO SIZE REWRITE. The URL is used as iTunes serves it (`artworkUrl600`,
+    // i.e. 600x600). Rewriting it DOWN was the defect; rewriting it UP is not
+    // possible, because 600 is the largest variant iTunes publishes.
+    return safeStr(url, 800) || null;
   }
 
   /**
@@ -5674,7 +5710,45 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
         if (s.endsWith('.png')) return 'image/png';
         return ''; // unknown — say nothing rather than lie
       };
-      const artwork = [{ src: artworkSrc, sizes: '512x512' }];
+      // ---- WS113 (owner, 2026-12-06): THE DECLARED SIZE WAS A GUESS ----
+      // This was the literal `sizes: '512x512'` for EVERY source. MEASURED,
+      // and it was wrong for most of them:
+      //   SR preset image (`?preset=api-default-square`)  512x512   correct
+      //   icons/icon-512.png                              512x512   correct
+      //   iTunes album cover (`600x600bb`)                600x600   WRONG
+      //   Cover Art Archive `front-500`                   494x500   WRONG
+      //   a podcast's own feed artwork                    unknown   WRONG
+      //
+      // This is the same class of defect WS59 fixed for `type`: a claim that
+      // does not match the bytes. It is harmless for Chrome's installability
+      // scoring, but it is still a false statement, and the honest options are
+      // to state the real size or to state nothing.
+      //
+      // So the size is DERIVED from the URL where the URL actually says it,
+      // and OMITTED where it does not. Omitting is not a regression: `sizes`
+      // is optional in MediaImage, and a UA that is not told will measure the
+      // image itself. A wrong claim is worse than no claim -- the same rule
+      // the `type` derivation above already follows.
+      const artworkSizes = (src) => {
+        const s = String(src || '');
+        // iTunes: `.../100x100bb.jpg` or `.../600x600bb.jpg`.
+        const itunes = /(\d{2,4})x(\d{2,4})bb\./.exec(s);
+        if (itunes) return `${itunes[1]}x${itunes[2]}`;
+        // Cover Art Archive: `/front-500` is a MAXIMUM edge, not a size --
+        // MEASURED, `front-500` returns 494x500 and `front-250` returns
+        // 247x250. Declaring "500x500" would be the same kind of false claim
+        // this change exists to remove, so nothing is declared. The UA
+        // measures the image itself.
+        if (/\/front-\d{2,4}(?:$|\?)/.test(s)) return null;
+        // SR's preset is a real 512x512 (measured), and so is our own icon.
+        if (/[?&]preset=api-default-square/.test(s)) return '512x512';
+        if (/icon-512\.png/.test(s)) return '512x512';
+        if (/icon-192\.png/.test(s)) return '192x192';
+        return null; // unknown -- say nothing rather than lie
+      };
+      const artwork = [{ src: artworkSrc }];
+      const asize = artworkSizes(artworkSrc);
+      if (asize) artwork[0].sizes = asize;
       const atype = artworkType(artworkSrc);
       if (atype) artwork[0].type = atype;
       // Album: the channel on radio, the EPISODE name on a podcast. Wired up
