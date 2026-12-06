@@ -4385,6 +4385,45 @@ body.player-gesture-lock {
   background: var(--accent-soft);
 }
 .news-feed-btn:active { opacity: 0.6; }
+/* WS116: the "Flashar" multi-select dropdown. The panel sits below the row
+   and pushes the sheet content down (no absolute positioning, so the sheet's
+   scroll area cannot clip it). */
+.news-feed-multi {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.news-feed-caret { font-size: 11px; line-height: 1; }
+.news-feed-panel {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  padding: 2px 12px;
+}
+.news-feed-panel[hidden] { display: none; }
+.news-feed-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.news-feed-option input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.news-feed-all {
+  font-weight: 600;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 2px;
+}
 
 /* ---------- WS84: favourite star on the podcast card header ---------- */
 /* Same 44px icon-button family as .fresh-btn; the accent colour marks the

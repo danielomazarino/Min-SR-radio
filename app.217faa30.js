@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'cf6c2ae';
+  const APP_BUILD = '04de593';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -161,16 +161,55 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // merges them into one newest-first list. It has no URL of its own; its
   // `sources` list names the feeds to combine.
   const NEWS_FEED_KEY = 'minradio.newsfeed.v1';
+  // Owner, 2026-12-06: the two single choices (Ekot, Sport) stay as buttons;
+  // "Flashar" becomes a multi-select dropdown. Kulturnytt and
+  // Vetenskapsradion were measured (2026-12-06) to carry the SAME Atom feed
+  // shape as Ekot/Radiosporten -- 20 entries each, every one with a "Lyssna"
+  // clip -- so they are real sources, not guesses. The P4 regional feeds are
+  // left out: their clip coverage was partial (1 of 6, 5 of 6).
   const NEWS_FEEDS = {
-    ekot: { url: 'https://api.sr.se/api/rss/program/83?format=145', label: 'Nyheter' },
-    sport: { url: 'https://api.sr.se/api/rss/program/179?format=145', label: 'Sport' },
-    alla: { url: null, label: 'Flashar', sources: ['ekot', 'sport'] },
+    ekot: { url: 'https://api.sr.se/api/rss/program/83?format=145', label: 'Nyheter', name: 'Ekot' },
+    sport: { url: 'https://api.sr.se/api/rss/program/179?format=145', label: 'Sport', name: 'Radiosporten' },
+    kultur: { url: 'https://api.sr.se/api/rss/program/478?format=145', label: 'Kulturnytt', name: 'Kulturnytt' },
+    vetenskap: { url: 'https://api.sr.se/api/rss/program/406?format=145', label: 'Vetenskapsradion', name: 'Vetenskapsradion' },
   };
-  function loadNewsFeed() {
-    return NEWS_FEEDS[localStorage.getItem(NEWS_FEED_KEY)] || NEWS_FEEDS.ekot;
+  const NEWS_SOURCE_ORDER = ['ekot', 'sport', 'kultur', 'vetenskap'];
+  const NEWS_SINGLE = ['ekot', 'sport'];
+
+  function normalizeNewsSelection(keys) {
+    // Stable order, so a stored selection reads the same however it was
+    // built (the "Alla" checkbox, individual taps, or a legacy value).
+    const valid = [...new Set((Array.isArray(keys) ? keys : []).filter((k) => NEWS_FEEDS[k]))]
+      .sort((a, b) => NEWS_SOURCE_ORDER.indexOf(a) - NEWS_SOURCE_ORDER.indexOf(b));
+    return valid.length ? valid : ['ekot'];
   }
-  function saveNewsFeed(name) {
-    try { localStorage.setItem(NEWS_FEED_KEY, NEWS_FEEDS[name] ? name : 'ekot'); } catch { /* ignore */ }
+
+  // Stored as a JSON array. The old single-string values ('ekot', 'sport',
+  // 'alla') still load, so an existing user keeps their choice after upgrade.
+  function loadNewsSelection() {
+    let raw = null;
+    try { raw = localStorage.getItem(NEWS_FEED_KEY); } catch { /* ignore */ }
+    if (!raw) return ['ekot'];
+    if (raw === 'alla') return [...NEWS_SOURCE_ORDER];
+    if (NEWS_FEEDS[raw]) return [raw];
+    try {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) return normalizeNewsSelection(arr);
+    } catch { /* ignore */ }
+    return ['ekot'];
+  }
+
+  function saveNewsSelection(keys) {
+    const sel = normalizeNewsSelection(keys);
+    try { localStorage.setItem(NEWS_FEED_KEY, JSON.stringify(sel)); } catch { /* ignore */ }
+    return sel;
+  }
+
+  // The home section heading: the single choice's label, or "Flashar" when
+  // more than one source (or a source that has no single button) is selected.
+  function newsSelectionLabel(sel) {
+    if (sel.length === 1 && NEWS_FEEDS[sel[0]]) return NEWS_FEEDS[sel[0]].label;
+    return 'Flashar';
   }
 
   function parseSrDate(v) {
@@ -1723,10 +1762,10 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   }
 
   async function fetchNewsFlashes(count) {
-    const feed = loadNewsFeed();
-    const urls = feed.sources
-      ? feed.sources.map((name) => NEWS_FEEDS[name]?.url).filter(Boolean)
-      : [feed.url].filter(Boolean);
+    // One or more sources, merged newest-first below. A multi-select is just
+    // a longer list here; the parser is feed-agnostic.
+    const selection = loadNewsSelection();
+    const urls = selection.map((name) => NEWS_FEEDS[name]?.url).filter(Boolean);
     if (!urls.length) throw new Error('Nyhetsflödet saknar källa.');
 
     // Fetch every source in parallel. A single failing source must not blank
@@ -11446,7 +11485,7 @@ function seekMeasureRecordText() {
         updateNewsFold();
       },
     },
-      el('h2', { class: 'section-title', text: loadNewsFeed().label }),
+      el('h2', { class: 'section-title', text: newsSelectionLabel(loadNewsSelection()) }),
       el('span', { class: 'news-toggle-chevron', 'aria-hidden': 'true' }));
     newsHeaderRow.appendChild(newsToggle);
     // WS70: the autoplay toggle. Icon-only, no visible text. The icon shows
@@ -14891,33 +14930,87 @@ function seekMeasureRecordText() {
         el('div', { class: 'setting-slider-wrap' }, newsRange, thumbBubble),
         el('span', { class: 'setting-minmax', text: '20' })));
 
-    // WS84: news source — Ekot ("Nyheter") or Radiosporten ("Sport"). A
-    // segmented pair of buttons, same visual family as the sleep options.
-    // The change takes effect on the next home render (the sheet's Spara
-    // already re-boots the home screen via onDone: boot).
-    const newsFeed = loadNewsFeed();
+    // WS84/WS116: news sources. Ekot ("Nyheter") and Radiosporten ("Sport")
+    // stay as single-choice buttons; "Flashar" is now a multi-select dropdown
+    // over all four verified feeds. The change takes effect on the next home
+    // render (the sheet's Spara re-boots the home screen via onDone: boot).
+    let newsSelection = loadNewsSelection();
     const feedBtns = {};
+    const sourceChecks = {};
+    const feedPanel = el('div', { class: 'news-feed-panel', hidden: 'hidden' });
+    const allCheck = el('input', { type: 'checkbox' });
+    const allRow = el('label', { class: 'news-feed-option news-feed-all' },
+      allCheck, el('span', { text: 'Alla källor' }));
+    const multiBtn = el('button', {
+      class: 'news-feed-btn news-feed-multi', type: 'button',
+      'aria-haspopup': 'true', 'aria-expanded': 'false',
+      'aria-label': 'Välj nyhetskällor',
+    }, el('span', { text: 'Flashar' }),
+    el('span', { class: 'news-feed-caret', 'aria-hidden': 'true', text: '▾' }));
+
+    function syncFeedControls() {
+      const single = newsSelection.length === 1 ? newsSelection[0] : null;
+      for (const [name, btn] of Object.entries(feedBtns)) {
+        const on = single === name;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      }
+      const multiOn = !(single === 'ekot' || single === 'sport');
+      multiBtn.classList.toggle('active', multiOn);
+      multiBtn.setAttribute('aria-pressed', String(multiOn));
+      for (const [name, cb] of Object.entries(sourceChecks)) {
+        cb.checked = newsSelection.includes(name);
+      }
+      const allOn = NEWS_SOURCE_ORDER.every((k) => newsSelection.includes(k));
+      allCheck.checked = allOn;
+      allCheck.indeterminate = !allOn && newsSelection.length > 0;
+    }
+    function setFeedSelection(keys, changedKey) {
+      let next = [...new Set(keys.filter((k) => NEWS_FEEDS[k]))];
+      // Never leave zero sources: re-select the one the user just cleared.
+      if (!next.length) next = changedKey ? [changedKey] : ['ekot'];
+      newsSelection = saveNewsSelection(next);
+      syncFeedControls();
+    }
+    function closeFeedPanel() {
+      feedPanel.hidden = true;
+      multiBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    for (const name of NEWS_SINGLE) {
+      feedBtns[name] = el('button', {
+        class: 'news-feed-btn', type: 'button', 'aria-pressed': 'false',
+        text: NEWS_FEEDS[name].label,
+        onclick: () => { setFeedSelection([name]); closeFeedPanel(); },
+      });
+    }
+    for (const name of NEWS_SOURCE_ORDER) {
+      const cb = el('input', { type: 'checkbox' });
+      cb.addEventListener('change', () => {
+        const cur = new Set(newsSelection);
+        if (cb.checked) cur.add(name); else cur.delete(name);
+        setFeedSelection([...cur], name);
+      });
+      sourceChecks[name] = cb;
+      feedPanel.appendChild(el('label', { class: 'news-feed-option' },
+        cb, el('span', { text: NEWS_FEEDS[name].name })));
+    }
+    feedPanel.insertBefore(allRow, feedPanel.firstChild);
+    allCheck.addEventListener('change', () => {
+      setFeedSelection(allCheck.checked ? [...NEWS_SOURCE_ORDER] : ['ekot'], 'ekot');
+    });
+    multiBtn.addEventListener('click', () => {
+      const open = feedPanel.hidden;
+      feedPanel.hidden = !open;
+      multiBtn.setAttribute('aria-expanded', String(open));
+    });
+    syncFeedControls();
+
     const feedSection = el('div', { class: 'setting-section' },
       el('h3', { class: 'section-title', text: 'Nyhetskälla' }),
       el('div', { class: 'setting-row news-feed-row' },
-        ...Object.entries(NEWS_FEEDS).map(([name, def]) => {
-          const btn = el('button', {
-            class: `news-feed-btn${newsFeed === def ? ' active' : ''}`,
-            type: 'button',
-            'aria-pressed': String(newsFeed === def),
-            text: def.label,
-            onclick: () => {
-              saveNewsFeed(name);
-              for (const [n, b] of Object.entries(feedBtns)) {
-                const on = n === name;
-                b.classList.toggle('active', on);
-                b.setAttribute('aria-pressed', String(on));
-              }
-            },
-          });
-          feedBtns[name] = btn;
-          return btn;
-        })));
+        feedBtns.ekot, feedBtns.sport, multiBtn),
+      feedPanel);
     // position the bubble once the sheet is laid out. The resize listener is
     // removed on close — openSheet runs on every open, and without removal
     // listeners accumulate on window across opens (leak, verified 2026-09-22).
