@@ -561,3 +561,105 @@ test('WS110 2: the midnight gate is REACHABLE, not merely correct', () => {
   assert.ok(gateIdx !== -1 && callIdx > gateIdx,
     'the refetch must be inside the lastWindowGateKey guard, not on every tick');
 });
+
+// ============================================================================
+// WS111 (owner, 2026-12-06): "implement the musicbrainz as a fallback only"
+// ============================================================================
+
+test('WS111 1: MusicBrainz runs ONLY after iTunes has missed', () => {
+  // THE FAILURE THIS CATCHES: a fallback that runs first, or in parallel, or
+  // that replaces an iTunes hit. The owner said "fallback only" and that is a
+  // behavioural requirement, not a preference: iTunes is faster, has better
+  // pop coverage, and is already measured at 90/100 on P3.
+  const body = fnDecl('refreshNowPlayingArtwork');
+  const mbCall = body.indexOf('lookupMusicBrainzCover(');
+  assert.notEqual(mbCall, -1, 'the fallback must be called');
+  // It must sit inside a guard on `big` being empty.
+  const before = body.slice(0, mbCall);
+  const guard = before.lastIndexOf('if (!big');
+  assert.notEqual(guard, -1,
+    'the fallback must be guarded by `if (!big`, or it runs even when iTunes '
+    + 'already found the cover');
+  // And the iTunes loop must come BEFORE it.
+  const itunes = body.indexOf('itunes.apple.com');
+  assert.ok(itunes !== -1 && itunes < mbCall,
+    'iTunes must be tried first; the fallback is a fallback');
+  // Episodes are excluded: a podcast track list is already covered by iTunes
+  // at 73%, and MusicBrainz's pop coverage is weaker.
+  assert.ok(/kind !== 'episode'/.test(before.slice(guard)),
+    'the fallback must be skipped for episodes');
+});
+
+test('WS111 2: the MusicBrainz request carries a User-Agent', () => {
+  // THE FAILURE THIS CATCHES, and it is the one that made the first version
+  // silently useless. MEASURED: without a User-Agent MusicBrainz answers
+  // **403** for every query; with one it answers 200. A 403 is not "not
+  // found", so the fallback looked correct in the code and never worked.
+  const body = fnDecl('mbFetchJson');
+  assert.ok(/User-Agent/.test(body),
+    'the request must send a User-Agent, or MusicBrainz answers 403 and the '
+    + 'fallback silently never works');
+  assert.ok(/MB_USER_AGENT/.test(body),
+    'the User-Agent must be the named constant, not an inline literal');
+  const decl = CODE.slice(CODE.indexOf('const MB_USER_AGENT'), CODE.indexOf('const MB_USER_AGENT') + 200);
+  assert.ok(/MinRadio/.test(decl) && /https?:\/\//.test(decl),
+    'MusicBrainz terms require the UA to identify the app AND give a contact URL');
+});
+
+test('WS111 3: MusicBrainz calls are serialised with a minimum gap', () => {
+  // THE FAILURE THIS CATCHES: firing the fallback in parallel. MEASURED:
+  // four back-to-back requests returned 503, 503, 503, 200. A fallback that
+  // fires 503s is worse than none -- it spends the user's time and returns
+  // nothing.
+  const body = fnDecl('mbEnqueue');
+  // Asserted POSITIVELY on the chaining expression. A bare `/mbQueueTail/`
+  // check passed when the mutation replaced the chain with
+  // `Promise.resolve().then(...)` -- the identifier still appeared in the
+  // assignment below it, so the guard could not fail.
+  assert.ok(/const run = mbQueueTail\.then\(/.test(body),
+    'calls must be CHAINED behind the queue tail, not fired in parallel');
+  assert.ok(/MB_MIN_GAP_MS/.test(body),
+    'the queue must enforce a minimum gap between requests');
+  assert.ok(/mbQueueTail = run\.catch/.test(body),
+    'the queue tail must swallow rejections, or one failure wedges every '
+    + 'later lookup for the session');
+  const gap = CODE.slice(CODE.indexOf('const MB_MIN_GAP_MS'), CODE.indexOf('const MB_MIN_GAP_MS') + 60);
+  const ms = Number((/=\s*(\d+)/.exec(gap) || [])[1]);
+  assert.ok(ms >= 1000,
+    'the gap must be at least 1 s; measured 503s at 1.1 s, so it is 1.6 s');
+});
+
+test('WS111 4: a 503 is retried, not treated as "no cover"', () => {
+  // THE FAILURE THIS CATCHES: giving up on the first 503. MEASURED: the
+  // limiter is intermittent -- the same query returned 503 then 200 two and a
+  // half seconds later. Treating 503 as a miss would report "no cover exists"
+  // when the truth is "we asked too fast".
+  const body = fnDecl('mbFetchJson');
+  // Asserted on the RETURN VALUE, not on the comparison. A mutation that kept
+  // `r.status === 503` but returned `{ json: null }` still passed a check for
+  // the comparison alone -- the retry was gone and the guard could not see it.
+  assert.ok(/if \(r\.status === 503\) return \{ retry: true \};/.test(body),
+    '503 must set the retry flag, not be reported as a miss');
+  assert.ok(/MB_RETRY_AFTER_MS/.test(body),
+    'the retry must wait before trying again');
+  assert.ok(/if \(!first\.retry\) return first\.json;/.test(body),
+    'a non-503 result must be returned without a second request');
+  assert.ok(/const second = await attempt\(\);/.test(body),
+    'the request must actually be attempted a second time');
+});
+
+test('WS111 5: the cover is taken from a release that HAS one', () => {
+  // THE FAILURE THIS CATCHES: trusting the first release. MEASURED: a release
+  // with no cover answers 404, and the first release is often a single with no
+  // artwork. The list must be walked.
+  const body = fnDecl('lookupMusicBrainzCover');
+  assert.ok(/for \(const rel of \(rec\.releases \|\| \[\]\)\.slice\(0, 3\)\)/.test(body),
+    'the release list must be walked, not just the first entry');
+  assert.ok(/head\.ok/.test(body),
+    'a release must be checked for a cover before its URL is used');
+  // The SAME title rule iTunes uses, so the two sources cannot disagree.
+  assert.ok(/artworkTitleMatches\(song\.title, x\.title\)/.test(body),
+    'the fallback must use the same title matcher as iTunes');
+  assert.ok(/x\.score >= 90/.test(body),
+    'a low-confidence MusicBrainz match must be rejected');
+});

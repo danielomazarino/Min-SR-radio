@@ -5095,11 +5095,22 @@ test('WS23: a rejected resume shows the EXISTING wording, and changes nothing el
   assert.ok(APP_CODE.includes('if (audioEl.paused) audioEl.play().catch(() => {});'),
     'the seek re-resume site must keep its empty catch in WS23');
 
-  // Count, so a NEW empty catch added later is also caught by this test, and
-  // so filling one of these three is caught even if a slice is rewritten.
+  // ---- WS111 SUPERSEDES THE COUNT, AND NAMES THE FOURTH SITE ----
+  // The count was 3. WS111 added a FOURTH, deliberately: the MusicBrainz
+  // fallback chains its calls behind `mbQueueTail = run.catch(() => {})`, and
+  // that catch is load-bearing -- without it one failed lookup rejects the
+  // tail and wedges every later lookup for the session.
+  //
+  // Bumping the number alone would be a weaker guard, because it would no
+  // longer say WHICH sites are allowed to be empty. So the fourth is named
+  // explicitly, and the count is kept as the backstop that catches a fifth.
+  assert.ok(APP_CODE.includes('mbQueueTail = run.catch(() => {});'),
+    'the MusicBrainz queue tail must keep its empty catch, or one failed '
+    + 'lookup wedges every later lookup for the session');
   const emptyCatches = APP_CODE.split('.catch(() => {})').length - 1;
-  assert.equal(emptyCatches, 3,
-    'exactly three empty-catch sites must remain (WS23 removed only the MediaSession one)');
+  assert.equal(emptyCatches, 4,
+    'exactly four empty-catch sites must remain: the two advanceCandidate '
+    + 'play attempts, the seek re-resume, and the MusicBrainz queue tail');
 });
 
 test('WS23: the new diagnostics stay read-only with respect to playback state', () => {
