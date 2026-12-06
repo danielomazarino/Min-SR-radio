@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'be862f9';
+  const APP_BUILD = '96a4f49';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -2860,6 +2860,40 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       startMs: e.startMs, stopMs: e.endMs, episodeId: e.episodeId, title: e.title,
     })), playheadWallMs());
     if (!entry || entry.episodeId == null) return; // talk / no episode id
+    // ---- WS112 (owner, 2026-12-06): THE ANCHOR WAS THE WRONG ENTRY ----
+    // OWNER: "check why the attached song comes up around 01:41 on P3. it is
+    // not playing anywhere near the timestamp."
+    //
+    // MEASURED, and this is the whole defect. SR splits a long programme into
+    // HOURLY schedule entries that all carry the SAME `episodeid`:
+    //     00:02 -> 01:00  epId 2864594  Musikhjälpen
+    //     01:02 -> 02:00  epId 2864594  Musikhjälpen
+    //     02:02 -> 03:00  epId 2864594  Musikhjälpen
+    // The ondemand track list is relative to the EPISODE's true start, which
+    // is the FIRST of those entries (00:02). But `entry` is the slice that
+    // CONTAINS the playhead, so a playhead at 01:41 anchored the tracks to
+    // 01:02 instead of 00:02 -- a +1 h shift.
+    //
+    // MEASURED against SR's own published times, playhead 01:41:
+    //     ondemand says Snowman at relative 00:38:10
+    //     SR says Snowman played 00:40:10  (00:02 + 00:38:10)  <- correct
+    //     the app showed Snowman at 01:40:10 (01:02 + 00:38:10) <- +1 h
+    // and Popitop, which SR says played 01:40:55, was anchored to 02:38:55 --
+    // so the song that was ACTUALLY playing at 01:41 was never a candidate.
+    // That is exactly "it is not playing anywhere near the timestamp".
+    //
+    // THE FIX: anchor to the EARLIEST schedule entry carrying this episode id,
+    // which is the episode's true start. Not a constant, not an offset -- the
+    // schedule already states it, and it is the same value for every hourly
+    // slice of the same episode. A programme that is NOT split (one entry per
+    // episode) is unaffected: the earliest entry IS the containing entry.
+    //
+    // This is the AGENTS.md §5 rule: the correction is derived from published
+    // data, so it cannot freeze one observation into permanent behaviour.
+    const episodeStartMs = schedule.reduce((min, e) => (
+      e.episodeId === entry.episodeId && Number.isFinite(e.startMs)
+        ? Math.min(min, e.startMs)
+        : min), entry.startMs);
     const seq = ++seekTracksSeq;
     const tracks = await fetchEpisodeTracks(entry.episodeId);
     // A channel switch or a later seek superseded this lookup.
@@ -2873,9 +2907,9 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       // relativeEndTime is absent on some payloads; the next track's start is
       // the only honest end. Never invented beyond that.
       let stopMs;
-      if (e != null) stopMs = entry.startMs + e * 1000;
+      if (e != null) stopMs = episodeStartMs + e * 1000;
       else continue;
-      absolute.push({ startMs: entry.startMs + s * 1000, stopMs, title: tr.title || '', artist: tr.artist || '' });
+      absolute.push({ startMs: episodeStartMs + s * 1000, stopMs, title: tr.title || '', artist: tr.artist || '' });
     }
     if (mergeTimelineEntries(absolute)) {
       // The panel may now resolve a song it could not before; repaint through
@@ -2886,7 +2920,10 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     // WS41: record the RELATIVE-timebase source and the anchor it was built
     // from. Placed AFTER the merge so it only fires when the lookup actually
     // produced something — a record of an empty result would be misleading.
-    metaDiagTrackSource('player/ondemand', entry.episodeId, tracks, entry.startMs);
+    // WS112: the anchor recorded is the EPISODE's start, which is the value the
+    // entries were actually built from. Recording `entry.startMs` here would
+    // describe an anchor that was not used.
+    metaDiagTrackSource('player/ondemand', entry.episodeId, tracks, episodeStartMs);
   }
   // Timer handle, module scope, so a second song change can cancel the first
   // and a channel switch can clear a pending lookup (see stopNowPlayingPoll).
