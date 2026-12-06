@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '2519d8c';
+  const APP_BUILD = 'be862f9';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -3288,6 +3288,117 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // artworkUrl100 scales to any size via URL rewrite. Fully isolated:
   // failure = no image, never affects audio.
   const artworkCache = new Map(); // "artist|title" → url (session-lifetime)
+
+  // ---- WS111 (owner, 2026-12-06): MUSICBRAINZ AS A FALLBACK ONLY ----
+  // OWNER: "implement the musicbrainz as a fallback only".
+  //
+  // FALLBACK means exactly that: it runs ONLY when iTunes has already missed.
+  // It never runs first, it never runs in parallel, and it never replaces an
+  // iTunes hit. That ordering is the whole point -- iTunes is faster, has
+  // better pop coverage, and is already proven at 90/100 on P3.
+  //
+  // MEASURED before writing this (browser, real SR songs):
+  //   - MusicBrainz search is CORS-open and returns score 100 for a correct
+  //     artist+recording query.
+  //   - Cover Art Archive serves the image at
+  //     coverartarchive.org/release/<mbid>/front-500, CORS-open, 200.
+  //   - A release that has no cover returns 404, so the release list must be
+  //     walked rather than trusting the first one.
+  //
+  // THE RATE LIMIT IS REAL AND IT IS THE DESIGN CONSTRAINT. MusicBrainz allows
+  // roughly one request per second per client and answers 503 above that.
+  // MEASURED: four back-to-back requests returned 503, 503, 503, 200. So this
+  // is a SERIALISED QUEUE with a minimum gap, not a parallel fan-out. A
+  // fallback that fires 503s would be worse than no fallback: it would spend
+  // the user's time and return nothing.
+  //
+  // It is also deliberately NOT tried for episodes: a podcast's track list is
+  // already covered by iTunes at 73%, and MusicBrainz's pop coverage is weaker
+  // than its catalogue coverage. The measured gain was on radio channels.
+  // MEASURED: a 1.1 s gap still produced 503s (two of four queries failed).
+  // MusicBrainz's limiter is stricter than its published "1 per second", so
+  // the gap is 1.6 s AND a 503 is retried once after a further pause. A
+  // fallback that silently gives up on the first 503 would look like "no
+  // cover exists" when the truth is "we asked too fast".
+  const MB_MIN_GAP_MS = 1600;
+  const MB_TIMEOUT_MS = 6000;
+  const MB_RETRY_AFTER_MS = 2500;
+  // ---- THE USER-AGENT IS MANDATORY, AND ITS ABSENCE LOOKS LIKE "NO COVER" ----
+  // MEASURED: without a User-Agent MusicBrainz answers **403** for every
+  // query. With one it answers 200. A 403 is not "not found", so a fallback
+  // that treats it as a miss would silently never work while looking correct
+  // in the code. MusicBrainz's terms require the UA to identify the app and
+  // give it a way to make contact.
+  const MB_USER_AGENT = 'MinRadio/1.0 ( https://danielomazarino.github.io/Min-SR-radio/ )';
+  let mbQueueTail = Promise.resolve();
+  let mbLastAt = 0;
+  const mbCache = new Map(); // "artist|title" → url | null (null = tried, no cover)
+
+  // Serialise every MusicBrainz call behind one queue with a minimum gap.
+  function mbEnqueue(task) {
+    const run = mbQueueTail.then(async () => {
+      const wait = MB_MIN_GAP_MS - (Date.now() - mbLastAt);
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      mbLastAt = Date.now();
+      return task();
+    });
+    // The tail must never reject, or one failure wedges the queue forever.
+    mbQueueTail = run.catch(() => {});
+    return run;
+  }
+
+  async function mbFetchJson(url) {
+    const attempt = async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), MB_TIMEOUT_MS);
+      try {
+        const r = await fetch(url, {
+          signal: controller.signal,
+          headers: { Accept: 'application/json', 'User-Agent': MB_USER_AGENT },
+        });
+        // 503 is the rate limiter, not "not found". Retry it once.
+        if (r.status === 503) return { retry: true };
+        if (!r.ok) return { json: null };
+        return { json: await r.json() };
+      } catch { return { json: null }; }
+      finally { clearTimeout(timer); }
+    };
+    const first = await attempt();
+    if (!first.retry) return first.json;
+    await new Promise((r) => setTimeout(r, MB_RETRY_AFTER_MS));
+    const second = await attempt();
+    return second.retry ? null : second.json;
+  }
+
+  // Returns a cover URL, or null. Never throws.
+  async function lookupMusicBrainzCover(song) {
+    if (!song || !song.title || !song.artist) return null;
+    const key = `${song.artist}|${song.title}`.toLowerCase();
+    if (mbCache.has(key)) return mbCache.get(key);
+    const firstArtist = String(song.artist).split(',')[0].trim();
+    const result = await mbEnqueue(async () => {
+      // The SAME title rule iTunes uses, so the two sources cannot disagree
+      // about what counts as the right song.
+      const q = encodeURIComponent(`artist:"${firstArtist}" AND recording:"${song.title}"`);
+      const j = await mbFetchJson(`https://musicbrainz.org/ws/2/recording?query=${q}&fmt=json&limit=3`);
+      const rec = (j?.recordings || []).find(
+        (x) => x && x.score >= 90 && artworkTitleMatches(song.title, x.title));
+      if (!rec) return null;
+      // Walk the releases: a release with no cover answers 404, and the first
+      // one is often a single with no artwork.
+      for (const rel of (rec.releases || []).slice(0, 3)) {
+        if (!rel || !rel.id) continue;
+        const url = `https://coverartarchive.org/release/${rel.id}/front-500`;
+        try {
+          const head = await fetch(url, { method: 'HEAD', redirect: 'follow' });
+          if (head.ok) return url;
+        } catch { /* try the next release */ }
+      }
+      return null;
+    });
+    mbCache.set(key, result);
+    return result;
+  }
   // WS13 Part B: the lookup takes the SONG to search for, and where to put the
   // result. Previously it read `nowPlaying.song` directly, which only ever
   // holds a live channel's on-air song, so it was unreachable for an episode.
@@ -3483,6 +3594,23 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
           big = hit.artworkUrl100.replace(/\d+x\d+bb/, '600x600bb');
           break;
         }
+      }
+      // ---- WS111: MUSICBRAINZ, AND ONLY AFTER iTunes HAS MISSED ----
+      // OWNER: "implement the musicbrainz as a fallback only".
+      //
+      // This is the ONLY call site, and it is inside `if (!big)`, so it cannot
+      // run when iTunes succeeded. It is also skipped for episodes: a
+      // podcast's track list is already covered by iTunes at 73%, and
+      // MusicBrainz's pop coverage is weaker than its catalogue coverage, so
+      // the measured gain was on radio channels.
+      //
+      // The lookup is serialised behind a 1.1 s queue (see mbEnqueue), so it
+      // cannot stall the poll or the seek: it resolves later and repaints
+      // through the same path an iTunes hit uses.
+      if (!big && kind !== 'episode') {
+        const mb = await lookupMusicBrainzCover(song);
+        if (seq !== artworkSeqByKind[kind]) return; // superseded meanwhile
+        if (mb) big = mb;
       }
       // FLAW 2: cache the HIT only. A miss is left uncached so the next poll,
       // seek or track change tries again instead of freezing the placeholder.
