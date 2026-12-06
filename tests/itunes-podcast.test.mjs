@@ -292,8 +292,15 @@ test('mapExtSearchRow produces the same row shape the SR catalogue uses', () => 
   assert.equal(row.id, 251955878);
   assert.equal(row.name, 'P3 Om Vi');
   assert.equal(row.provider, 'itunes');
-  assert.equal(row.image, 'https://is1-ssl.mzstatic.com/image/thumb/x/100x100bb.jpg',
-    'artwork must be downscaled for a 64px row');
+  // WS113 RESTATEMENT (AGENTS.md §7b, SUPERSEDED). The property is UNCHANGED:
+  // the row's image must be the right artwork for the row. What changed is the
+  // SIZE. MEASURED: the old 100x100 rewrite was upscaled even on the phone's
+  // own 44 px card (132 physical px at 3x) and badly upscaled on the lock
+  // screen, which draws the SAME url large. The assertion is restated on the
+  // 600x600 source and is STRONGER: it now fails if any downscale returns.
+  assert.equal(row.image, 'https://is1-ssl.mzstatic.com/image/thumb/x/600x600bb.jpg',
+    'artwork must keep the 600x600 source -- 100x100 was upscaled on the '
+    + 'phone rows and badly upscaled on the lock screen');
   assert.equal(row.description, 'News');
   assert.equal(row.artist, 'Sveriges Radio');
 });

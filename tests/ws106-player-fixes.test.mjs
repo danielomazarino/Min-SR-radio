@@ -758,3 +758,96 @@ test('WS112 3: a programme that is NOT split is unaffected', () => {
   assert.equal(anchorOf(schedule, entry), entry.startMs,
     'an unsplit programme must anchor to its own start, exactly as before');
 });
+
+// ---- WS113 (owner, 2026-12-06): PODCAST COVERS WERE DOWNGRADED, AND THE
+// DECLARED SIZE WAS A GUESS ----
+// OWNER: "i believe i've seen poor quality on many icons. so if 600x600 is
+// possible let's change".
+//
+// MEASURED, and he is right. extArtwork() rewrote iTunes' `600x600` to
+// `100x100`, and that SAME url feeds three surfaces with different needs:
+//   .fresh-img  34 CSS px -> 102 physical px on a 3x iPhone
+//   .card-img   44 CSS px -> 132 physical px on a 3x iPhone
+//   lock screen / car     -> the OS draws it large
+// so 100x100 was already upscaled on the phone's own rows and badly upscaled
+// on the lock screen. Measured byte cost of the same image:
+//   100x100 4-6 KB | 300x300 18-29 KB | 600x600 42-80 KB
+//
+// Separately, `sizes: '512x512'` was declared for EVERY source. Measured:
+//   SR preset 512x512 (correct) | icon-512.png 512x512 (correct)
+//   iTunes 600x600 (WRONG)      | CAA front-500 494x500 (WRONG)
+//   a feed's own artwork (unknown, so any claim is WRONG)
+// Same class of defect WS59 fixed for `type`: a claim that does not match the
+// bytes.
+
+test('WS113 1: extArtwork no longer downgrades the iTunes cover', () => {
+  // THE FAILURE THIS CATCHES: reintroducing the 100x100 rewrite. Asserted
+  // POSITIVELY on the absence of any size rewrite, because a negative check
+  // for the literal '100x100' would pass if the whole line were deleted.
+  const body = fnDecl('extArtwork');
+  assert.ok(!/replace\(\s*'600x600'/.test(body),
+    'the 600x600 -> 100x100 rewrite must be gone');
+  assert.ok(!/100x100/.test(body),
+    'no 100x100 rewrite may remain in any form');
+  assert.ok(/return safeStr\(url, 800\)/.test(body),
+    'the URL must be returned as served, still bounded by safeStr');
+});
+
+test('WS113 2: extArtwork, EXECUTED, keeps 600x600 and leaves other URLs alone', () => {
+  // The real function, extracted from the source, so this cannot drift.
+  const body = fnDecl('extArtwork');
+  // eslint-disable-next-line no-new-func
+  const safeStr = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+  // eslint-disable-next-line no-new-func
+  const extArtwork = new Function('safeStr', `${body}; return extArtwork;`)(safeStr);
+
+  const itunes = 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts116/v4/ab/cd/600x600bb.jpg';
+  assert.equal(extArtwork(itunes), itunes,
+    'an iTunes 600x600 URL must be returned UNCHANGED -- that is the fix');
+
+  // A feed's own artwork must never be mangled: it may use any size or none.
+  const feed = 'https://example.com/art/podcast-cover.jpg';
+  assert.equal(extArtwork(feed), feed, 'a non-iTunes URL must pass through');
+  assert.equal(extArtwork(null), null, 'null in, null out');
+  assert.equal(extArtwork(''), null, 'empty in, null out');
+  assert.equal(extArtwork(123), null, 'a non-string must not throw');
+});
+
+test('WS113 3: the declared size is DERIVED, and omitted when unknown', () => {
+  // THE FAILURE THIS CATCHES: going back to a single hardcoded '512x512'.
+  const body = fnDecl('updateMediaSession');
+  assert.ok(/const artworkSizes = \(src\) => \{/.test(body),
+    'the size must be derived from the URL, not asserted');
+  assert.ok(!/sizes: '512x512'/.test(body),
+    'the hardcoded 512x512 literal must be gone');
+  assert.ok(/if \(asize\) artwork\[0\]\.sizes = asize;/.test(body),
+    'the size must be set only when it is known');
+  assert.ok(/return null; \/\/ unknown -- say nothing rather than lie/.test(body),
+    'an unknown source must declare NO size rather than a guess');
+});
+
+test('WS113 4: the size derivation, EXECUTED, matches the measured bytes', () => {
+  // Extract the real derivation and run it against the real URL shapes.
+  const body = fnDecl('updateMediaSession');
+  const m = /const artworkSizes = (\(src\) => \{[\s\S]*?\n      \});/.exec(body);
+  assert.ok(m, 'the artworkSizes arrow must be extractable from the real source');
+  // eslint-disable-next-line no-new-func
+  const artworkSizes = new Function(`return ${m[1]};`)();
+
+  // MEASURED: iTunes serves 600x600 for artworkUrl600.
+  assert.equal(artworkSizes('https://is1-ssl.mzstatic.com/x/600x600bb.jpg'), '600x600',
+    'an iTunes 600x600 URL must declare 600x600');
+  assert.equal(artworkSizes('https://is1-ssl.mzstatic.com/x/100x100bb.jpg'), '100x100',
+    'an iTunes 100x100 URL must declare 100x100');
+  // MEASURED: SR's preset image is a real 512x512.
+  assert.equal(artworkSizes('https://static-cdn.sr.se/images/164/abc.jpg?preset=api-default-square'),
+    '512x512', 'the SR preset image is 512x512 and must say so');
+  assert.equal(artworkSizes('icons/icon-512.png'), '512x512', 'our own icon is 512x512');
+  assert.equal(artworkSizes('icons/icon-192.png'), '192x192', 'the 192 icon is 192x192');
+  // MEASURED: CAA front-500 returns 494x500 -- NOT a square, so no claim.
+  assert.equal(artworkSizes('https://coverartarchive.org/release/abc/front-500'), null,
+    'a CAA front-N URL is a MAXIMUM edge, not a size, so nothing may be declared');
+  // A feed's own artwork: unknown, so no claim.
+  assert.equal(artworkSizes('https://example.com/cover.jpg'), null,
+    'an unknown source must declare nothing');
+});

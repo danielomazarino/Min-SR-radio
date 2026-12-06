@@ -3624,8 +3624,21 @@ test('WS11 Part C: MediaSession carries the position-aware programme and song', 
   //
   // The old guard also could not fail on the real defect: it only checked that
   // the string 'image/png' appeared somewhere in the region.
-  assert.ok(/sizes: '512x512'/.test(MEDIA_SESSION),
-    'the artwork sizes field must stay correct');
+  // WS113 RESTATEMENT (AGENTS.md §7b, SUPERSEDED). The property is UNCHANGED:
+  // the declared size must match the bytes. What changed is that a single
+  // literal could not satisfy it -- MEASURED, `512x512` was correct for SR's
+  // preset image and our own icon, but WRONG for an iTunes 600x600 cover, for
+  // Cover Art Archive's 494x500 `front-500`, and for any feed's own artwork.
+  // The assertion is therefore restated on the DERIVATION and is STRONGER: it
+  // now fails if the size is hardcoded again, and it fails if an unknown
+  // source is given a guess. The per-URL behaviour is executed in
+  // ws106-player-fixes.test.mjs WS113 4.
+  assert.ok(/const artworkSizes = \(src\)/.test(MEDIA_SESSION),
+    'the artwork size must be DERIVED from the URL, never asserted');
+  assert.ok(!/sizes: '512x512'/.test(MEDIA_SESSION),
+    'a hardcoded 512x512 is a false claim for most sources and must be gone');
+  assert.ok(/if \(asize\) artwork\[0\]\.sizes = asize;/.test(MEDIA_SESSION),
+    'the size must be set only when it is known');
   // The type must now be DERIVED from the URL, never asserted.
   assert.ok(/const artworkType = \(src\)/.test(MEDIA_SESSION),
     'the artwork type must be derived from the URL');
