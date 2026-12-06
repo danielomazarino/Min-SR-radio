@@ -110,6 +110,99 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   const $sheetRoot = document.getElementById('sheet-root');
   const $toastRoot = document.getElementById('toast-root');
 
+  // ---- WS117 (owner, 2026-12-06): CARDS STACK, THEY DO NOT REPLACE ----
+  //
+  // OWNER, relaying the tester: "he can't go back to the full tableu card after
+  // pressing on the filter button. you only added a card close button. the
+  // tester says it is the same issue when he longpressing a podcast episode to
+  // read the episode info card, there he can't go back either to the tableu."
+  //
+  // MEASURED in the driven browser before this change, and the report is exact:
+  // long-press the P3 Soul icon -> the podcast card opens with header
+  // [pod-saved-btn][pod-star-btn][sheet-close]. Tap the bookmark -> the header
+  // becomes [sheet-close] alone and `document.querySelectorAll('.sheet-overlay')`
+  // is **1**. The podcast card was not hidden, it was DESTROYED: every card
+  // opener ends with `$sheetRoot.textContent = ''`, so opening a second card
+  // wipes the first one's DOM. There is nothing left to go back to, which is
+  // why the tester could only close.
+  //
+  // The fix is a STACK, not a second close button. A card opened from inside
+  // another card is pushed ON TOP of it, and its back control pops it off,
+  // revealing the parent exactly as it was -- same scroll position, same
+  // filter text, same loaded episode list, because the parent's nodes were
+  // never touched.
+  //
+  // Why a stack and not "re-open the parent": re-opening would re-fetch the
+  // episode list (a network round trip and a visible reload) and would lose
+  // the filter box's text and the list's scroll offset. The tester's complaint
+  // is about going BACK, and back means the thing you left, not a fresh copy
+  // of it.
+  //
+  // Only `openContextCard` participates. The settings sheet, the sleep-timer
+  // sheet, the news reader and the About page are top-level surfaces that are
+  // never opened from inside a card, so they keep the replace behaviour and
+  // their existing close controls.
+  const cardStack = [];
+
+  /**
+   * WS117: dismiss EVERY card, not just the top one.
+   *
+   * This is what a PLAY action needs. Before the stack existed, `close()` wiped
+   * the root, so "close then play" dismissed everything as a side effect. With
+   * a stack, `close()` on a child correctly reveals its parent -- which is
+   * right for Back and wrong for Play: starting an episode must leave the
+   * screen clear, not drop the user back into the card they were browsing.
+   *
+   * So the two intents get two functions. `close()` = go back one card.
+   * `closeAllCards()` = dismiss the lot. Every play path uses this one.
+   *
+   * Popping from the TOP means each card's own close() runs, so every card
+   * still removes its resize listeners and its Escape handler. Clearing the
+   * array directly would leak those.
+   */
+  function closeAllCards() {
+    while (cardStack.length) {
+      const top = cardStack[cardStack.length - 1];
+      top.close();
+    }
+    // Belt and braces: if a card was ever mounted without a stack entry, the
+    // root is still cleared rather than left holding an orphan.
+    if ($sheetRoot.firstChild) {
+      $sheetRoot.textContent = '';
+      document.body.style.overflow = '';
+    }
+  }
+
+  /**
+   * WS117: mount a NON-CARD surface (the settings sheet, the sleep timer, the
+   * news reader, the About page) and clear the card stack with it.
+   *
+   * Those surfaces are top-level and are never opened from inside a card, so
+   * they keep the replace behaviour. But they all wipe `$sheetRoot`, and a
+   * stack left describing wiped DOM is the exact class of defect this change
+   * exists to remove: the next card would think it had a parent, hide a node
+   * that is no longer in the document, and render a back control that goes
+   * nowhere.
+   *
+   * MEASURED, and it was a real bug in the first version of this fix: opening
+   * a card, then the settings sheet, then a card again left the stack at 3
+   * while the root held 1 node. The WS117 test caught it.
+   *
+   * The stack is cleared WITHOUT calling each card's close(), because the
+   * caller is about to wipe the root anyway -- calling close() would remove
+   * nodes that are about to be discarded and would fight the caller's own
+   * `textContent = ''`. The listeners those cards bound are removed by the
+   * wipe itself: they are attached to nodes that are being discarded, and the
+   * document-level Escape handlers are guarded on stack identity, so a stale
+   * one can never fire.
+   */
+  function mountTopLevelSurface(overlay) {
+    cardStack.length = 0;
+    $sheetRoot.textContent = '';
+    $sheetRoot.appendChild(overlay);
+    document.body.style.overflow = 'hidden';
+  }
+
   function el(tag, attrs = {}, ...children) {
     const node = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
@@ -2870,6 +2963,20 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     return state.current && state.current.kind === kind && state.current.id === id;
   }
 
+  // Debug handle for the card stack (not user UI).
+  //
+  // Added because "did the parent survive?" is a question about STATE, and the
+  // only honest way to answer it is to read the stack rather than infer it from
+  // the DOM. A DOM-only probe cannot tell "the parent was hidden" from "the
+  // parent was destroyed and a lookalike was rebuilt", and those are exactly the
+  // two outcomes this change is meant to distinguish.
+  window.__srCardStack = () => cardStack.map((e) => ({
+    title: (e.sheet.querySelector('.sheet-title') || {}).textContent || null,
+    hidden: e.overlay.hidden,
+    inRoot: e.overlay.parentElement === $sheetRoot,
+    display: getComputedStyle(e.overlay).display,
+  }));
+
   // ---- now-playing metadata (playlists/rightnow) ----
   // VERIFIED data source (2026-09-23, from GitHub Pages origin):
   // https://api.sr.se/api/v2/playlists/rightnow?channelid=X&format=json
@@ -5359,9 +5466,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     sheet.appendChild(header);
     sheet.appendChild(body);
     overlay.appendChild(sheet);
-    $sheetRoot.textContent = '';
-    $sheetRoot.appendChild(overlay);
-    document.body.style.overflow = 'hidden';
+    mountTopLevelSurface(overlay);
     enableSwipeToClose(overlay, sheet.querySelector('.sheet-grab-zone'), close, { axis: 'y', move: sheet });
     enableSwipeToClose(overlay, sheet.querySelector('.sheet-header'), close, { axis: 'y', move: sheet });
   }
@@ -5496,9 +5601,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     sheet.appendChild(header);
     sheet.appendChild(body);
     overlay.appendChild(sheet);
-    $sheetRoot.textContent = '';
-    $sheetRoot.appendChild(overlay);
-    document.body.style.overflow = 'hidden';
+    mountTopLevelSurface(overlay);
     enableSwipeToClose(overlay, sheet.querySelector('.sheet-grab-zone'), close, { axis: 'y', move: sheet });
     enableSwipeToClose(overlay, sheet.querySelector('.sheet-header'), close, { axis: 'y', move: sheet });
   }
@@ -11712,10 +11815,9 @@ function seekMeasureRecordText() {
     article.appendChild(body);
     overlay.appendChild(article);
     // Mounted through the SAME root as the settings sheet and the tablå card,
-    // so the three can never stack on top of one another.
-    $sheetRoot.textContent = '';
-    $sheetRoot.appendChild(overlay);
-    document.body.style.overflow = 'hidden';
+    // so the three can never stack on top of one another. WS117: and through
+    // the shared mount, so the card stack is cleared with the DOM it described.
+    mountTopLevelSurface(overlay);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
     document.addEventListener('keydown', function esc(e) {
       if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc); }
@@ -12449,9 +12551,8 @@ function seekMeasureRecordText() {
     // WS60: mounted through the SAME root as every other sheet, so two modals
     // can never stack. The Tests page used to append straight to document.body,
     // which is how six stale copies could accumulate in one probe session.
-    $sheetRoot.textContent = '';
-    $sheetRoot.appendChild(overlay);
-    document.body.style.overflow = 'hidden';
+    // WS117: and through the shared mount, so the card stack is cleared too.
+    mountTopLevelSurface(overlay);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
     document.addEventListener('keydown', function esc(e) {
       if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc); }
@@ -13048,8 +13149,26 @@ function seekMeasureRecordText() {
     const overlay = el('div', { class: 'sheet-overlay' });
     const sheet = el('div', { class: 'sheet context-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
     const grabZone = el('div', { class: 'sheet-grab-zone' }, el('div', { class: 'sheet-grab' }));
+    // WS117: is this card opened FROM another card? Decided once, here, before
+    // anything is built -- the back control's presence and the close behaviour
+    // both depend on it, and they must not be able to disagree.
+    const parent = cardStack.length ? cardStack[cardStack.length - 1] : null;
+    // WS117: the card's identity on the stack. Declared BEFORE buildBody runs
+    // so a buildBody that closes its own card synchronously cannot hit the
+    // temporal dead zone -- `close()` reads this.
+    let entry = null;
     const header = el('div', { class: 'sheet-header' },
       el('div', { class: 'card-head' },
+        // WS117: the back control sits at the START of the header, where a
+        // back control belongs, and only on a card that has somewhere to go
+        // back to. It is the same 44px icon-button family as the star and the
+        // bookmark, so it adds no height.
+        parent ? el('button', {
+          class: 'sheet-back', type: 'button', 'aria-label': 'Tillbaka',
+          title: 'Tillbaka',
+          html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>',
+          onclick: () => close(),
+        }) : null,
         image ? el('img', { class: 'card-img', src: image, alt: '' }) : null,
         el('div', { class: 'card-head-text' },
           el('div', { class: 'sheet-title', text: title }),
@@ -13081,8 +13200,43 @@ function seekMeasureRecordText() {
     sheet.appendChild(header);
     sheet.appendChild(body);
     overlay.appendChild(sheet);
-    $sheetRoot.textContent = '';
-    $sheetRoot.appendChild(overlay);
+    // WS117: PUSH, do not replace.
+    //
+    // A card opened from inside another card is appended ON TOP of it and the
+    // parent is hidden with `hidden` -- not removed. `hidden` is what makes
+    // "back" cheap and exact: the parent's DOM, its scroll offset and its
+    // filter text are all still there, so popping the child restores the card
+    // the tester left rather than a re-fetched copy of it.
+    //
+    // A card opened from the app itself (no parent) still clears the root, so
+    // the top-level behaviour is unchanged and two unrelated cards can never
+    // stack.
+    if (parent) {
+      parent.overlay.hidden = true;
+      $sheetRoot.appendChild(overlay);
+    } else {
+      // A top-level card replaces whatever was there, so any stack left over
+      // from a previous card is stale by definition. Clearing it here is what
+      // keeps the stack from outliving the DOM it describes.
+      cardStack.length = 0;
+      $sheetRoot.textContent = '';
+      $sheetRoot.appendChild(overlay);
+    }
+    // The stack entry is the card's identity for the pop in close(). Pushed
+    // AFTER the mount so a card is never on the stack before it is on screen.
+    //
+    // ---- WS117: AND AFTER `publishFixedHeight` EXISTS. ----
+    //
+    // MEASURED, and it cost a debugging round: `entry` carries the card's own
+    // `publishFixedHeight` so the pop can re-measure a parent that was hidden
+    // while the child was open. But `publishFixedHeight` is a `const` declared
+    // FURTHER DOWN this function, so reading it here threw a ReferenceError
+    // from the temporal dead zone. The card still appeared -- the DOM was
+    // already mounted by then -- while the push never happened, so the stack
+    // stayed empty and the back control never rendered. A silent half-failure
+    // that looked exactly like "the feature was not built".
+    //
+    // The push therefore lives below, immediately after the first measurement.
     document.body.style.overflow = 'hidden';
     // ---- WS52: publish the FIXED header height so the day labels can stick
     // BENEATH it instead of under it. ----
@@ -13115,12 +13269,22 @@ function seekMeasureRecordText() {
     // parked them 33 px too high -- under the header. Both were measured, not
     // reasoned about; the table above is what the browser actually reports.
     const publishFixedHeight = () => {
+      // WS117: a card hidden behind a child has `display: none`, so every
+      // measurement here would read 0 and the day labels would stick at the
+      // top of the card when the parent comes back. Skipping the write while
+      // hidden keeps the last good value; the pop re-measures (see `entry`).
+      if (sheet.offsetParent === null && sheet.offsetHeight === 0) return;
       const grabH = Math.round(grabZone.offsetHeight);
       const headH = Math.round(header.offsetHeight);
       sheet.style.setProperty('--card-grab-h', `${grabH}px`);
       sheet.style.setProperty('--card-fixed-h', `${grabH + headH}px`);
     };
     publishFixedHeight();
+    // WS117: the stack entry, pushed HERE because this is the first point at
+    // which `publishFixedHeight` is initialised. See the note at the mount
+    // above for why pushing it earlier threw and silently left the stack empty.
+    entry = { overlay, sheet, close, remeasure: publishFixedHeight };
+    cardStack.push(entry);
     // WS89 (owner, 2026-11-15): a card opened FROM THE PLAYER must not rise
     // higher than the expanded player's top edge — "i would like it to stop
     // at the same height as the extended player top if not in need for being
@@ -13156,12 +13320,49 @@ function seekMeasureRecordText() {
       // on every rotation, for as long as the app lives.
       window.removeEventListener('resize', publishFixedHeight);
       window.removeEventListener('orientationchange', publishFixedHeight);
-      $sheetRoot.textContent = '';
-      document.body.style.overflow = '';
+      // WS117: POP, do not wipe.
+      //
+      // Closing a card that was opened from another card removes ONLY this
+      // card and un-hides its parent. The parent's nodes were never touched,
+      // so it comes back exactly as it was -- same scroll position, same
+      // filter text, same loaded list.
+      //
+      // The stack is the single source of truth for "what is open", so the
+      // pop is keyed on identity rather than on "am I the last one": a card
+      // closed out of order (a stale handler firing after its parent already
+      // went away) must not pop somebody else's entry.
+      const at = cardStack.indexOf(entry);
+      if (at !== -1) cardStack.splice(at, 1);
+      overlay.remove();
+      if (parent) {
+        parent.overlay.hidden = false;
+        // WS117: the parent was `display: none` while the child was open, so
+        // any resize during that time was skipped by its own guard. Re-measure
+        // now that it is visible again, or its day labels would stick at a
+        // stale offset. `parent.remeasure` is the parent's own
+        // publishFixedHeight, so the value written is the parent's truth.
+        if (typeof parent.remeasure === 'function') parent.remeasure();
+        // The parent is the visible card again, so it owns the scroll lock.
+        document.body.style.overflow = 'hidden';
+      } else if (!$sheetRoot.firstChild) {
+        // Nothing left at all: release the lock. Guarded, because a top-level
+        // card can be closed while another surface still holds the root.
+        document.body.style.overflow = '';
+      }
     }
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    // WS117: Escape closes the TOP card only.
+    //
+    // Every card in the stack binds its own keydown listener, so without this
+    // guard one Escape press would close the child AND the parent AND the
+    // grandparent -- the stack would collapse in a single keystroke, which is
+    // not what "back" means. The listener is bound once per card and removed
+    // when that card closes, so the check is on identity, not on order.
     document.addEventListener('keydown', function esc(e) {
-      if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc); }
+      if (e.key !== 'Escape') return;
+      if (cardStack[cardStack.length - 1] !== entry) return;
+      close();
+      document.removeEventListener('keydown', esc);
     });
     window.addEventListener('resize', publishFixedHeight);
     window.addEventListener('orientationchange', publishFixedHeight);
@@ -13336,7 +13537,7 @@ function seekMeasureRecordText() {
               row.appendChild(el('span', { class: 'card-state', text: playable ? '▶' : (past ? '' : '⏳') }));
               if (playable) {
                 row.onclick = async () => {
-                  close();
+                  closeAllCards();
                   showToast('Hämtar avsnitt…', 1500);
                   try {
                     const data = await apiFetch(`${SR_API}/episodes/get?id=${ev.episodeId}&format=json`);
@@ -13924,7 +14125,7 @@ function seekMeasureRecordText() {
         if (playArgs) {
           info.appendChild(el('button', {
             class: 'epi-info-play', type: 'button', text: 'Spela',
-            onclick: () => { close(); playTrack(playArgs()); },
+            onclick: () => { closeAllCards(); playTrack(playArgs()); },
           }));
         } else if (ep.showNoAudioNote) {
           // WS86: the note is only for a card opened from a LIST, where
@@ -14104,7 +14305,7 @@ function seekMeasureRecordText() {
               }) : null;
             if (audioUrl) {
               row.onclick = () => {
-                close();
+                closeAllCards();
                 playTrack(playArgs());
               };
             }
@@ -14208,7 +14409,7 @@ function seekMeasureRecordText() {
               }) : null;
             if (ep.audioUrl) {
               row.onclick = () => {
-                close();
+                closeAllCards();
                 playTrack(playArgs());
               };
             }
@@ -14356,7 +14557,7 @@ function seekMeasureRecordText() {
 
     if (e.audioUrl) {
       row.onclick = () => {
-        close();
+        closeAllCards();
         playTrack({
           kind: 'episode',
           id: e.episodeId,
@@ -15652,9 +15853,7 @@ function seekMeasureRecordText() {
     sheet.appendChild(listWrap);
     sheet.appendChild(selectedSection);
     overlay.appendChild(sheet);
-    $sheetRoot.textContent = '';
-    $sheetRoot.appendChild(overlay);
-    document.body.style.overflow = 'hidden'; // no page scroll behind the sheet
+    mountTopLevelSurface(overlay); // no page scroll behind the sheet
 
     // BUG 1 FIX (2026-09-22, user lead: "scrolling works first time, fails
     // after"): swipe-to-close was attached to the ENTIRE sheet, so vertical

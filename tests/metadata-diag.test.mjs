@@ -6302,8 +6302,35 @@ test('WS60: the Tests page is a .sheet, mounted in the shared root', () => {
     'it must not build a second .reader implementation — that is the drift WS58 closed');
   // Mounted through $sheetRoot so two modals cannot stack. Appending to
   // document.body is what let six stale copies accumulate in one session.
-  assert.ok(/\$sheetRoot\.appendChild\(overlay\)/.test(open),
-    'must mount through $sheetRoot — document.body let overlays accumulate');
+  //
+  // WS117 RESTATEMENT (SUPERSEDED, not weakened). The requirement is unchanged
+  // and is still exactly "this surface mounts through the shared root". What
+  // changed is the MECHANISM: the wipe-then-append pair moved into
+  // `mountTopLevelSurface()`, which also clears the card stack so it cannot
+  // outlive the DOM it describes. Asserting the old literal pair would now
+  // fail for a surface that is mounted correctly.
+  //
+  // So the assertion is stated at least as strongly: the surface must call the
+  // shared mount, AND that helper must really append to $sheetRoot. The second
+  // half is what stops this becoming a test of a name.
+  assert.ok(/mountTopLevelSurface\(overlay\)/.test(open),
+    'must mount through the shared root helper — document.body let overlays accumulate');
+  const helperStart = APP_CODE.indexOf('function mountTopLevelSurface(');
+  assert.notEqual(helperStart, -1, 'the shared mount helper must exist');
+  let hDepth = 0;
+  let hEnd = -1;
+  for (let i = APP_CODE.indexOf('{', helperStart); i < APP_CODE.length; i += 1) {
+    if (APP_CODE[i] === '{') hDepth += 1;
+    else if (APP_CODE[i] === '}') {
+      hDepth -= 1;
+      if (hDepth === 0) { hEnd = i + 1; break; }
+    }
+  }
+  const helper = APP_CODE.slice(helperStart, hEnd);
+  assert.ok(/\$sheetRoot\.appendChild\(overlay\)/.test(helper),
+    'the shared mount must really append to $sheetRoot');
+  assert.ok(/cardStack\.length = 0/.test(helper),
+    'and must clear the card stack, or it would outlive the DOM it describes');
   // Bound on the BANDS, never the whole sheet: BUG 1's mechanism.
   assert.ok(/enableSwipeToClose\(overlay, about\.querySelector\('\.sheet-grab-zone'\)/.test(open)
     && /enableSwipeToClose\(overlay, about\.querySelector\('\.sheet-header'\)/.test(open),

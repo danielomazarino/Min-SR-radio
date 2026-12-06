@@ -398,7 +398,7 @@ function makeViewWorld(dump) {
   const played = [];
   const factory = new Function('deps', `
     const { document, localStorage, console, showToast, safeStr, playTrack,
-            formatTime, fmtDur } = deps;
+            formatTime, fmtDur, closeAllCards } = deps;
     ${grab('savedEpisodeKey')}
     ${grab('loadSavedEpisodes')}
     ${grab('saveSavedEpisodes')}
@@ -423,6 +423,12 @@ function makeViewWorld(dump) {
     showToast: () => {},
     safeStr: (v, n) => (typeof v === 'string' ? v.slice(0, n) : ''),
     playTrack: (t) => played.push(t),
+    // WS117: `savedRow`'s play path now dismisses the WHOLE card stack rather
+    // than one card, so the extracted function needs that sibling. Injected as
+    // a no-op because this test's property is "playback plays THAT episode" --
+    // what happens to the cards is asserted in the WS117 tests, against the
+    // real stack.
+    closeAllCards: () => {},
     formatTime: () => '1 jan',
     fmtDur: (s) => `${Math.round(s / 60)} min`,
   });

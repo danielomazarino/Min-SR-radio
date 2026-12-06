@@ -246,7 +246,14 @@
   /* ============================================================
      PROPOSAL-ONLY STYLES
      ============================================================ */
-  /* --- Proposal A: tap the cover to open a full-screen album view --- */
+  /* --- The album view (formerly "Proposal A"): tap the cover to open it ---
+   *
+   * OWNER DECISION, 2026-12-06: option A was chosen and is SHIPPED, so this is
+   * no longer a proposal. Proposal B (a bigger cover inside the panel) was
+   * removed from this mock-up on the same instruction — it is not to be built.
+   * The album view is the answer to "the cover is too small", and growing the
+   * panel cover as well would be a second answer to a question already settled.
+   */
   .frame .cover-tap{position:relative;cursor:zoom-in}
   .frame .cover-tap::after{
     content:"";position:absolute;right:3px;bottom:3px;width:16px;height:16px;
@@ -320,9 +327,6 @@
     content:"";position:absolute;top:50%;left:50%;width:14px;height:14px;
     margin:-7px 0 0 -7px;border-radius:50%;background:#7fc8c4;
   }
-
-  /* --- Proposal B: bigger cover in the panel --- */
-  .frame .expand-img.big{--icon:132px}
 
   /* ============================================================
      VOLVO V60 FRAME — 7" display, 800 x 480 px, landscape
@@ -1036,105 +1040,6 @@
 </section>
 
 <!-- ============================================================
-     PROPOSAL B — BIGGER COVER IN THE PANEL
-     ============================================================ -->
-<section class="case">
-  <h2>Proposal B — a bigger cover inside the panel</h2>
-  <p class="case-sub">The same idea without a new surface: grow the panel's cover from 99.5&nbsp;px to 132&nbsp;px. The panel is <code>max-height: 40dvh</code> and the row is a flex line, so the text column simply gets narrower — nothing else moves. This is the cheaper option if you would rather not add a full-screen view.</p>
-
-  <div class="strip-label prop">Proposal — 99.5 px vs 132 px</div>
-  <div class="strip">
-    <figure>
-      <figcaption class="now">Current — 99.5 px</figcaption>
-      <div class="frame">
-        <div class="app-bg"><div class="bg-bar w40"></div><div class="bg-bar w90"></div><div class="bg-card"></div><div class="bg-bar w70"></div><div class="bg-bar w55"></div><div class="bg-card"></div><div class="bg-bar w90"></div><div class="bg-bar w40"></div></div>
-        <div class="player expand-open">
-          <div class="player-expand">
-            <div class="expand-grab-zone"><div class="expand-grab"></div></div>
-            <div class="expand-content">
-              <div class="expand-row">
-                <div class="expand-img" style="display:grid;place-items:center;font-size:30px;color:var(--accent);background:#d9d6cd">♪</div>
-                <div class="expand-text">
-                  <div class="expand-label">Spelas just nu</div>
-                  <div class="expand-title">Stad i ljus</div>
-                  <div class="expand-sub">Tommy Körberg</div>
-                  <button class="expand-desc-btn"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9a10 10 0 100 20 10 10 0 000-20z"/></svg>Om programmet</button>
-                </div>
-                <div class="song-links"><div class="song-link"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M23 12s0-3.9-.5-5.7a3 3 0 00-2.1-2.1C18.6 3.7 12 3.7 12 3.7s-6.6 0-8.4.5A3 3 0 001.5 6.3C1 8.1 1 12 1 12s0 3.9.5 5.7a3 3 0 002.1 2.1c1.8.5 8.4.5 8.4.5s6.6 0 8.4-.5a3 3 0 002.1-2.1C23 15.9 23 12 23 12zM9.8 15.6V8.4l6.2 3.6z"/></svg></div><div class="song-link"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm4.6 14.4a.8.8 0 01-1.1.3c-3-1.8-6.7-2.2-11.1-1.2a.8.8 0 11-.3-1.5c4.8-1.1 8.9-.6 12.2 1.4.4.2.5.7.3 1zm1.2-2.7a1 1 0 01-1.3.3c-3.4-2.1-8.5-2.7-12.5-1.5a1 1 0 11-.6-1.9c4.6-1.4 10.2-.7 14.1 1.7.4.3.6.9.3 1.4zm.1-2.8C14 8.5 7.9 8.3 4.1 9.5a1.2 1.2 0 11-.7-2.3C7.8 5.8 14.5 6 18.9 8.6a1.2 1.2 0 01-1.2 2.1z"/></svg></div></div>
-              </div>
-            </div>
-          </div>
-          <div class="player-header">
-            <button class="player-btn player-sleep-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5l3 1.8"/></svg></button>
-            <div class="player-header-spacer"></div>
-            <button class="player-sub">Musikhjälpen</button>
-            <span class="player-quality">AAC 320</span>
-            <button class="player-btn player-expand-btn open"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg></button>
-            <button class="player-btn player-btn-close"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
-          </div>
-          <div class="player-row">
-            <div class="player-thumb"><span class="player-thumb-letter">P3</span></div>
-            <div class="player-controls dvr">
-              <button class="dvr-program-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v14"/><path d="M18 5l-9 7 9 7z"/></svg></button>
-              <button class="dvr-step-btn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4V0L7 5l5 5V6c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg></button>
-              <button class="player-btn-main"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="5" width="3.6" height="14" rx="1.2"/><rect x="13.4" y="5" width="3.6" height="14" rx="1.2"/></svg></button>
-              <button class="dvr-step-btn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4V0l5 5-5 5V6c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6h2c0 4.42-3.58 8-8 8s-8-3.58-8-8 3.58-8 8-8z"/></svg></button>
-              <button class="dvr-program-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5v14"/><path d="M6 5l9 7-9 7z"/></svg></button>
-            </div>
-          </div>
-          <div class="now-playing-line"><span class="roll-prefix">♪ </span>Tommy Körberg – Stad i ljus</div>
-          <div class="seek-row"><span class="seek-time">12:15</span><div class="seek-track"><div class="seek-fill" style="width:62%"></div><div class="seek-thumb" style="left:62%"></div></div><span class="seek-time" style="color:var(--accent);font-weight:700">LIVE</span></div>
-        </div>
-      </div>
-    </figure>
-
-    <figure>
-      <figcaption class="prop">Proposal — 132 px <span class="tag prop">NEW</span></figcaption>
-      <div class="frame">
-        <div class="app-bg"><div class="bg-bar w40"></div><div class="bg-bar w90"></div><div class="bg-card"></div><div class="bg-bar w70"></div><div class="bg-bar w55"></div><div class="bg-card"></div><div class="bg-bar w90"></div><div class="bg-bar w40"></div></div>
-        <div class="player expand-open">
-          <div class="player-expand">
-            <div class="expand-grab-zone"><div class="expand-grab"></div></div>
-            <div class="expand-content">
-              <div class="expand-row">
-                <div class="expand-img big" style="display:grid;place-items:center;font-size:40px;color:var(--accent);background:#d9d6cd">♪</div>
-                <div class="expand-text">
-                  <div class="expand-label">Spelas just nu</div>
-                  <div class="expand-title">Stad i ljus</div>
-                  <div class="expand-sub">Tommy Körberg</div>
-                  <button class="expand-desc-btn"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9a10 10 0 100 20 10 10 0 000-20z"/></svg>Om programmet</button>
-                </div>
-                <div class="song-links"><div class="song-link"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M23 12s0-3.9-.5-5.7a3 3 0 00-2.1-2.1C18.6 3.7 12 3.7 12 3.7s-6.6 0-8.4.5A3 3 0 001.5 6.3C1 8.1 1 12 1 12s0 3.9.5 5.7a3 3 0 002.1 2.1c1.8.5 8.4.5 8.4.5s6.6 0 8.4-.5a3 3 0 002.1-2.1C23 15.9 23 12 23 12zM9.8 15.6V8.4l6.2 3.6z"/></svg></div><div class="song-link"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm4.6 14.4a.8.8 0 01-1.1.3c-3-1.8-6.7-2.2-11.1-1.2a.8.8 0 11-.3-1.5c4.8-1.1 8.9-.6 12.2 1.4.4.2.5.7.3 1zm1.2-2.7a1 1 0 01-1.3.3c-3.4-2.1-8.5-2.7-12.5-1.5a1 1 0 11-.6-1.9c4.6-1.4 10.2-.7 14.1 1.7.4.3.6.9.3 1.4zm.1-2.8C14 8.5 7.9 8.3 4.1 9.5a1.2 1.2 0 11-.7-2.3C7.8 5.8 14.5 6 18.9 8.6a1.2 1.2 0 01-1.2 2.1z"/></svg></div></div>
-              </div>
-            </div>
-          </div>
-          <div class="player-header">
-            <button class="player-btn player-sleep-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5l3 1.8"/></svg></button>
-            <div class="player-header-spacer"></div>
-            <button class="player-sub">Musikhjälpen</button>
-            <span class="player-quality">AAC 320</span>
-            <button class="player-btn player-expand-btn open"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg></button>
-            <button class="player-btn player-btn-close"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
-          </div>
-          <div class="player-row">
-            <div class="player-thumb"><span class="player-thumb-letter">P3</span></div>
-            <div class="player-controls dvr">
-              <button class="dvr-program-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v14"/><path d="M18 5l-9 7 9 7z"/></svg></button>
-              <button class="dvr-step-btn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4V0L7 5l5 5V6c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg></button>
-              <button class="player-btn-main"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="5" width="3.6" height="14" rx="1.2"/><rect x="13.4" y="5" width="3.6" height="14" rx="1.2"/></svg></button>
-              <button class="dvr-step-btn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4V0l5 5-5 5V6c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6h2c0 4.42-3.58 8-8 8s-8-3.58-8-8 3.58-8 8-8z"/></svg></button>
-              <button class="dvr-program-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5v14"/><path d="M6 5l9 7-9 7z"/></svg></button>
-            </div>
-          </div>
-          <div class="now-playing-line"><span class="roll-prefix">♪ </span>Tommy Körberg – Stad i ljus</div>
-          <div class="seek-row"><span class="seek-time">12:15</span><div class="seek-track"><div class="seek-fill" style="width:62%"></div><div class="seek-thumb" style="left:62%"></div></div><span class="seek-time" style="color:var(--accent);font-weight:700">LIVE</span></div>
-        </div>
-      </div>
-    </figure>
-  </div>
-</section>
-
-<!-- ============================================================
      CASE 3 — VOLVO V60 7" DISPLAY
      ============================================================ -->
 <section class="case">
@@ -1489,12 +1394,6 @@
       <td>Tapping the panel cover opens a full-screen view at 334&nbsp;px, with the player's transport, song line and seek bar mirrored below it. ✕, a backdrop tap, or Escape closes it; a tap on the artwork does not. The view follows the song.</td>
       <td><span class="ok">No new request.</span> The image is already 600&nbsp;×&nbsp;600 in memory; it is drawn bigger.</td>
       <td><span class="ok">Shipped (WS103, extended WS104).</span> Code-proven in the browser; never device-verified.</td>
-    </tr>
-    <tr>
-      <td><strong>B — bigger panel cover</strong></td>
-      <td>The panel cover grows 99.5&nbsp;→&nbsp;132&nbsp;px. The text column narrows; nothing else moves.</td>
-      <td><span class="ok">No new request, no new surface.</span> One CSS value.</td>
-      <td><span class="ok">Low.</span> The panel is <code>max-height: 40dvh</code> and the row is flex, so it reflows.</td>
     </tr>
     <tr>
       <td><strong>Volvo — bigger art</strong></td>
