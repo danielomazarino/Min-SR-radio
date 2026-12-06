@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'd6f333c';
+  const APP_BUILD = 'cc6102f';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -5739,6 +5739,19 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // scrollY), i.e. the worst case at the top of the page; scrolling the page
   // down only increases the space above the bar, so the cap stays valid.
   // The 106px floor keeps at least one row visible on a very short viewport.
+  //
+  // ---- WS118b: the bar's SETTLED top, not its transformed rect ----
+  //
+  // OWNER, on build `d6f333c`: "that has the old behavior". Reproduced in the
+  // browser: the swipe-to-minimise leaves an inline transform (measured
+  // translateY(61.6px)) that the 0.25s CSS transition is still animating away
+  // when minimizePlayer() calls this. getBoundingClientRect() therefore read
+  // 762.6 -- 61px BELOW the 701px settled top -- and the cap came out 276px
+  // instead of 215px, putting the last row back behind the bar.
+  //
+  // The player is position:fixed;bottom:0, so its settled top is the viewport
+  // height minus its LAYOUT height. offsetHeight ignores transforms, which is
+  // exactly the property needed here.
   function syncNewsScrollerHeight() {
     const scroller = document.querySelector('.news-scroller');
     if (!scroller) return;
@@ -5751,7 +5764,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       return;
     }
     const docTop = scroller.getBoundingClientRect().top + window.scrollY;
-    const barTop = $player.getBoundingClientRect().top;
+    const barTop = window.innerHeight - $player.offsetHeight;
     const avail = Math.max(106, Math.floor(barTop - docTop - 8));
     scroller.style.maxHeight = `${avail}px`;
   }
