@@ -68,8 +68,19 @@ function grab(name) {
   const src = stripComments(APP_JS);
   const start = src.indexOf(`function ${name}(`);
   assert.notEqual(start, -1, `${name} must exist in app.js`);
-  let d = 0, end = start;
-  for (let i = start; i < src.length; i++) {
+  // WS119b: brace-match from the BODY, after the parameter list. A naive
+  // matcher that starts at the first `{` stops at a destructuring parameter
+  // (stopAndClosePlayer({ savePosition = true })) and returns a signature
+  // fragment instead of the body.
+  let i = src.indexOf('(', start);
+  let p = 0;
+  for (; i < src.length; i++) {
+    if (src[i] === '(') p++;
+    else if (src[i] === ')') { p--; if (p === 0) { i++; break; } }
+  }
+  while (i < src.length && src[i] !== '{') i++;
+  let d = 0, end = i;
+  for (; i < src.length; i++) {
     if (src[i] === '{') d++;
     else if (src[i] === '}') { d--; if (d === 0) { end = i; break; } }
   }

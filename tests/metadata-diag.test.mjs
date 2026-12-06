@@ -1042,7 +1042,7 @@ test('WS2 Bug 2: playTrack resets playerMinimized so a fresh play opens full', (
   assert.ok(PLAY_TRACK.indexOf('stopNowPlayingPoll();') < resetAt,
     'the reset belongs with the other per-session resets');
   // The stopAndClosePlayer reset must NOT have been removed.
-  const close = stripComments(region('function stopAndClosePlayer()', 'audioEl.addEventListener', APP_JS));
+  const close = stripComments(region('function stopAndClosePlayer(', 'audioEl.addEventListener', APP_JS));
   assert.ok(/playerMinimized = false;/.test(close),
     'stopAndClosePlayer must keep its own playerMinimized reset');
 });
@@ -1618,7 +1618,7 @@ test('WS3 Part 3: setPositionState is used safely, with no new leak', () => {
     'the handle must be nulled so it cannot be cleared twice');
   // Cleared on stop, explicitly — not only as a side effect.
   const close = stripComments(region(
-    'function stopAndClosePlayer()', 'audioEl.addEventListener', APP_JS));
+    'function stopAndClosePlayer(', 'audioEl.addEventListener', APP_JS));
   assert.ok(close.includes('stopPositionSync()'),
     'stopAndClosePlayer must explicitly stop the position refresh');
   // And the no-track branch of updateMediaSession must stop it too — otherwise

@@ -547,6 +547,12 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     }
   }
 
+  // "Inte nu" forgets the remembered track, so the prompt cannot nag on the
+  // next launch. Playing anything else writes a fresh snapshot in playTrack().
+  function clearLastPlayback() {
+    try { localStorage.removeItem(LAST_PLAYBACK_KEY); } catch { /* ignore */ }
+  }
+
 
   /**
    * A short Swedish date for a search row: "17 sep", "5 jan 2025".
@@ -5551,12 +5557,16 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   }
 
 
-  function stopAndClosePlayer() {
+  function stopAndClosePlayer({ savePosition = true } = {}) {
     clearPlaybackWatchdog();
     // WS83: the position must be recorded BEFORE the teardown, while
     // state.current and audioEl.currentTime still describe the episode. This
     // is the owner's actual "stop" — the ✕ on the player.
-    savePlaybackPosition();
+    //
+    // WS119b: "Inte nu" closes a RESTORED player that has no source, so its
+    // currentTime is 0. It passes savePosition:false; otherwise the real stop
+    // location would be overwritten with 0 before the user has played anything.
+    if (savePosition) savePlaybackPosition();
     // WS77: a closed player has nothing left to stop, so a manual close (or the
     // sleep timer's own stop) cancels any pending sleep timer. Inlined rather
     // than calling clearSleepTimer(), which would repaint the player mid-teardown.
@@ -11577,42 +11587,90 @@ function seekMeasureRecordText() {
     };
   }
 
-  // The home's "Fortsätt lyssna" row. It shows what the last launch was
-  // playing and reopens it through the SAME play path as the normal rows --
-  // including WS83's ask-first resume for an episode with a saved position.
-  // No autoplay: a launch never starts audio by itself.
-  function buildLastPlayedCard() {
-    if (state.current) return null; // the player already shows what is loaded
-    const snap = loadLastPlayback();
-    if (!snap) return null;
+  // The prompt's words, kept pure so the tests can drive them: the owner asked
+  // for a pop-up that shows what was playing, with one button to continue where
+  // it stopped and one to decline.
+  function lastPlaybackPrompt(snap, pos) {
     const isLive = snap.kind === 'live';
-    const pos = !isLive && !snap.isNewsBroadcast
-      ? savedResumePosition(snap.provider === 'itunes' ? 'itunes' : 'sr', snap.id, snap.duration)
-      : null;
-    const status = isLive ? 'Lyssna live'
-      : pos ? `Fortsätt från ${fmtDur(pos.positionS)}`
-      : 'Spela igen';
-    const meta = [status, snap.programName || snap.subtitle].filter(Boolean).join(' · ');
-    const section = el('section', { class: 'section last-played-section', 'aria-label': 'Fortsätt lyssna' },
-      el('h2', { class: 'section-title', text: 'Fortsätt lyssna' }));
-    const card = el('button', {
-      class: 'news-item', type: 'button',
-      'aria-label': `${status}: ${snap.title || ''}`,
-    },
-      snap.artwork
-        ? el('img', { class: 'news-thumb', src: snap.artwork, alt: '', loading: 'lazy', draggable: 'false' })
-        : el('span', { class: 'news-thumb last-played-letter', 'aria-hidden': 'true', text: (snap.title || '?').slice(0, 1) }),
-      el('div', { class: 'news-text' },
-        el('div', { class: 'news-title', text: snap.title || '' }),
-        el('div', { class: 'news-meta', text: meta })));
-    card.onclick = () => {
-      const track = lastPlaybackTrack(snap);
-      if (!track) return;
-      section.remove();
-      toggleTrack(track);
+    const at = pos ? fmtDur(pos.positionS) : '';
+    return {
+      heading: 'Fortsätt lyssna',
+      line: isLive
+        ? `${snap.title || ''} spelades senast.`
+        : pos
+          ? `${snap.title || 'Avsnittet'} — du stannade vid ${at}.`
+          : `${snap.title || ''} spelades senast.`,
+      continueLabel: isLive ? 'Lyssna live' : pos ? `Fortsätt från ${at}` : 'Spela igen',
     };
-    section.appendChild(card);
-    return section;
+  }
+
+  // The owner's design: a pop-up card OVER the restored player. The player
+  // behind it is the track that was playing; this sheet is the only thing the
+  // user can act on until they choose. Continue re-enters the normal play path
+  // with the saved position; Inte nu closes the player and forgets the
+  // snapshot, so the prompt does not nag on every launch.
+  function openLastPlaybackSheet(snap, track, pos) {
+    const overlay = el('div', { class: 'sheet-overlay' });
+    const sheet = el('div', { class: 'sheet sleep-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Fortsätt lyssna' });
+    const close = () => {
+      $sheetRoot.textContent = '';
+      document.body.style.overflow = '';
+    };
+    const decline = () => {
+      close();
+      clearLastPlayback();
+      // The restored player has no source yet, so its currentTime is 0.
+      // Saving here would overwrite the real stop location with 0.
+      stopAndClosePlayer({ savePosition: false });
+    };
+    const proceed = () => {
+      close();
+      track.__resumeDecided = true;
+      if (pos) track.__resumeFromS = pos.positionS;
+      playTrack(track);
+    };
+    const prompt = lastPlaybackPrompt(snap, pos);
+    const grabZone = el('div', { class: 'sheet-grab-zone' }, el('div', { class: 'sheet-grab' }));
+    const header = el('div', { class: 'sheet-header' },
+      el('div', { class: 'sheet-title', text: prompt.heading }),
+      el('button', { class: 'sheet-close', type: 'button', 'aria-label': 'Stäng', text: '✕', onclick: decline }));
+    const body = el('div', { class: 'sleep-body' });
+    if (snap.artwork) {
+      body.appendChild(el('img', { class: 'last-played-art', src: snap.artwork, alt: '' }));
+    }
+    body.appendChild(el('p', { class: 'sleep-active', text: prompt.line }));
+    body.appendChild(el('button', {
+      class: 'sleep-option', type: 'button', text: prompt.continueLabel, onclick: proceed,
+    }));
+    body.appendChild(el('button', {
+      class: 'sleep-option', type: 'button', text: 'Inte nu', onclick: decline,
+    }));
+    sheet.appendChild(grabZone);
+    sheet.appendChild(header);
+    sheet.appendChild(body);
+    overlay.appendChild(sheet);
+    mountTopLevelSurface(overlay);
+    enableSwipeToClose(overlay, sheet.querySelector('.sheet-grab-zone'), decline, { axis: 'y', move: sheet });
+    enableSwipeToClose(overlay, sheet.querySelector('.sheet-header'), decline, { axis: 'y', move: sheet });
+  }
+
+  // Called at the end of boot(): restore the remembered track into the player
+  // (paused, no source) and put the pop-up over it. The home is already
+  // rendered and its section order is untouched.
+  function restoreLastPlaybackPrompt() {
+    if (state.current) return;
+    const snap = loadLastPlayback();
+    if (!snap) return;
+    const track = lastPlaybackTrack(snap);
+    if (!track) return;
+    state.current = track;
+    lastPlayingKey = `${track.kind}:${track.id}`;
+    playerMinimized = false;
+    renderPlayer();
+    const pos = track.kind === 'episode' && track.isNewsBroadcast !== true
+      ? savedResumePosition(track.provider === 'itunes' ? 'itunes' : 'sr', track.id, track.duration)
+      : null;
+    openLastPlaybackSheet(snap, track, pos);
   }
 
   function renderHome() {
@@ -11752,10 +11810,6 @@ function seekMeasureRecordText() {
       return sec;
     }
 
-    // WS119: what the last launch was playing, above the catalogue. Skipped
-    // while a player is open (the player itself is the better surface then).
-    const lastPlayed = buildLastPlayedCard();
-    if (lastPlayed) $main.appendChild(lastPlayed);
     $main.appendChild(buildIconSection('channels', 'Kanaler', state.channels));
     $main.appendChild(buildIconSection('podcasts', 'Poddar', state.podcasts));
 
@@ -17865,6 +17919,9 @@ function seekMeasureRecordText() {
           onclick: () => openSheet({ initialTab: 'channels', onDone: boot }),
         })
       ));
+      // WS119b: a remembered track is still resumable even if the catalogue
+      // selection was cleared; the pop-up sits over the welcome screen.
+      restoreLastPlaybackPrompt();
       return;
     }
 
@@ -17886,6 +17943,9 @@ function seekMeasureRecordText() {
     if (failed) showToast('Kunde inte hämta allt innehåll just nu.');
 
     renderHome();
+    // WS119b: the home is fully rendered with its fixed section order; the
+    // remembered track is restored into the player and the pop-up goes on top.
+    restoreLastPlaybackPrompt();
   }
 
   document.getElementById('edit-btn').addEventListener('click', () => {

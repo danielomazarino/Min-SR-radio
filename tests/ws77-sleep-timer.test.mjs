@@ -230,7 +230,9 @@ test('WS77 item 2: the sleep timer offers 15/30/60/120 and stops the player', ()
 test('WS77 item 2: stopping the player cancels a pending sleep timer', () => {
   // A timer that outlived the player would fire into a closed player; and a
   // manual close must not leave a pending stop behind.
-  const stop = APP.match(/function stopAndClosePlayer\(\)\s*\{([\s\S]*?)\n  \}/);
+  // WS119b: the signature gained an options object (`{ savePosition = true }`),
+  // so the matcher accepts any parameter list; the body assertions are unchanged.
+  const stop = APP.match(/function stopAndClosePlayer\([^)]*\)\s*\{([\s\S]*?)\n  \}/);
   assert.ok(stop, 'stopAndClosePlayer must exist');
   assert.match(stop[1], /clearTimeout\(sleepTimerId\)/,
     'stopAndClosePlayer must clear the sleep timer');

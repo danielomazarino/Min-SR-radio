@@ -10,16 +10,15 @@ const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\
 const APP = stripComments(APP_RAW);
 
 // ---------------------------------------------------------------------------
-// WS119 — remember the last player across app restarts.
+// WS119b — remember the last player, ask with a pop-up over the restored
+// player, and leave the home's section order untouched.
 //
-// OWNER, relaying the Android tester (2026-12-06): closing the app and
-// reopening it shows nothing of what was playing. WS83 already remembers the
-// POSITION per episode; this workstream remembers WHICH track was loaded and
-// offers it as a "Fortsätt lyssna" row on the home screen.
+// OWNER, on the first WS119 design (a home row): "i don't accept the design you
+// used ... use a pop-up card over the player ... one button to continue where
+// left and one for not to continue. one of the most important thing for me is
+// that the order of sections is fixed."
 //
-// These tests execute the real functions extracted from app.js (AGENTS.md §7):
-// the store round-trips, the live resolver prefers the fresh catalogue entry,
-// and the card is built and clicked through the real DOM builder.
+// The real functions are extracted from app.js and driven (AGENTS.md §7).
 // ---------------------------------------------------------------------------
 
 function grab(name, src = APP) {
@@ -64,7 +63,8 @@ function makeStore(seed = {}) {
     ${grab('lastPlaybackSnapshot')}
     ${grab('saveLastPlayback')}
     ${grab('loadLastPlayback')}
-    return { lastPlaybackSnapshot, saveLastPlayback, loadLastPlayback,
+    ${grab('clearLastPlayback')}
+    return { lastPlaybackSnapshot, saveLastPlayback, loadLastPlayback, clearLastPlayback,
       _raw: () => localStorage.getItem(LAST_PLAYBACK_KEY),
       _set: (v) => localStorage.setItem(LAST_PLAYBACK_KEY, v) };
   `);
@@ -105,14 +105,6 @@ test('WS119: a live track round-trips with its candidates', () => {
   assert.equal(got.candidates[0].transport, 'hls');
 });
 
-test('WS119: a news flash is remembered and marked so no resume is offered', () => {
-  const s = makeStore();
-  s.saveLastPlayback({ ...EPISODE, id: 42, isNewsBroadcast: true, title: 'Nyhet' });
-  const got = s.loadLastPlayback();
-  assert.equal(got.isNewsBroadcast, true);
-  assert.equal(got.title, 'Nyhet');
-});
-
 test('WS119: a snapshot older than 30 days is ignored', () => {
   const s = makeStore();
   s.saveLastPlayback(EPISODE);
@@ -128,6 +120,14 @@ test('WS119: corrupt storage and a missing URL are ignored, never thrown', () =>
   assert.equal(s.loadLastPlayback(), null);
   s.saveLastPlayback({ ...EPISODE, audioUrl: null });
   assert.equal(s.loadLastPlayback(), null, 'a track that cannot be played is not offered');
+});
+
+test('WS119: "Inte nu" clears the remembered track so it cannot nag', () => {
+  const s = makeStore();
+  s.saveLastPlayback(EPISODE);
+  assert.ok(s.loadLastPlayback());
+  s.clearLastPlayback();
+  assert.equal(s.loadLastPlayback(), null);
 });
 
 test('WS119: playTrack is the one writer of the remembered track', () => {
@@ -164,68 +164,60 @@ test('WS119: an episode snapshot is returned unchanged', () => {
   assert.equal(runLive(EPISODE), EPISODE);
 });
 
-// ---- the card: built with the real `el` helper, clicked through its handler ----
-function makeFakeDoc() {
-  const createElement = (tag) => ({
-    tag, children: [], className: '', textContent: '', attrs: {}, listeners: {},
-    appendChild(c) { this.children.push(c); return c; },
-    setAttribute(k, v) { this.attrs[k] = v; },
-    addEventListener(t, fn) { this.listeners[t] = fn; },
-    remove() { this.removed = true; },
-    closest() { return null; },
-  });
-  return { createElement, createTextNode: (t) => ({ text: t }) };
+// ---- the pop-up's words ----
+function promptFor(snap, pos) {
+  const fmtFactory = new Function(`return (${grab('fmtDur')});`);
+  const fmtDur = fmtFactory();
+  const factory = new Function('snap', 'pos', 'fmtDur',
+    `return (${grab('lastPlaybackPrompt')})(snap, pos);`);
+  return factory(snap, pos, fmtDur);
 }
 
-function buildCard(snap, { current = null, pos = null } = {}) {
-  const doc = makeFakeDoc();
-  const elFactory = new Function('document', `return (${grab('el')});`);
-  const el = elFactory(doc);
-  const played = [];
-  const factory = new Function(
-    'el', 'state', 'loadLastPlayback', 'savedResumePosition', 'fmtDur', 'lastPlaybackTrack', 'toggleTrack',
-    `return (${grab('buildLastPlayedCard')});`,
-  );
-  const build = factory(
-    el, { current }, () => snap, () => pos,
-    (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`,
-    () => snap, (t) => played.push(t),
-  );
-  return { section: build(), played };
-}
-
-test('WS119: the card shows the stop place and reopens the track on tap', () => {
-  const { section, played } = buildCard(EPISODE, { pos: { positionS: 734 } });
-  assert.equal(section.children[0].textContent, 'Fortsätt lyssna');
-  const card = section.children[1];
-  assert.equal(card.className, 'news-item');
-  assert.equal(card.children[1].children[0].textContent, 'Ett avsnitt');
-  assert.equal(card.children[1].children[1].textContent, 'Fortsätt från 12:14 · P3 Dokumentär');
-  card.onclick();
-  assert.equal(played.length, 1);
-  assert.equal(played[0], EPISODE);
-  assert.equal(section.removed, true, 'the card must leave once it has been used');
+test('WS119b: an episode with a stop place offers "Fortsätt från 12:14"', () => {
+  const p = promptFor(EPISODE, { positionS: 734 });
+  assert.equal(p.heading, 'Fortsätt lyssna');
+  assert.equal(p.line, 'Ett avsnitt — du stannade vid 12:14.');
+  assert.equal(p.continueLabel, 'Fortsätt från 12:14');
 });
 
-test('WS119: live reads "Lyssna live" and no position is asked for', () => {
-  const snap = { kind: 'live', id: 164, title: 'P3', audioUrl: 'https://x.test/a' };
-  const { section } = buildCard(snap);
-  assert.equal(section.children[1].children[1].children[1].textContent, 'Lyssna live');
+test('WS119b: an episode without a stop place offers "Spela igen"', () => {
+  const p = promptFor(EPISODE, null);
+  assert.equal(p.line, 'Ett avsnitt spelades senast.');
+  assert.equal(p.continueLabel, 'Spela igen');
 });
 
-test('WS119: an episode without a saved position reads "Spela igen"', () => {
-  const { section } = buildCard(EPISODE);
-  assert.equal(section.children[1].children[1].children[1].textContent, 'Spela igen · P3 Dokumentär');
+test('WS119b: a live track offers "Lyssna live"', () => {
+  const p = promptFor({ kind: 'live', id: 164, title: 'P3' }, null);
+  assert.equal(p.line, 'P3 spelades senast.');
+  assert.equal(p.continueLabel, 'Lyssna live');
 });
 
-test('WS119: no card while a player is already open', () => {
-  const { section } = buildCard(EPISODE, { current: { kind: 'live', id: 1 } });
-  assert.equal(section, null);
+test('WS119b: the pop-up has exactly the two choices and never overwrites the stop place', () => {
+  const sheet = grab('openLastPlaybackSheet');
+  assert.match(sheet, /text: 'Inte nu'/, 'the decline button');
+  assert.match(sheet, /__resumeFromS = pos\.positionS/, 'continue must carry the stop place');
+  assert.match(sheet, /clearLastPlayback\(\)/, 'decline must forget the snapshot');
+  assert.match(sheet, /stopAndClosePlayer\(\{ savePosition: false \}\)/,
+    'decline must close the restored player without saving a 0 position over the real one');
 });
 
-test('WS119: the home renders the card above the catalogue', () => {
+test('WS119b: boot restores the track and opens the pop-up', () => {
+  assert.match(grab('boot'), /restoreLastPlaybackPrompt\(\)/);
+  assert.match(grab('restoreLastPlaybackPrompt'), /openLastPlaybackSheet\(snap, track, pos\)/);
+  assert.match(grab('restoreLastPlaybackPrompt'), /renderPlayer\(\)/,
+    'the player behind the pop-up must be rendered');
+});
+
+test('WS119b: stopAndClosePlayer can skip the position save', () => {
+  const fn = grab('stopAndClosePlayer');
+  assert.match(fn, /\{ savePosition = true \} = \{\}/);
+  assert.match(fn, /if \(savePosition\) savePlaybackPosition\(\)/);
+});
+
+test('WS119b: the home keeps its fixed section order and grows no new section', () => {
   const home = grab('renderHome');
-  assert.match(home, /buildLastPlayedCard\(\)/);
-  assert.ok(home.indexOf('buildLastPlayedCard()') < home.indexOf("buildIconSection('channels'"),
-    'the remembered track must sit above the channel row');
+  assert.ok(!/buildLastPlayedCard|last-played-section/.test(home),
+    'the remembered track must not become a home section');
+  assert.ok(home.indexOf("buildIconSection('channels'") < home.indexOf("buildIconSection('podcasts'"),
+    'Kanaler must stay above Poddar');
 });
