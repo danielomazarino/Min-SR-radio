@@ -6,12 +6,12 @@
  * Uses RELATIVE paths so the app works under any base path (e.g. /repo-name/).
  */
 
-const CACHE_NAME = 'minradio-20a02c10';
+const CACHE_NAME = 'minradio-86948e04';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.e25575d9.css',
-  './app.3fcfc9cf.js',
+  './styles.8da79435.css',
+  './app.458ea139.js',
   './src/episode-seek.mjs',
   './manifest.webmanifest',
   './icons/favicon.svg',

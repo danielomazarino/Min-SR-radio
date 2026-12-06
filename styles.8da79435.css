@@ -3587,6 +3587,24 @@ body.player-gesture-lock {
   justify-content: center;
 }
 
+/* ---- WS117: a card hidden behind a card opened from it ----
+ *
+ * The `hidden` attribute alone does NOT hide this element, and that is the
+ * whole reason this rule exists. The UA stylesheet's `[hidden] { display: none }`
+ * is a plain type-less rule, so the `display: flex` declared above WINS on
+ * specificity and the "hidden" parent would stay on screen underneath the
+ * child -- two cards painted on top of each other, which is worse than the
+ * defect being fixed.
+ *
+ * MEASURED in the driven browser: without this rule the parent overlay still
+ * reported `display: flex` and a non-zero box while carrying `hidden`.
+ *
+ * `!important` is deliberate and is the honest tool here: it must beat a
+ * `display` declared in the same stylesheet, and there is no specificity
+ * trick that expresses "the attribute wins over my own rule".
+ */
+.sheet-overlay[hidden] { display: none !important; }
+
 .sheet {
   background: var(--bg);
   /* ITEM 1, FOURTH PASS -- ALIGNMENT, and this is the owner's own definition:
@@ -4486,6 +4504,46 @@ body.player-gesture-lock {
 .pod-saved-btn.active { color: var(--accent); }
 .pod-saved-btn:active { opacity: 0.6; }
 .pod-saved-btn svg { display: block; width: 22px; height: 22px; }
+
+/* ---------- WS117: the card's BACK control ----------
+ *
+ * OWNER, 2026-12-06: "he can't go back to the full tableu card after pressing
+ * on the filter button ... he can't go back either to the tableu."
+ *
+ * The back control is the SAME 44px header icon-button family as the star and
+ * the bookmark — same box, same 22px glyph, same baseline — so it adds no
+ * height to the header and reads as part of the same row of controls.
+ *
+ * It sits at the START of the header, before the card's icon and title, which
+ * is where a back control belongs and where it cannot be confused with the
+ * close control at the far right. The two are different actions and are
+ * deliberately at opposite ends: back returns to the card you came from,
+ * close dismisses the whole stack.
+ *
+ * The 2px left margin is a nudge, not spacing: the header's own 12px gap
+ * already separates it from the icon, and the button's 44px box carries 11px
+ * of visual padding around a 22px glyph, so without it the arrow reads as
+ * slightly too far right against the card's edge.
+ */
+.sheet-back {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  align-self: center;
+  border-radius: 50%;
+  border: none;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin-left: -8px;
+  margin-right: 2px;
+}
+.sheet-back:active { opacity: 0.6; }
+.sheet-back svg { display: block; width: 22px; height: 22px; }
 
 /* The per-episode bookmark, inside a .card-row.
  *
