@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '26e8019';
+  const APP_BUILD = 'a10840a';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -13393,45 +13393,50 @@ function seekMeasureRecordText() {
     const sheet = el('div', { class: `sheet context-card${compact ? ' card-compact' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
     const grabZone = el('div', { class: 'sheet-grab-zone' }, el('div', { class: 'sheet-grab' }));
     // WS117: is this card opened FROM another card? Decided once, here, before
-    // anything is built -- the back control's presence and the close behaviour
-    // both depend on it, and they must not be able to disagree.
+    // anything is built -- the close behaviour and the stack both depend on it.
     const parent = cardStack.length ? cardStack[cardStack.length - 1] : null;
     // WS117: the card's identity on the stack. Declared BEFORE buildBody runs
     // so a buildBody that closes its own card synchronously cannot hit the
     // temporal dead zone -- `close()` reads this.
     let entry = null;
+    // ---- WS121 (owner, 2026-12-06): THE TITLE GETS ITS OWN FULL-WIDTH ROW ----
+    //
+    // OWNER, relaying the card review: "look at the implemention of two
+    // backbuttons ... these were positioned easily accessable as arrows left on
+    // the cards, but as the top card is not in the functionalities the ux design
+    // is not good then long texts of titles."
+    //
+    // MEASURED on the live build (390-class viewport, P3 Dokumentär): the old
+    // single row left the title only 252px. A 92-character episode title took
+    // FOUR lines and a 133px header, and the back arrow, artwork, share and
+    // close were all vertically centred in the middle of that block -- the
+    // controls floated away from the first line they belong to.
+    //
+    // The header is now two rows: the controls at the top, the title below at
+    // the card's full content width. The same 92-character title fits in fewer
+    // lines and the controls stay at the top. The left arrow is on EVERY card:
+    // on a child it goes back to the parent; on a top-level card it closes the
+    // card. Same close() path, so the two meanings can never disagree.
     const header = el('div', { class: 'sheet-header' },
-      el('div', { class: 'card-head' },
-        // WS117: the back control sits at the START of the header, where a
-        // back control belongs, and only on a card that has somewhere to go
-        // back to. It is the same 44px icon-button family as the star and the
-        // bookmark, so it adds no height.
-        parent ? el('button', {
-          class: 'sheet-back', type: 'button', 'aria-label': 'Tillbaka',
-          title: 'Tillbaka',
-          html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>',
-          onclick: () => close(),
-        }) : null,
-        image ? el('img', { class: 'card-img', src: image, alt: '' }) : null,
-        el('div', { class: 'card-head-text' },
-          el('div', { class: 'sheet-title', text: title }),
-          subtitle ? el('div', { class: 'card-sub', text: subtitle }) : null)),
-      // ---- WS101 (owner, 2026-12-05): THE CARD'S CLOSE IS THE PLAYER'S ----
-      // OWNER: "on the card attached i see that an old close button is not
-      // replaced by the correctly centered one. replace the old wrongly
-      // designed one with the newer and centered one."
-      //
-      // He is right, and the two were genuinely different controls: the player
-      // drew an SVG cross, the card drew the TEXT character `✕`. A text glyph
-      // is centred by its FONT metrics, not by the box, so it sits a fraction
-      // off-centre and its stroke weight does not match the player's -- which
-      // is exactly what he photographed. The card now uses the same SVG path
-      // the player uses, so the two are the same drawing at the same size.
-      el('button', {
-        class: 'sheet-close', type: 'button', 'aria-label': 'Stäng',
-        html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
-        onclick: close,
-      }));
+      el('div', { class: 'sheet-header-row' },
+        el('div', { class: 'card-head' },
+          el('button', {
+            class: 'sheet-back', type: 'button', 'aria-label': 'Tillbaka',
+            title: 'Tillbaka',
+            html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>',
+            onclick: () => close(),
+          }),
+          image ? el('img', { class: 'card-img', src: image, alt: '' }) : null),
+        // ---- WS101 (owner, 2026-12-05): THE CARD'S CLOSE IS THE PLAYER'S ----
+        // The same SVG cross the player draws, not the text glyph.
+        el('button', {
+          class: 'sheet-close', type: 'button', 'aria-label': 'Stäng',
+          html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
+          onclick: close,
+        })),
+      el('div', { class: 'card-title-block' },
+        el('div', { class: 'sheet-title', text: title }),
+        subtitle ? el('div', { class: 'card-sub', text: subtitle }) : null));
     const body = el('div', { class: 'card-body' });
     // WS84: buildBody receives the header too, so a card can add controls
     // (the favourite star) to it. The header is NOT yet in the document here
@@ -14065,9 +14070,11 @@ function seekMeasureRecordText() {
    * header's children are [card-head, close]; the star goes between them.
    */
   function addStarToHeader(header, star) {
-    const closeBtn = header.querySelector('.sheet-close');
-    if (closeBtn) header.insertBefore(star, closeBtn);
-    else header.appendChild(star);
+    // WS121: the close now lives in the controls row, above the title block.
+    const row = header.querySelector('.sheet-header-row') || header;
+    const closeBtn = row.querySelector('.sheet-close');
+    if (closeBtn) row.insertBefore(star, closeBtn);
+    else row.appendChild(star);
   }
 
   // ---------------- WS95: native episode sharing ----------------
@@ -14361,9 +14368,12 @@ function seekMeasureRecordText() {
         // favourite star uses (LEFT of the close button). Rendered only when
         // the episode has its own address — see episodeSharePayload().
         if (share) {
-          const closeBtn = header.querySelector('.sheet-close');
-          if (closeBtn) header.insertBefore(buildShareButton(share), closeBtn);
-          else header.appendChild(buildShareButton(share));
+          // WS121: the close lives in the controls row now; insert there so the
+          // share sits LEFT of it, not below the title block.
+          const row = header.querySelector('.sheet-header-row') || header;
+          const closeBtn = row.querySelector('.sheet-close');
+          if (closeBtn) row.insertBefore(buildShareButton(share), closeBtn);
+          else row.appendChild(buildShareButton(share));
         }
         const info = el('div', { class: 'epi-info' });
         const paras = descriptionParagraphs(ep.description);
