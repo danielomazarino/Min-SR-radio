@@ -54,10 +54,12 @@ function grab(name, src = APP) {
 /**
  * Run the REAL syncNewsScrollerHeight against stubs.
  * `rectTop` is the scroller's viewport top, so the document top is
- * rectTop + scrollY. `barTop` is the fixed mini-bar's viewport top.
+ * rectTop + scrollY. The mini-bar's settled top is innerHeight - offsetHeight;
+ * its getBoundingClientRect() deliberately reports the swipe transform's value
+ * (762.6) so a rect-based implementation would be caught.
  */
 function run({ mini = true, visible = true, hidden = false, noScroller = false,
-  scrollY = 0, rectTop = 477, barTop = 701 } = {}) {
+  scrollY = 0, rectTop = 477, innerHeight = 757, offsetHeight = 56 } = {}) {
   const style = {};
   const scroller = {
     getClientRects: () => (hidden ? [] : [{}]),
@@ -67,21 +69,26 @@ function run({ mini = true, visible = true, hidden = false, noScroller = false,
   const document = {
     querySelector: (sel) => (noScroller || sel !== '.news-scroller' ? null : scroller),
   };
-  const window = { scrollY };
+  const window = { scrollY, innerHeight };
   const $player = {
     classList: {
       contains: (c) => (visible || c !== 'visible') && (mini || c !== 'minimized'),
     },
-    getBoundingClientRect: () => ({ top: barTop }),
+    offsetHeight,
+    // The measured drag offset at the moment minimizePlayer() runs. The old
+    // rect-based cap read this and came out 276px; the settled top is 701.
+    getBoundingClientRect: () => ({ top: 762.6 }),
   };
   const factory = new Function('document', 'window', '$player', `return (${grab('syncNewsScrollerHeight')});`);
   factory(document, window, $player)();
   return style.maxHeight;
 }
 
-test('WS118: the scroller is capped to the space above the minimised player', () => {
-  // 701 - 477 - 8 = 216. The bar sits 8px below the scroller's new bottom.
+test('WS118b: the cap uses the bar SETTLED top, not the swipe transform', () => {
+  // innerHeight 757 - offsetHeight 56 = 701; 701 - 477 - 8 = 216. The rect
+  // (762.6) would give 276 and put the last row back behind the bar.
   assert.equal(run(), '216px');
+  assert.notEqual(run(), '276px', 'the swipe transform must not influence the cap');
 });
 
 test('WS118: the cap uses the scroller DOCUMENT position, not its viewport position', () => {
@@ -98,8 +105,8 @@ test('WS118: no mini-bar means the CSS 4-row cap is restored', () => {
 });
 
 test('WS118: a very short viewport keeps one row (106px floor)', () => {
-  // barTop 500 - docTop 477 - 8 = 15, which would hide the list entirely.
-  assert.equal(run({ barTop: 500 }), '106px');
+  // Settled top 500 - 56 = 444; 444 - 477 - 8 = -41, which would hide the list.
+  assert.equal(run({ innerHeight: 500 }), '106px');
 });
 
 test('WS118: nothing to measure is a no-op, not a throw', () => {
