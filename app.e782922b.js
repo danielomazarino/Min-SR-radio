@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'ca164e3';
+  const APP_BUILD = 'c67f3d7';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -1373,28 +1373,51 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   }
 
   // ---- News audio: the per-item "Lyssna:" clip ----
-  // The Ekot feed already carries a short audio clip for (measured 2026-10-01)
-  // 20 of 20 entries, as a link in the entry's own content HTML:
+  // The feed carries a short audio clip for each entry as a link in the
+  // entry's own content HTML:
   //   <strong>Lyssna:</strong> <a href=".../radio.aspx?type=db&id=10317313&...">
   // That DBID is the clip's stable id in SR's audio system.
   //
-  // The link the feed prints is DEAD: radio.aspx?...&metafile=m3u returns an
-  // EMPTY playlist (just "#EXTM3U", 8 bytes, measured on fresh items). So the
-  // feed's own href must not be used as an audio source.
+  // The feed's own radio.aspx href is dead (an empty 8-byte m3u playlist), and
+  // SR RETIRED the Topsy resolver the app used until 2026-11-28: every
+  // `/topsy/ljudfil/{dbId}?publicationId={id}` now 302s to an HTML outage page
+  // ("/reserv"), and SR's own web bundle labels that URL family "topsy audio
+  // URLs are decommissioned".
   //
-  // The working route is SR's Topsy resolver, which takes the DBID and
-  // redirects (302) to a real .m4a on lyssna-cdn.sr.se:
-  //   /topsy/ljudfil/{dbId}?publicationId={articleId}
-  // Both the resolver and the CDN send `access-control-allow-origin: *`, and
-  // the resolver explicitly allows the `range` request header, so a static
-  // host can stream it directly. The CDN URL itself embeds a per-publication
-  // timestamp, so the DBID — not that URL — is the durable identifier.
+  // The replacement is SR's new player API (measured 2026-12-06):
+  //   GET https://web-api.sr.se/v1/player/ondemand?id={articleId}&type=article
+  //   -> { item: { audio: { src: [ ".../isidor/....m4a?_h_publicationId=..." ] },
+  //               duration, trackingProps: { audioId } } }
+  // The CDN sends `access-control-allow-origin: *` and supports range, and the
+  // API reflects the caller's Origin, so a static host can use it directly.
+  //
+  // THE HARD PART IS THE ID. The feed's `<link>` id is a legacy publication id,
+  // NOT the article id the new API needs: feed 9357098 -> article 9357092, and
+  // `/artikel/<feedId>` 404s while `/artikel/<articleId>` 308s to the slug.
+  // SR's HTML pages are CORS-blocked, so the app cannot read the article page.
+  // The only CORS-enabled mapping is the search API:
+  //   GET https://web-api.sr.se/v1/search/article?query={q}&pageSize=10
+  // It is AND-based over query terms, so a full feed title often returns 0
+  // when SR retitled the article; short keyword queries work.
+  //
+  // Identity is proved in this order:
+  //   1. the feed item's image UUID equals the hit's image UUID (strongest);
+  //   2. the normalized content-word overlap is >= NEWS_MATCH_MIN_OVERLAP AND
+  //      the publish dates are within NEWS_MATCH_WINDOW_MS.
+  // A hit that passes neither is NEVER played -- playing a different story
+  // would be the R6 defect on a fourth surface.
   //
   // The .m4a format is already proven by this app: podcast episodes resolve to
-  // the same lyssna-cdn.sr.se host (e.g. .../ljudit/.../nyheter_p4_jmtland_*.m4a)
-  // and play through the existing player. News clips therefore reuse the
-  // existing player unchanged — no second audio path.
-  const TOPSY_CLIP_BASE = 'https://www.sverigesradio.se/topsy';
+  // the same lyssna-cdn.sr.se host and play through the existing player. News
+  // clips therefore reuse the existing player unchanged — no second audio path.
+  const SR_PLAYER_API = 'https://web-api.sr.se';
+  const NEWS_MATCH_WINDOW_MS = 36 * 60 * 60 * 1000;
+  // The date window is the real guard against a same-words story from another
+  // day. With it in place, 0.4 of the feed title's content words is enough to
+  // identify the same story even when SR retitled it ("Kläbo bäst genom
+  // tiderna" -> "Kläbo historisk – tog 115:e världscupsegern").
+  const NEWS_MATCH_MIN_OVERLAP = 0.4;
+
   function newsClipDbId(contentHtml) {
     // Run on the ALREADY-unescaped content, so the href is plain
     // `?type=db&id=123`. The optional `&amp;` also covers a feed that leaves
@@ -1404,15 +1427,157 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     return m ? m[1] : null;
   }
 
-  function newsAudioUrl(articleId, dbId) {
-    // BOTH ids are required. The resolver is keyed on the clip, but
-    // `publicationId` is what tells SR which publication the clip belongs to;
-    // without a real article id there is nothing coherent to send. Any
-    // missing or non-numeric part returns null, which leaves the item on the
-    // existing read-the-article path instead of producing a dead play button.
-    if (!Number.isInteger(articleId) || articleId <= 0) return null;
-    if (!/^\d+$/.test(String(dbId || ''))) return null;
-    return `${TOPSY_CLIP_BASE}/ljudfil/${dbId}?publicationId=${articleId}`;
+  // The image UUID is the stable identity shared by the feed entry and SR's
+  // own article record. Both URLs are static-cdn.sr.se/images/<prog>/<uuid>.
+  function newsImageUuid(contentHtml) {
+    // No quote characters in this regex: the test harnesses' comment stripper
+    // does not understand regex literals, and a quote inside one makes it
+    // swallow the rest of the file.
+    const m = /\/images\/[^/]+\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})/i
+      .exec(contentHtml || '');
+    return m ? m[1].toLowerCase() : null;
+  }
+
+  // Content words only: length >= 4, lowercased, punctuation stripped. Short
+  // function words ("får", "som", "år") carry no identity and only dilute the
+  // overlap.
+  function newsTokens(s) {
+    return new Set(String(s || '').toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .split(' ')
+      .filter((w) => w.length >= 4));
+  }
+
+  function newsOverlap(a, b) {
+    const A = newsTokens(a), B = newsTokens(b);
+    if (!A.size || !B.size) return 0;
+    let hit = 0;
+    for (const w of A) if (B.has(w)) hit++;
+    return hit / A.size;
+  }
+
+  // The search engine is AND-based, so the full title often matches nothing
+  // when SR retitled the story. Try progressively shorter, still-distinctive
+  // queries and let the identity guard decide.
+  function newsSearchQueries(title) {
+    const words = String(title || '').toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(/\s+/).filter(Boolean);
+    // The two longest content words are the most distinctive single terms
+    // ("historisk", "öbergs", "upprättelse"); a full title with a retitled
+    // word returns 0, so these catch the cases the prefixes miss.
+    const longest = [...words].filter((w) => w.length >= 5)
+      .sort((a, b) => b.length - a.length).slice(0, 2);
+    return [...new Set([
+      words.join(' '),
+      words.slice(0, 4).join(' '),
+      words.slice(0, 3).join(' '),
+      words.slice(0, 2).join(' '),
+      ...longest,
+    ])].filter((q) => q && q.length >= 3).slice(0, 6);
+  }
+
+  // Pick the article that is provably the same story. Returns the hit document
+  // or null. PURE: takes the feed item and the collected search hits.
+  function newsPickHit(item, hits) {
+    if (!item || !Array.isArray(hits) || !hits.length) return null;
+    const feedAt = Number.isFinite(item.publishDateUtc) ? item.publishDateUtc : null;
+    const wantUuid = item.imageUuid || null;
+    const publisher = String(item.programName || '').toLowerCase();
+    let best = null;
+    let bestScore = 0;
+    for (const h of hits) {
+      const doc = h && h.document;
+      if (!doc || !doc.id) continue;
+      const at = doc.publishUtc ? Date.parse(doc.publishUtc) : NaN;
+      const inWindow = !feedAt || !Number.isFinite(at)
+        ? true
+        : Math.abs(at - feedAt) <= NEWS_MATCH_WINDOW_MS;
+      if (!inWindow) continue;
+      const uuid = newsImageUuid(doc.imageUrl || '');
+      const imageMatch = Boolean(wantUuid && uuid && uuid === wantUuid);
+      const overlap = newsOverlap(item.title, doc.title || '');
+      // The feed's <author> is the FEED (e.g. "Ekot"); the article's desk can
+      // be different (e.g. "Sameradion", "Radiosporten") for the same story.
+      // So the publisher is a TIEBREAK, never a gate -- gating on it rejected
+      // every valid cross-desk match.
+      const docPublisher = String(doc.publishedBy || '').toLowerCase();
+      const publisherMatch = Boolean(publisher && docPublisher && publisher === docPublisher);
+      // An image match is proof on its own; a title match needs the overlap
+      // AND the date window (checked above), so a same-words story from a
+      // different day cannot win.
+      if (!imageMatch && overlap < NEWS_MATCH_MIN_OVERLAP) continue;
+      const score = (imageMatch ? 100 : 0) + overlap + (publisherMatch ? 0.05 : 0);
+      if (score > bestScore) { bestScore = score; best = doc; }
+    }
+    return best;
+  }
+
+  // The API returns three quality variants (a32/a96/a192). Prefer the middle
+  // one: it is the best size/quality trade for a short news clip. PURE.
+  function newsAudioFromOnDemand(json) {
+    const item = json && json.item;
+    const src = item && item.audio && Array.isArray(item.audio.src) ? item.audio.src : [];
+    if (!src.length) return null;
+    const pick = src.find((u) => /_a96\.m4a/i.test(u)) || src[0];
+    return typeof pick === 'string' && pick.startsWith('https://lyssna-cdn.sr.se/')
+      ? pick
+      : null;
+  }
+
+  async function newsFetchJson(url, fetchFn) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    try {
+      const res = await fetchFn(url, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Resolve one item to a playable CDN URL, or null. Cached on the item (and
+  // the in-flight promise is cached too, so a double tap does not double the
+  // requests). Never throws.
+  function resolveNewsAudio(item, fetchFn) {
+    if (!item) return Promise.resolve(null);
+    if (item.audioUrl) return Promise.resolve(item.audioUrl);
+    if (item._audioPromise) return item._audioPromise;
+    const f = fetchFn || fetch;
+    item._audioPromise = (async () => {
+      if (!item.audioDbId) return null;
+      const hits = [];
+      const seen = new Set();
+      for (const q of newsSearchQueries(item.title)) {
+        const json = await newsFetchJson(
+          `${SR_PLAYER_API}/v1/search/article?query=${encodeURIComponent(q)}&pageSize=10`, f);
+        for (const h of (json && json.hits) || []) {
+          const id = h && h.document && h.document.id;
+          if (!id || seen.has(id)) continue;
+          seen.add(id);
+          hits.push(h);
+        }
+        if (newsPickHit(item, hits)) break;
+      }
+      const hit = newsPickHit(item, hits);
+      if (!hit) return null;
+      const od = await newsFetchJson(
+        `${SR_PLAYER_API}/v1/player/ondemand?id=${encodeURIComponent(hit.id)}&type=article`, f);
+      const url = newsAudioFromOnDemand(od);
+      if (!url) return null;
+      item.audioUrl = url;
+      item.resolvedArticleId = String(hit.id);
+      if (!Number.isFinite(item.duration) && od.item && Number.isFinite(od.item.duration)) {
+        item.duration = od.item.duration;
+      }
+      return url;
+    })().catch(() => null);
+    return item._audioPromise;
   }
 
   async function fetchNewsFlashes(count) {
@@ -1459,7 +1624,6 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
         let publishedMs = published ? Date.parse(published.trim()) : NaN;
         if (!Number.isFinite(publishedMs)) publishedMs = null;
         const idMatch = /artikel\/(\d+)/.exec(link);
-        const articleId = idMatch ? Number(idMatch[1]) : null;
         const audioDbId = newsClipDbId(decoded);
         items.push({
           id: idMatch ? Number(idMatch[1]) : publishedMs ?? items.length,
@@ -1467,14 +1631,19 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
           // Feed content = lead text (full body is not reachable from a static host)
           lead: textToParagraphs(decoded),
           imageUrl: imgMatch ? imgMatch[1] : null,
+          // The image UUID is the strongest identity signal when the clip is
+          // resolved against SR's search index (see newsPickHit).
+          imageUuid: newsImageUuid(imgMatch ? imgMatch[1] : ''),
           imageAlt: null,
           url: link.trim(),
           publishDateUtc: publishedMs,
           programName: author ? unescapeXml(author).trim().slice(0, 80) : null,
-          // The clip id travels with the item so the resolver URL is derived, not
-          // guessed, and so a bad id can never produce a play button.
+          // The clip id travels with the item so the row can be playable
+          // before the URL exists. The URL itself is resolved lazily on tap:
+          // the feed's numeric link id is a legacy publication id, not the
+          // article id SR's new player API needs.
           audioDbId,
-          audioUrl: newsAudioUrl(articleId, audioDbId),
+          audioUrl: null,
           duration: null,
         });
       }
@@ -10502,7 +10671,9 @@ function seekMeasureRecordText() {
   // created it.
   function startNewsSequence(item) {
     if (!loadNewsAutoplay()) { clearNewsSequence(); return; }
-    const list = state.news.filter((n) => n.audioUrl);
+    // Candidate = the feed carries a clip id. The URL is resolved on tap, so
+    // filtering on audioUrl here would empty the queue before anything played.
+    const list = state.news.filter((n) => n.audioDbId);
     const idx = list.findIndex((n) => n.id === item.id);
     if (idx === -1) { clearNewsSequence(); return; }
     // The selected clip counts as item 1; at most the configured number of
@@ -10511,31 +10682,44 @@ function seekMeasureRecordText() {
   }
 
   // Advance on a NORMAL finish only. Returns true when the next clip was
-  // started. A missing/invalid source is skipped (playNews routes a
-  // source-less item to the reader, which would be a wrong "advance"); a
-  // failed start clears the queue and leaves the player as it is.
+  // started. A clip whose audio cannot be resolved is skipped (opening the
+  // reader is not an "advance"); when none remain, the queue is cleared and
+  // the player is left as it is.
   function advanceNewsSequence() {
     const queue = newsAutoplayQueue;
     if (!queue || !queue.length) { clearNewsSequence(); return false; }
     const cur = state.current;
     const pos = cur ? queue.findIndex((n) => n.id === cur.id) : -1;
-    const next = queue.slice(pos + 1).find((n) => n.audioUrl);
-    if (!next) { clearNewsSequence(); return false; }
-    try {
-      playNews(next);
-      return true;
-    } catch {
-      clearNewsSequence();
-      return false;
+    const rest = queue.slice(pos + 1).filter((n) => n.audioDbId);
+    if (!rest.length) { clearNewsSequence(); return false; }
+    const ready = rest.find((n) => n.audioUrl);
+    if (ready) {
+      try {
+        playNewsTrack(ready);
+        return true;
+      } catch {
+        clearNewsSequence();
+        return false;
+      }
     }
+    // Nothing has been resolved yet. Resolve in the background and return
+    // false so the `ended` handler still saves the finished clip's position.
+    (async () => {
+      for (const next of rest) {
+        const url = next.audioUrl || await resolveNewsAudio(next);
+        if (!url) continue;
+        playNewsTrack(next);
+        return;
+      }
+      clearNewsSequence();
+    })().catch(() => clearNewsSequence());
+    return false;
   }
 
-  function playNews(item) {
-    if (!item.audioUrl) {
-      // Text flash → open the in-app article reader
-      openArticle(item);
-      return;
-    }
+  // The single handoff to the existing player. Both the tap path and the
+  // autoplay path go through here, so a news clip can never grow a second
+  // audio path.
+  function playNewsTrack(item) {
     // WS70: the sequence is decided HERE, at the last moment "came from the
     // Nyheter list" is still knowable — the same reason the news-broadcast
     // mark below is written here. Podcast and radio playback never reach
@@ -10555,6 +10739,30 @@ function seekMeasureRecordText() {
       // toggleTrack receives the same shape for a podcast episode.
       isNewsBroadcast: true,
     });
+  }
+
+  async function playNews(item) {
+    if (!item.audioDbId) {
+      // Text flash → open the in-app article reader
+      openArticle(item);
+      return;
+    }
+    try {
+      if (!item.audioUrl) {
+        // Resolve lazily: the feed's numeric link id cannot be turned into
+        // the new article id without SR's search API.
+        showToast('Söker ljud…', 2000);
+        const url = await resolveNewsAudio(item);
+        if (!url) {
+          showToast('Klippet är inte tillgängligt.');
+          openArticle(item);
+          return;
+        }
+      }
+      playNewsTrack(item);
+    } catch {
+      showToast('Kunde inte spela klippet.');
+    }
   }
 
   // ---------------- in-app article reader ----------------
@@ -11141,7 +11349,10 @@ function seekMeasureRecordText() {
     } else {
       const scroller = el('div', { class: 'news-scroller', role: 'list' });
       for (const item of state.news) {
-        const hasAudio = Boolean(item.audioUrl);
+        // Playable = the feed carries a clip id. The CDN URL itself is
+        // resolved on tap, so branching on audioUrl here would turn every row
+        // into an article link before the resolver had a chance to run.
+        const hasAudio = Boolean(item.audioDbId);
         const btn = el('button', {
           class: 'news-item',
           type: 'button',
