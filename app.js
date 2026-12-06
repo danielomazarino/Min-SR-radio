@@ -472,6 +472,81 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     savePlaybackPositions(positions);
   }
 
+  // ---- WS119: the last player, remembered across app restarts ----
+  // OWNER, relaying the Android tester (2026-12-06): closing the app and
+  // reopening it shows nothing of what was playing. WS83 remembers the
+  // POSITION per episode and asks when the episode is replayed, but nothing
+  // remembers WHICH track was loaded. This store is that missing half: a
+  // snapshot of the last track, written when playback starts and read by the
+  // home screen to offer "Fortsätt lyssna".
+  //
+  // One writer: saveLastPlayback() is called only from playTrack(). The
+  // playhead itself stays in PLAYBACK_POSITIONS_KEY -- this snapshot carries
+  // identity and metadata only, so no second writer owns a position (§3).
+  const LAST_PLAYBACK_KEY = 'minradio.last-playback.v1';
+  const LAST_PLAYBACK_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+  function lastPlaybackSnapshot(track) {
+    return {
+      kind: track.kind,
+      id: track.id,
+      title: safeStr(track.title, 160) || null,
+      subtitle: safeStr(track.subtitle, 160) || null,
+      artwork: track.artwork || null,
+      duration: Number.isFinite(track.duration) && track.duration > 0 ? Math.round(track.duration) : null,
+      provider: track.provider || null,
+      programId: Number.isInteger(track.programId) ? track.programId : null,
+      programName: safeStr(track.programName, 160) || null,
+      url: track.url || null,
+      description: safeStr(track.description, 600) || null,
+      audioUrl: track.audioUrl || null,
+      candidates: Array.isArray(track.candidates) ? track.candidates : null,
+      isNewsBroadcast: track.isNewsBroadcast === true,
+    };
+  }
+
+  function saveLastPlayback(track) {
+    if (!track || (track.kind !== 'live' && track.kind !== 'episode')) return;
+    try {
+      localStorage.setItem(LAST_PLAYBACK_KEY, JSON.stringify({
+        track: lastPlaybackSnapshot(track),
+        savedAt: Date.now(),
+      }));
+    } catch { /* private mode / quota: playback is never affected */ }
+  }
+
+  function loadLastPlayback() {
+    try {
+      const raw = localStorage.getItem(LAST_PLAYBACK_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || !parsed.track) return null;
+      const saved = Number(parsed.savedAt);
+      if (!Number.isFinite(saved) || Date.now() - saved > LAST_PLAYBACK_TTL_MS) return null;
+      const t = parsed.track;
+      if (!t || (t.kind !== 'live' && t.kind !== 'episode')) return null;
+      if (!Number.isInteger(t.id) || !t.audioUrl) return null;
+      return {
+        kind: t.kind,
+        id: t.id,
+        title: safeStr(t.title, 160) || null,
+        subtitle: safeStr(t.subtitle, 160) || null,
+        artwork: typeof t.artwork === 'string' ? t.artwork : null,
+        duration: Number.isFinite(Number(t.duration)) && Number(t.duration) > 0 ? Number(t.duration) : null,
+        provider: typeof t.provider === 'string' ? t.provider : null,
+        programId: Number.isInteger(t.programId) ? t.programId : null,
+        programName: safeStr(t.programName, 160) || null,
+        url: typeof t.url === 'string' ? t.url : null,
+        description: safeStr(t.description, 600) || null,
+        audioUrl: t.audioUrl,
+        candidates: Array.isArray(t.candidates) ? t.candidates : null,
+        isNewsBroadcast: t.isNewsBroadcast === true,
+      };
+    } catch {
+      return null;
+    }
+  }
+
 
   /**
    * A short Swedish date for a search row: "17 sep", "5 jan 2025".
@@ -5291,6 +5366,10 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
         track.audioUrl = cand;
       }
     }
+    // WS119: remember WHICH track this is, so a later launch can offer it.
+    // Written here -- after the candidate resolution, so the snapshot carries
+    // the URL that actually plays -- and nowhere else (one writer).
+    saveLastPlayback(track);
     // Any playback change detaches a previous HLS instance first — no stale
     // instance may survive into the new session.
     hlsDetach();
@@ -11473,6 +11552,69 @@ function seekMeasureRecordText() {
     );
   }
 
+  // ---- WS119: resolve the remembered track into something playable ----
+  // A live snapshot names a CHANNEL, and the channel's stream descriptors can
+  // change between launches, so the fresh catalogue entry wins when it exists.
+  // The saved snapshot is the fallback for a channel that is no longer in the
+  // catalogue (or for an episode, where the saved URL is the track).
+  function lastPlaybackTrack(snap) {
+    if (!snap) return null;
+    if (snap.kind !== 'live') return snap;
+    const provider = snap.provider === 'bauer' || snap.provider === 'intl' ? snap.provider : 'sr';
+    const item = provider === 'bauer'
+      ? loadBauerFavorites().find((c) => c.id === snap.id)
+      : provider === 'intl'
+        ? loadIntlFavorites().find((c) => c.id === snap.id)
+        : state.channels.find((c) => c.id === snap.id);
+    if (!item) return snap;
+    return {
+      kind: 'live', id: item.id, title: item.name,
+      subtitle: provider === 'sr' ? 'Direkt' : (item.tagline || 'Direkt'),
+      audioUrl: item.liveaudioUrl, artwork: item.image,
+      description: item.tagline || null,
+      candidates: provider === 'sr' ? liveCandidates(item) : (item.candidates || []),
+      provider: item.provider,
+    };
+  }
+
+  // The home's "Fortsätt lyssna" row. It shows what the last launch was
+  // playing and reopens it through the SAME play path as the normal rows --
+  // including WS83's ask-first resume for an episode with a saved position.
+  // No autoplay: a launch never starts audio by itself.
+  function buildLastPlayedCard() {
+    if (state.current) return null; // the player already shows what is loaded
+    const snap = loadLastPlayback();
+    if (!snap) return null;
+    const isLive = snap.kind === 'live';
+    const pos = !isLive && !snap.isNewsBroadcast
+      ? savedResumePosition(snap.provider === 'itunes' ? 'itunes' : 'sr', snap.id, snap.duration)
+      : null;
+    const status = isLive ? 'Lyssna live'
+      : pos ? `Fortsätt från ${fmtDur(pos.positionS)}`
+      : 'Spela igen';
+    const meta = [status, snap.programName || snap.subtitle].filter(Boolean).join(' · ');
+    const section = el('section', { class: 'section last-played-section', 'aria-label': 'Fortsätt lyssna' },
+      el('h2', { class: 'section-title', text: 'Fortsätt lyssna' }));
+    const card = el('button', {
+      class: 'news-item', type: 'button',
+      'aria-label': `${status}: ${snap.title || ''}`,
+    },
+      snap.artwork
+        ? el('img', { class: 'news-thumb', src: snap.artwork, alt: '', loading: 'lazy', draggable: 'false' })
+        : el('span', { class: 'news-thumb last-played-letter', 'aria-hidden': 'true', text: (snap.title || '?').slice(0, 1) }),
+      el('div', { class: 'news-text' },
+        el('div', { class: 'news-title', text: snap.title || '' }),
+        el('div', { class: 'news-meta', text: meta })));
+    card.onclick = () => {
+      const track = lastPlaybackTrack(snap);
+      if (!track) return;
+      section.remove();
+      toggleTrack(track);
+    };
+    section.appendChild(card);
+    return section;
+  }
+
   function renderHome() {
     $main.textContent = '';
     const favs = loadFavorites();
@@ -11610,6 +11752,10 @@ function seekMeasureRecordText() {
       return sec;
     }
 
+    // WS119: what the last launch was playing, above the catalogue. Skipped
+    // while a player is open (the player itself is the better surface then).
+    const lastPlayed = buildLastPlayedCard();
+    if (lastPlayed) $main.appendChild(lastPlayed);
     $main.appendChild(buildIconSection('channels', 'Kanaler', state.channels));
     $main.appendChild(buildIconSection('podcasts', 'Poddar', state.podcasts));
 
