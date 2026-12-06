@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '04de593';
+  const APP_BUILD = 'd59f7ef';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -5618,6 +5618,39 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
         btn.setAttribute('aria-label', newsExpanded ? 'Fäll ihop Nyheter' : 'Fäll ut Nyheter');
       }
     });
+    syncNewsScrollerHeight();
+  }
+
+  // ---- WS118: keep the last news flash reachable above the minimised player ----
+  // OWNER, with screenshots: "even with the minimised player the last news is
+  // not visible ... it's good if we can show the last flash."
+  //
+  // CAUSE, measured in the browser (390x844, mini-bar visible): the news
+  // scroller's 4-row cap ended BELOW the mini-bar's top edge. Its content fitted
+  // its own height, so it had no internal scroll range, and its last row was
+  // painted behind the fixed bar -- unreachable, not merely off-screen.
+  //
+  // FIX: when the mini-bar is up, cap the scroller to the space above the bar.
+  // That gives it a real scroll range, so the last row can be scrolled into
+  // view. The cap is measured from the scroller's DOCUMENT position (rect.top +
+  // scrollY), i.e. the worst case at the top of the page; scrolling the page
+  // down only increases the space above the bar, so the cap stays valid.
+  // The 106px floor keeps at least one row visible on a very short viewport.
+  function syncNewsScrollerHeight() {
+    const scroller = document.querySelector('.news-scroller');
+    if (!scroller) return;
+    // Collapsed news is display:none -- nothing to measure, and the fold will
+    // call this again when it expands.
+    if (!scroller.getClientRects().length) return;
+    const mini = $player.classList.contains('visible') && $player.classList.contains('minimized');
+    if (!mini) {
+      scroller.style.maxHeight = '';
+      return;
+    }
+    const docTop = scroller.getBoundingClientRect().top + window.scrollY;
+    const barTop = $player.getBoundingClientRect().top;
+    const avail = Math.max(106, Math.floor(barTop - docTop - 8));
+    scroller.style.maxHeight = `${avail}px`;
   }
 
   ['play', 'pause', 'ended'].forEach((ev) => {
@@ -10648,6 +10681,9 @@ function seekMeasureRecordText() {
     $player.classList.add('minimized');
     // Mini-bar content: artwork, title, play/pause, expand, stop.
     renderPlayer();
+    // WS118: the bar now covers the news scroller's old bottom -- re-measure so
+    // the last flash stays reachable.
+    syncNewsScrollerHeight();
   }
 
   function restorePlayer() {
@@ -10655,6 +10691,8 @@ function seekMeasureRecordText() {
     playerMinimized = false;
     $player.classList.remove('minimized');
     renderPlayer();
+    // WS118: the bar is gone; hand the scroller back to its CSS 4-row cap.
+    syncNewsScrollerHeight();
   }
 
   // ---------------- playback actions ----------------
@@ -17502,6 +17540,11 @@ function seekMeasureRecordText() {
   document.getElementById('info-btn')?.addEventListener('click', () => {
     openUserHelp();
   });
+
+  // WS118: the cap is measured from the bar's top edge, so it must be re-taken
+  // when the viewport changes (rotation, browser chrome) while the mini-bar is up.
+  window.addEventListener('resize', syncNewsScrollerHeight);
+  window.addEventListener('orientationchange', syncNewsScrollerHeight);
 
   boot();
 })();
