@@ -63,6 +63,7 @@ function makeStore(seed = {}) {
     ${grab('safeStr')}
     ${CONSTS}
     ${grab('lastPlaybackSnapshot')}
+    ${grab('playheadWallMs')}
     ${grab('writeLastPlayback')}
     ${grab('saveLastPlayback')}
     ${grab('saveLastPlaybackPosition')}
@@ -201,6 +202,91 @@ test('WS119c: no "Spela igen" or "Lyssna live" survives anywhere in the prompt',
   const src = grab('lastPlaybackPrompt') + grab('openLastPlaybackSheet');
   assert.ok(!/Spela igen/.test(src), 'the owner rejected a replay choice');
   assert.ok(!/Lyssna live/.test(src), 'the only continue choice is Fortsätt');
+});
+
+// ---- WS122: live is offered only when skipped back AND still in the window ----
+function liveResume(snap, nowMs) {
+  const factory = new Function('snap', 'nowMs', 'dvrClockLabel',
+    `return (${grab('lastPlaybackLiveResume')})(snap, nowMs);`);
+  return factory(snap, nowMs, (d) => d.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' }));
+}
+
+test('WS122: a live-edge snapshot is excluded from the card', () => {
+  const now = Date.now();
+  assert.equal(liveResume({ kind: 'live', live: { atLiveEdge: true, playheadWallMs: null, seekableDuration: 10800 } }, now), null,
+    'a channel at the live edge must not offer a card');
+  assert.equal(liveResume({ kind: 'live', live: null }, now), null,
+    'an unknown live state is excluded too, not guessed at');
+});
+
+test('WS122: a skipped-back snapshot inside the DVR window offers its clock position', () => {
+  const now = Date.now();
+  const wall = now - 12 * 60 * 1000;
+  const pos = liveResume({ kind: 'live', live: { atLiveEdge: false, playheadWallMs: wall, seekableDuration: 10800 } }, now);
+  assert.ok(pos, 'a skipped-back channel inside the window is offered');
+  assert.equal(Math.round(pos.behindS), 720);
+  assert.equal(pos.liveWallMs, wall);
+  assert.match(pos.label, /^\d{2}:\d{2}$/);
+});
+
+test('WS122: a skipped-back snapshot that has rolled out of the window is excluded', () => {
+  const now = Date.now();
+  const wall = now - (3 * 3600 + 60) * 1000;
+  assert.equal(liveResume({ kind: 'live', live: { atLiveEdge: false, playheadWallMs: wall, seekableDuration: 3 * 3600 } }, now), null,
+    'a position the DVR no longer holds must not become a jump to live');
+});
+
+test('WS122: no saved window means no card', () => {
+  const now = Date.now();
+  assert.equal(liveResume({ kind: 'live', live: { atLiveEdge: false, playheadWallMs: now - 60000, seekableDuration: null } }, now), null);
+});
+
+test('WS122: the live prompt says where it was and continues there', () => {
+  const p = promptFor({ kind: 'live' }, { liveWallMs: Date.now() - 720000, behindS: 720, label: '22:52' });
+  assert.equal(p.line, 'Du lyssnade 22:52.');
+  assert.equal(p.continueLabel, 'Fortsätt från 22:52');
+});
+
+test('WS122: Fortsätt on a live card carries the wall-clock position into the player', () => {
+  const sheet = grab('openLastPlaybackSheet');
+  assert.match(sheet, /__resumeWallMs = pos\.liveWallMs/);
+  assert.match(grab('updateSeekableState'), /__resumeWallMs/,
+    'the player must apply the wall-clock position when the window is known');
+  assert.match(grab('restoreLastPlaybackPrompt'), /lastPlaybackLiveResume\(snap, Date\.now\(\)\)/,
+    'the card gate must run before the player is restored');
+});
+
+test('WS122: a skipped-back live track saves its DVR state', () => {
+  const s = makeStore();
+  const live = { kind: 'live', id: 164, title: 'P2', audioUrl: 'https://x.test/live', provider: 'sr' };
+  s.saveLastPlayback(live);
+  s._state.current = live;
+  live.dvrAvailable = true;
+  live.seekableDuration = 10800;
+  live.seekableEnd = 100;
+  live.atLiveEdge = false;
+  s._audio.currentTime = 40;
+  s.saveLastPlaybackPosition();
+  const got = s.loadLastPlayback();
+  assert.equal(got.live.atLiveEdge, false);
+  assert.equal(got.live.seekableDuration, 10800);
+  assert.ok(Number.isFinite(got.live.playheadWallMs), 'the playhead clock must be saved');
+});
+
+test('WS122: a live-edge track saves atLiveEdge true and no clock', () => {
+  const s = makeStore();
+  const live = { kind: 'live', id: 164, title: 'P2', audioUrl: 'https://x.test/live', provider: 'sr' };
+  s.saveLastPlayback(live);
+  s._state.current = live;
+  live.dvrAvailable = true;
+  live.seekableDuration = 10800;
+  live.seekableEnd = 100;
+  live.atLiveEdge = true;
+  s._audio.currentTime = 98;
+  s.saveLastPlaybackPosition();
+  const got = s.loadLastPlayback();
+  assert.equal(got.live.atLiveEdge, true);
+  assert.equal(got.live.playheadWallMs, null);
 });
 
 test('WS119c: the snapshot carries the playhead, news included', () => {

@@ -509,13 +509,19 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     };
   }
 
-  // The one place that writes the key. `positionS` is the playhead for the
-  // prompt; it is null when the track has just started (or is live).
-  function writeLastPlayback(track, positionS) {
+  // The one place that writes the key. `positionS` is the episode playhead;
+  // `live` carries the DVR state for a live channel (WS122).
+  function writeLastPlayback(track, positionS, live = null) {
     try {
+      const l = live && typeof live === 'object' ? {
+        atLiveEdge: live.atLiveEdge === true,
+        playheadWallMs: Number.isFinite(live.playheadWallMs) ? Math.round(live.playheadWallMs) : null,
+        seekableDuration: Number.isFinite(live.seekableDuration) ? Math.round(live.seekableDuration) : null,
+      } : null;
       localStorage.setItem(LAST_PLAYBACK_KEY, JSON.stringify({
         track: lastPlaybackSnapshot(track),
         positionS: Number.isFinite(positionS) && positionS > 0 ? Math.floor(positionS) : null,
+        live: l,
         savedAt: Date.now(),
       }));
     } catch { /* private mode / quota: playback is never affected */ }
@@ -523,6 +529,8 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
 
   function saveLastPlayback(track) {
     if (!track || (track.kind !== 'live' && track.kind !== 'episode')) return;
+    // A live track has no DVR state yet at play time; the save points below
+    // write it once the stream's seekable range is known.
     writeLastPlayback(track, null);
   }
 
@@ -535,6 +543,22 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     if (!cur || (cur.kind !== 'episode' && cur.kind !== 'live')) return;
     const snap = loadLastPlayback();
     if (!snap || snap.kind !== cur.kind || snap.id !== cur.id) return;
+    if (cur.kind === 'live') {
+      // WS122: live is remembered only as "was it at the live edge, and if
+      // not, where was the playhead on the wall clock". The distance from the
+      // edge would be stale by the next launch; the clock time is stable, and
+      // the saved window length is the gate for "is it still reachable".
+      const dvr = cur.dvrAvailable === true
+        && Number.isFinite(cur.seekableDuration) && cur.seekableDuration > 0;
+      const atLiveEdge = dvr ? cur.atLiveEdge !== false : true;
+      const wall = dvr && !atLiveEdge ? playheadWallMs() : null;
+      writeLastPlayback(cur, null, {
+        atLiveEdge,
+        playheadWallMs: wall,
+        seekableDuration: dvr ? cur.seekableDuration : null,
+      });
+      return;
+    }
     const t = Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : null;
     if (t === null || t <= 0) return;
     writeLastPlayback(cur, t);
@@ -552,6 +576,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       if (!t || (t.kind !== 'live' && t.kind !== 'episode')) return null;
       if (!Number.isInteger(t.id) || !t.audioUrl) return null;
       const pos = Number(parsed.positionS);
+      const rawLive = parsed.live && typeof parsed.live === 'object' ? parsed.live : null;
       return {
         kind: t.kind,
         id: t.id,
@@ -568,6 +593,16 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
         candidates: Array.isArray(t.candidates) ? t.candidates : null,
         isNewsBroadcast: t.isNewsBroadcast === true,
         positionS: Number.isFinite(pos) && pos > 0 ? Math.floor(pos) : null,
+        live: rawLive ? {
+          atLiveEdge: rawLive.atLiveEdge === true,
+          // `Number(null)` is 0, which is finite -- so check the raw value is
+          // present before coercing, or a live-edge snapshot reads as a
+          // playhead at the Unix epoch.
+          playheadWallMs: rawLive.playheadWallMs != null && Number.isFinite(Number(rawLive.playheadWallMs))
+            ? Number(rawLive.playheadWallMs) : null,
+          seekableDuration: rawLive.seekableDuration != null && Number.isFinite(Number(rawLive.seekableDuration))
+            ? Number(rawLive.seekableDuration) : null,
+        } : null,
       };
     } catch {
       return null;
@@ -2747,6 +2782,21 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       // the pill says so.
       cur.atLiveEdge = !usable
         || cur.distanceFromLiveEdge <= LIVE_EDGE_TOLERANCE_S + STREAM_EDGE_DELAY_S;
+      // WS122: a "Fortsätt" on a skipped-back channel carries the saved
+      // wall-clock playhead. Apply it as soon as the seekable window exists —
+      // the first usable update after playTrack() — so the card never becomes
+      // a jump to live. The next timeupdate re-derives distance/atLiveEdge
+      // from the new position.
+      if (usable && Number.isFinite(cur.__resumeWallMs)) {
+        const wall = cur.__resumeWallMs;
+        cur.__resumeWallMs = null;
+        const target = end - Math.max(0, (Date.now() - wall) / 1000);
+        if (target >= start) {
+          try { audioEl.currentTime = target; } catch { /* ignore */ }
+        } else {
+          showToast('Spolningen ligger utanför det spolbara området.');
+        }
+      }
       if (console.debug && usable) {
         console.debug('[stream] seekable', {
           start: Math.round(start), end: Math.round(end),
@@ -3011,10 +3061,15 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     // pause (position stays — the displayed track stays consistent).
     if (state.current && state.current.kind === 'episode') {
       updateEpisodeTrack();
+    }
+    // WS122: live needs the same throttled save, because the live DVR state
+    // (at the edge or skipped back) is what decides whether a card is offered
+    // at the next launch. The HLS seekable update above has just refreshed it.
+    if (state.current && (state.current.kind === 'episode' || state.current.kind === 'live')) {
       const nowMs = Date.now();
       if (nowMs - lastPositionSaveAt >= POSITION_SAVE_INTERVAL_MS) {
         lastPositionSaveAt = nowMs;
-        savePlaybackPosition();
+        if (state.current.kind === 'episode') savePlaybackPosition();
         saveLastPlaybackPosition(); // WS119c: the pop-up's position, news included
       }
     }
@@ -11626,12 +11681,39 @@ function seekMeasureRecordText() {
   // The prompt's words, kept pure so the tests can drive them: the owner asked
   // for a pop-up that shows what was playing, with one button to continue where
   // it stopped and one to decline.
+  // WS122: a live channel is offered ONLY when it was skipped back AND the
+  // saved playhead is still inside the DVR window. A live-edge channel gets no
+  // card at all (owner: "when radio channels are playing live, exclude the
+  // card"); a position that has rolled out of the window gets no card either,
+  // because the only "continue" left would be a jump to live -- exactly the
+  // wrong behaviour the owner reported.
+  function lastPlaybackLiveResume(snap, nowMs) {
+    if (!snap || snap.kind !== 'live') return null;
+    const live = snap.live;
+    if (!live || live.atLiveEdge !== false) return null;
+    if (!Number.isFinite(live.playheadWallMs)
+      || !Number.isFinite(live.seekableDuration) || live.seekableDuration <= 0) return null;
+    const behindS = Math.max(0, (nowMs - live.playheadWallMs) / 1000);
+    // The saved window length is the only window fact available before the
+    // stream is loaded. The 60 s margin keeps a card from offering a position
+    // that is about to be pruned at the far edge.
+    if (behindS > live.seekableDuration - 60) return null;
+    return {
+      liveWallMs: live.playheadWallMs,
+      behindS,
+      label: dvrClockLabel(new Date(live.playheadWallMs)),
+    };
+  }
+
   function lastPlaybackPrompt(snap, pos) {
-    const at = pos ? fmtDur(pos.positionS) : '';
+    const livePos = Boolean(pos && pos.liveWallMs);
+    const at = pos ? (livePos ? pos.label : fmtDur(pos.positionS)) : '';
     return {
       // The card header already names the track, so the body says only where
       // the playhead was. No "Spela igen": the owner rejected a replay.
-      line: pos ? `Du stannade vid ${at}.` : 'Spelades senast.',
+      line: pos
+        ? (livePos ? `Du lyssnade ${at}.` : `Du stannade vid ${at}.`)
+        : 'Spelades senast.',
       continueLabel: pos ? `Fortsätt från ${at}` : 'Fortsätt',
     };
   }
@@ -11652,12 +11734,21 @@ function seekMeasureRecordText() {
     };
     const proceed = () => {
       track.__resumeDecided = true;
-      if (pos) track.__resumeFromS = pos.positionS;
+      if (pos) {
+        // WS122: a skipped-back channel resumes at its wall-clock playhead;
+        // an episode resumes at its media position.
+        if (pos.liveWallMs) track.__resumeWallMs = pos.liveWallMs;
+        else track.__resumeFromS = pos.positionS;
+      }
       playTrack(track);
     };
     openContextCard({
       title: snap.title || 'Fortsätt lyssna',
-      subtitle: snap.programName || snap.subtitle || (snap.kind === 'live' ? 'Direkt' : ''),
+      // For a skipped-back channel the subtitle is the saved clock time, not
+      // the misleading "Direkt" of a live-edge snapshot.
+      subtitle: pos && pos.liveWallMs
+        ? pos.label
+        : (snap.programName || snap.subtitle || (snap.kind === 'live' ? 'Direkt' : '')),
       image: snap.artwork || null,
       compact: true,
       onClose: () => { if (!proceeding) decline(); },
@@ -11686,6 +11777,12 @@ function seekMeasureRecordText() {
     if (!snap) return;
     const track = lastPlaybackTrack(snap);
     if (!track) return;
+    // WS122: a live-edge channel is excluded entirely; a skipped-back one is
+    // offered only while its playhead is still inside the DVR window. This
+    // check runs BEFORE the player is restored, so an excluded live snapshot
+    // leaves no sourceless player on screen either.
+    const livePos = track.kind === 'live' ? lastPlaybackLiveResume(snap, Date.now()) : null;
+    if (track.kind === 'live' && !livePos) return;
     state.current = track;
     lastPlayingKey = `${track.kind}:${track.id}`;
     playerMinimized = false;
@@ -11697,9 +11794,11 @@ function seekMeasureRecordText() {
       && (!snap.duration || snap.duration - snap.positionS >= RESUME_MIN_REMAINING_S)
       ? { positionS: snap.positionS }
       : null;
-    const pos = track.kind === 'episode' && track.isNewsBroadcast !== true
-      ? savedResumePosition(track.provider === 'itunes' ? 'itunes' : 'sr', track.id, track.duration)
-      : newsPos;
+    const pos = track.kind === 'live'
+      ? livePos
+      : (track.isNewsBroadcast !== true
+        ? savedResumePosition(track.provider === 'itunes' ? 'itunes' : 'sr', track.id, track.duration)
+        : newsPos);
     openLastPlaybackSheet(snap, track, pos);
   }
 
