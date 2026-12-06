@@ -2198,6 +2198,10 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     listenerRemoves: Object.create(null),
     lastRightNowRaw: null,      // full playlists/rightnow body (previoussong/nextsong)
     lastRightNowAt: null,
+    // WS120: the last artwork decision, with its inputs and its answer. Declared
+    // here so the shape is visible next to the other records rather than only at
+    // the write site.
+    artworkDecision: null,
     lastScheduleRaw: null,      // full scheduledepisodes body
     lastScheduleAt: null,
     lastScheduleChannelId: null,
@@ -3177,7 +3181,45 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     // whether the playhead is at the live edge -- a read, not a write. Which
     // is the whole point: a reader cannot create a race.
     onAirArtwork: null,
-    playheadArtwork: null };
+    // WS120: the key the on-air cover was fetched FOR. Without it the reader
+    // cannot tell "the cover for the song the poll just named" from "the cover
+    // for the song the poll named 45 seconds ago" -- and that second case is
+    // the logo flash: the title moves, the cover has not arrived, and the old
+    // cover is still sitting in `onAirArtwork`.
+    onAirArtworkKey: null,
+    playheadArtwork: null,
+    // ---- WS120: the cover for the song the PLAYHEAD is on, whoever fetched it ----
+    //
+    // OWNER, 2026-12-06: "i believe that is why i sometimes believe it is
+    // working as expected and other times not."
+    //
+    // THE DEFECT THIS CLOSES, measured in the driven browser: on a song change
+    // at the live edge the lock screen showed the P2 CHANNEL LOGO for one poll
+    // (46 s, 57 s and 90 s in three observed cases) before the real cover
+    // appeared.
+    //
+    // CAUSE, and it is a gap rather than a race. `onAirArtwork` is written by
+    // the poll for the ON-AIR song. When the song changes, the poll writes the
+    // NEW song's title immediately but its cover only after the iTunes lookup
+    // returns -- so for that window `onAirArtwork` still holds the PREVIOUS
+    // song's cover. The reader correctly refuses a stranger's cover and falls
+    // back to the logo. The cover then arrives with the NEXT poll, because the
+    // poll never re-resolves the playhead cover: `resolveMetadataForPosition`
+    // has three call sites (day playlist, schedule, seek) and the poll is not
+    // one of them.
+    //
+    // WHY A THIRD LIVE FIELD AND NOT A FIX TO `onAirArtwork`: that field has
+    // exactly one writer and one meaning -- "the cover for the on-air song" --
+    // and it is correct at that job. The missing value is a different one:
+    // "the cover for the song the playhead is on". Overloading `onAirArtwork`
+    // would recreate the WS25 defect (one field, two intents, last writer
+    // wins) that WS26 split apart. So this is a new field with ONE writer
+    // (`refreshNowPlayingArtwork(..., 'playhead')`) and it is a READ by the
+    // panel, exactly like its two neighbours.
+    //
+    // It is keyed by `playheadArtworkKey` so the reader can prove the cover
+    // describes the winning song. A cover with no matching key is never shown.
+    playheadArtworkKey: null };
   // ---- WS9: the song timeline, not just the current song ----
   // The rightnow payload carries previoussong / nextsong alongside song, each
   // with starttimeutc / stoptimeutc (verified live 2026-09-27: ch163
@@ -3382,17 +3424,93 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     // (A first attempt compared `song.title` against a `song.__coverFor` field
     // that nothing ever wrote, which made the test `x === (x || x)` -- always
     // true, a comparison that cannot fail and therefore proves nothing.)
-    const songKey = song && song.title && song.artist
-      ? `${song.artist}|${song.title}`.toLowerCase()
-      : null;
+    const songKey = artworkSongKey(song);
+    // ---- WS120: THE COVER IS CHOSEN BY WHICH SONG IT BELONGS TO ----
+    //
+    // OWNER, 2026-12-06: "i believe that is why i sometimes believe it is
+    // working as expected and other times not."
+    //
+    // THE DEFECT, measured: on a song change at the live edge the lock screen
+    // showed the channel logo for one poll (46 s / 57 s / 90 s in three
+    // observed cases). `onAirArtwork` still held the PREVIOUS song's cover
+    // while the title had already moved on, so the reader refused it -- and
+    // there was nothing else to show, because the poll never re-resolves the
+    // playhead cover.
+    //
+    // THE OLD RULE asked "is the winning song the on-air song?" and then
+    // trusted `onAirArtwork` unconditionally. That question is about the SONG,
+    // but the value it guards is a COVER, and the two can disagree for exactly
+    // one poll. So the rule now asks the question that actually matters:
+    // DOES THIS COVER BELONG TO THE WINNING SONG?
+    //
+    // Two fields can answer yes, and both are checked by key:
+    //   - `playheadArtwork` + `playheadArtworkKey` -- written by the playhead
+    //     writer, which the poll now also drives (see fetchNowPlaying);
+    //   - `onAirArtwork` -- written by the poll for the on-air song, so it
+    //     belongs to the winning song only when the winner IS the on-air song.
+    //
+    // A cover whose key does not match is never shown. That is the same
+    // principle WS56 established ("no cover beats a stranger's face") applied
+    // to the on-air field as well, which is where the logo flash came from.
     const playheadCoverBelongs = Boolean(
-      songKey && nowPlaying.playheadArtwork && songKey === seekArtworkSongKey);
+      songKey && nowPlaying.playheadArtwork && songKey === nowPlaying.playheadArtworkKey);
     const playheadCover = playheadCoverBelongs ? nowPlaying.playheadArtwork : null;
+    // The on-air cover belongs to the winning song only when BOTH are true:
+    // the winner IS the on-air song, AND the cover was fetched for that song.
+    //
+    // ---- WS120: THE SECOND HALF IS THE FIX ----
+    //
+    // `winnerIsOnAir` alone was not enough, and that is the measured defect.
+    // On a song change the poll writes the new TITLE immediately but its cover
+    // only after the iTunes lookup returns, so for that window `onAirArtwork`
+    // still holds the PREVIOUS song's cover while `winnerIsOnAir` is already
+    // true. The old rule trusted it and showed a stranger's cover; the reader
+    // then had nothing else to offer, so the panel fell back to the logo.
+    //
+    // Comparing the key closes it: a cover whose key does not match the winning
+    // song is not shown, whatever field it is sitting in. That is the same
+    // principle WS56 established for the playhead field ("no cover beats a
+    // stranger's face"), applied to the on-air field -- which is where the
+    // flash actually came from.
+    const onAirCoverBelongs = Boolean(
+      winnerIsOnAir && songKey && nowPlaying.onAirArtwork
+      && songKey === nowPlaying.onAirArtworkKey);
+    const onAirCover = onAirCoverBelongs ? nowPlaying.onAirArtwork : null;
     const artwork = !atLiveEdge
       ? playheadCover
-      : (winnerIsOnAir
-        ? (nowPlaying.onAirArtwork || playheadCover || null)
-        : playheadCover);
+      : (onAirCover || playheadCover || null);
+    // ---- WS120: RECORD THE DECISION, so it can be READ instead of inferred ----
+    //
+    // This is the part that makes the area testable at all. Before this, "why
+    // did it show the logo?" could only be answered by re-deriving the branch
+    // from three fields and two clocks. Now the decision states its own inputs
+    // and its own answer, and a driven test can assert on the answer rather
+    // than on the source text that produces it.
+    //
+    // Written on every call, not only on change: the interesting case is the
+    // one-poll window, and a change-gated record would miss it by definition.
+    META_DIAG.artworkDecision = {
+      at: new Date().toISOString(),
+      atLiveEdge,
+      winnerIsOnAir,
+      winnerSong: song ? `${song.artist} – ${song.title}` : null,
+      onAirSong: onAir ? `${onAir.artist} – ${onAir.title}` : null,
+      songKey,
+      playheadArtworkKey: nowPlaying.playheadArtworkKey || null,
+      onAirArtworkKey: nowPlaying.onAirArtworkKey || null,
+      playheadCoverBelongs,
+      onAirCoverBelongs,
+      onAirCover: onAirCover || null,
+      playheadCover: playheadCover || null,
+      chosen: artwork || null,
+      // The verdict in one word, so a reader does not have to re-derive it:
+      //   'on-air'   -- the on-air cover, and it belongs to the winner
+      //   'playhead' -- the playhead cover, and it belongs to the winner
+      //   'none'     -- no cover belongs to the winner; the logo is correct
+      source: artwork
+        ? (onAirCover ? 'on-air' : 'playhead')
+        : 'none',
+    };
     // The programme at the playhead. For a live channel `_srProgramTitle` is
     // set by resolveMetadataForPosition() from _srSchedule, position-aware
     // already; at the live edge it is the programme on air, which is the same
@@ -3591,6 +3709,27 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // song now being resolved. It is written ONLY by the seek path below and is
   // read only there, so the live path's behaviour is untouched by it.
   let seekArtworkSongKey = null;
+
+  /**
+   * WS120: the ONE definition of "which song does this cover belong to".
+   *
+   * The key is `artist|title`, lowercased. It is used in three places that must
+   * agree or the cover and the words can describe different songs:
+   *   - `refreshNowPlayingArtwork` keys its cache and records the key it wrote;
+   *   - `resolveMetadataForPosition` records the key it requested a cover for;
+   *   - `resolvePlayheadMeta` compares the winning song's key against it.
+   *
+   * Written once here because three copies of a string template is how the
+   * WS106/WS107 class of defect starts: one copy gets a `.trim()` and the
+   * comparison silently stops matching.
+   *
+   * Returns null for a song that cannot be keyed (no title or no artist), which
+   * is the honest answer -- such a song has no cover to look up either.
+   */
+  function artworkSongKey(song) {
+    if (!song || !song.title || !song.artist) return null;
+    return `${song.artist}|${song.title}`.toLowerCase();
+  }
   let nowPlayingTimer = null;
   let nowPlayingSeq = 0; // stale-response guard on channel switches
 
@@ -3693,7 +3832,12 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     artworkSeqByKind.episode += 1;
     nowPlaying.song = null;
     nowPlaying.onAirArtwork = null;
+    nowPlaying.onAirArtworkKey = null;
     nowPlaying.playheadArtwork = null;
+    // WS120: the key goes with the cover. A cover that survives a channel
+    // switch while its key does not would be unshowable anyway, but leaving the
+    // two out of step is how the next reader gets a wrong answer.
+    nowPlaying.playheadArtworkKey = null;
     nowPlaying.channelId = null;
     // WS26 Part 3: per-channel song data from SR must not survive a switch.
     episodeTracksById.clear();
@@ -3919,6 +4063,40 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       paintNowPlaying();
       // Artwork lookup is fully isolated: failure = no image, nothing else.
       refreshNowPlayingArtwork(nowPlaying.song, 'poll');
+      // ---- WS120: THE POLL MUST ALSO REFRESH THE PLAYHEAD'S COVER ----
+      //
+      // OWNER, 2026-12-06: "i believe that is why i sometimes believe it is
+      // working as expected and other times not."
+      //
+      // THE GAP, measured: `resolveMetadataForPosition` has three call sites --
+      // the day-playlist fetch, the schedule fetch, and the seek event -- and
+      // the poll is NOT one of them. So the cover for the song the PLAYHEAD is
+      // on was only ever fetched on a seek or a schedule load. At the live edge
+      // with no seeking, that means never: the only cover being fetched was
+      // `onAirArtwork`, and on a song change it still held the PREVIOUS song's
+      // cover until its own lookup returned. The reader refused it, correctly,
+      // and showed the channel logo for one poll.
+      //
+      // Calling it here closes that window: the moment the poll learns the song
+      // changed, the playhead cover is requested too, so the two arrive
+      // together instead of one poll apart.
+      //
+      // WHY THIS IS SAFE, and it is the reason it is a call and not a rewrite:
+      //   - `resolveMetadataForPosition` is already idempotent and cheap. It
+      //     re-reads the retained timeline and the cached schedule; it fetches
+      //     nothing except the cover, and that goes through `artworkCache`, so a
+      //     song already resolved costs no request.
+      //   - It is debounced by `SEEK_ARTWORK_DEBOUNCE_MS` (400 ms) and guarded
+      //     by `seekArtworkSongKey`, so a re-resolve of the SAME song does not
+      //     clear a cover that is already correct. That guard is what makes
+      //     calling it every 45 s free rather than a flicker.
+      //   - It writes only `playheadArtwork` / `playheadArtworkKey`, never
+      //     `onAirArtwork`, so the two writers still cannot fight. That is the
+      //     WS26 property and this change does not touch it.
+      //
+      // NOT called when the channel is not live: the function returns
+      // immediately for an episode, so a podcast poll is unaffected.
+      resolveMetadataForPosition(state.current);
     } catch {
       // Network/API error: keep last known song; never touch playback.
     }
@@ -4244,18 +4422,39 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     const seq = ++artworkSeqByKind[kind];
     if (!song || !song.title || !song.artist) {
       // No usable song: clear only this writer's own field, never another's.
-      if (kind === 'poll') { nowPlaying.onAirArtwork = null; paintNowPlaying(); }
-      else if (kind === 'playhead') { nowPlaying.playheadArtwork = null; paintNowPlaying(); }
+      if (kind === 'poll') {
+        nowPlaying.onAirArtwork = null;
+        nowPlaying.onAirArtworkKey = null;
+        paintNowPlaying();
+      }
+      else if (kind === 'playhead') {
+        nowPlaying.playheadArtwork = null;
+        // WS120: the key goes with the cover. A cover with no key can never be
+        // shown, so leaving a stale key behind would be harmless -- but leaving
+        // a stale COVER behind is not, and the two must not drift apart.
+        nowPlaying.playheadArtworkKey = null;
+        paintNowPlaying();
+      }
       else { nowPlaying.episodeArtwork = null; }
       return;
     }
-    const key = `${song.artist}|${song.title}`.toLowerCase();
+    const key = artworkSongKey(song);
     // FLAW 2: only a HIT is ever cached, so a miss is retried rather than
     // frozen for the session. `has` is still the test, because a cached null
     // can no longer exist.
     if (artworkCache.has(key)) {
-      if (kind === 'poll') { nowPlaying.onAirArtwork = artworkCache.get(key); paintNowPlaying(); }
-      else if (kind === 'playhead') { nowPlaying.playheadArtwork = artworkCache.get(key); paintNowPlaying(); }
+      if (kind === 'poll') {
+        nowPlaying.onAirArtwork = artworkCache.get(key);
+        nowPlaying.onAirArtworkKey = key;
+        paintNowPlaying();
+      }
+      else if (kind === 'playhead') {
+        nowPlaying.playheadArtwork = artworkCache.get(key);
+        // WS120: the key is written WITH the cover, in the same statement
+        // group, so the reader can never see one without the other.
+        nowPlaying.playheadArtworkKey = key;
+        paintNowPlaying();
+      }
       else nowPlaying.episodeArtwork = artworkCache.get(key);
       // ITEM 4, SECOND PASS: the open panel must show a CACHED cover too. It
       // showed the placeholder instead, because a cache hit returned before any
@@ -4310,8 +4509,16 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       // seek or track change tries again instead of freezing the placeholder.
       if (big) artworkCache.set(key, big);
       if (seq !== artworkSeqByKind[kind]) return;
-      if (kind === 'poll') { nowPlaying.onAirArtwork = big; paintNowPlaying(); }
-      else if (kind === 'playhead') { nowPlaying.playheadArtwork = big; paintNowPlaying(); }
+      if (kind === 'poll') {
+        nowPlaying.onAirArtwork = big;
+        nowPlaying.onAirArtworkKey = key;
+        paintNowPlaying();
+      }
+      else if (kind === 'playhead') {
+        nowPlaying.playheadArtwork = big;
+        nowPlaying.playheadArtworkKey = key;
+        paintNowPlaying();
+      }
       else nowPlaying.episodeArtwork = big;
       // ITEM 4, SECOND PASS -- THE CAUSE OF "it does not expand when songinfo
       // comes". OWNER, device: "I saw now once the extended menu expand when a
@@ -16771,6 +16978,11 @@ function seekMeasureRecordText() {
         currentSrc: audioEl.currentSrc || null,
       },
 
+      // WS120: the artwork decision, recorded by resolvePlayheadMeta() on every
+      // call. This is the field that makes "why did it show the logo?" a
+      // reading instead of a theory -- see the note at the write site.
+      artworkDecision: META_DIAG.artworkDecision || null,
+
       nowPlaying: {
         parsed: {
           song: nowPlaying.song
@@ -16783,6 +16995,9 @@ function seekMeasureRecordText() {
             : null,
           artwork: nowPlaying.onAirArtwork,
           playheadArtwork: nowPlaying.playheadArtwork,
+          // WS120: the key the playhead cover was fetched FOR, so a reader can
+          // tell "no cover" from "a cover that belongs to another song".
+          playheadArtworkKey: nowPlaying.playheadArtworkKey,
           resolvedAtPlayhead: resolvePlayheadMeta(),
           channelId: nowPlaying.channelId,
         },

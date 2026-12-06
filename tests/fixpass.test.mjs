@@ -265,13 +265,20 @@ test('episode expanded artwork never borrows a live channel song artwork', () =>
   // and would let one kind's cover overwrite the other's. JavaScript accepts a
   // duplicate key silently -- the last one wins -- so this has to be checked by
   // counting, not by presence.
-  const npDecl = /const nowPlaying = \{[\s\S]*?playheadArtwork: null \};/.exec(APP_JS);
+  // WS120 RESTATEMENT (SUPERSEDED, not weakened). The literal gained a fourth
+  // cover-related key, `playheadArtworkKey`, so the old end-marker
+  // `playheadArtwork: null };` no longer terminates it. The REQUIREMENT is
+  // unchanged and is still "the three cover fields are distinct and none is
+  // shadowed by a duplicate key". The marker now ends on the last key the
+  // literal actually declares, and the duplicate-key check below is extended to
+  // the new key rather than relaxed.
+  const npDecl = /const nowPlaying = \{[\s\S]*?playheadArtworkKey: null \};/.exec(APP_JS);
   assert.ok(npDecl, 'the nowPlaying literal must be readable');
   const npBody = npDecl[0];
   // WS26: THREE cover fields now, and the duplicate-key hazard applies to each
   // one. `artwork:` alone would also match `episodeArtwork:`/`onAirArtwork:`
   // as a substring, so the count is anchored to the START of a key.
-  for (const key of ['onAirArtwork', 'playheadArtwork', 'episodeArtwork']) {
+  for (const key of ['onAirArtwork', 'playheadArtwork', 'episodeArtwork', 'playheadArtworkKey']) {
     assert.equal((npBody.match(new RegExp(`\\b${key}:`, 'g')) || []).length, 1,
       `exactly one ${key} key -- a duplicate would silently shadow it`);
   }
@@ -281,10 +288,20 @@ test('episode expanded artwork never borrows a live channel song artwork', () =>
     'the ambiguous `artwork` field must not exist alongside the three');
   // And the three must be written from three different fields at three
   // different call sites, so no two paths can inherit each other's cover.
-  assert.ok(/if \(kind === 'poll'\) \{ nowPlaying\.onAirArtwork =/.test(APP_JS),
-    "the poll writer must write nowPlaying.onAirArtwork");
-  assert.ok(/else if \(kind === 'playhead'\) \{ nowPlaying\.playheadArtwork =/.test(APP_JS),
-    "the playhead writer must write nowPlaying.playheadArtwork");
+  // WS120 RESTATEMENT (SUPERSEDED, not weakened). The poll arm is now a BLOCK
+  // because it writes the cover and the key that makes it showable. The
+  // property is unchanged -- the poll writer owns onAirArtwork -- and is
+  // asserted more strictly: the key must be written in the same arm, because a
+  // cover without its key is a cover the reader will refuse.
+  assert.ok(/if \(kind === 'poll'\) \{\s*nowPlaying\.onAirArtwork =[\s\S]{0,120}?nowPlaying\.onAirArtworkKey = key;/.test(APP_JS),
+    "the poll writer must write nowPlaying.onAirArtwork and its key");
+  // WS120 RESTATEMENT (SUPERSEDED, not weakened). The playhead arm is now a
+  // BLOCK rather than a one-liner, because it writes the cover and the key that
+  // makes it showable. The property is unchanged -- the playhead writer owns
+  // playheadArtwork -- and is asserted more strictly: the key must be written
+  // in the same arm.
+  assert.ok(/else if \(kind === 'playhead'\) \{\s*nowPlaying\.playheadArtwork =[\s\S]{0,120}?nowPlaying\.playheadArtworkKey = key;/.test(APP_JS),
+    "the playhead writer must write nowPlaying.playheadArtwork and its key");
   assert.ok(/else nowPlaying\.episodeArtwork =/.test(APP_JS),
     'the episode writer must write nowPlaying.episodeArtwork, not a live field');
   // The live arm reads the ONE resolver, which is what makes R6 structural.
@@ -897,10 +914,20 @@ test('WS24: the LIVE path behaviour is UNCHANGED', () => {
   // the property that survives is that the poll's arm still writes the on-air
   // field and still repaints, i.e. the live path is not merely present but
   // unchanged in substance.
-  assert.ok(/if \(kind === 'poll'\) \{ nowPlaying\.onAirArtwork = big; paintNowPlaying\(\); \}/.test(FN),
-    "the poll's resolved-write arm must still write onAirArtwork and repaint");
-  assert.ok(/else if \(kind === 'playhead'\) \{ nowPlaying\.playheadArtwork = big; paintNowPlaying\(\); \}/.test(FN),
-    "the playhead's resolved-write arm must write playheadArtwork and repaint");
+  // WS120 RESTATEMENT (SUPERSEDED, not weakened). The arm is a block now
+  // because it also records the key. The property -- this arm writes the
+  // on-air cover and repaints -- is unchanged and is asserted together with
+  // the key, which is the new precondition for that cover being shown at all.
+  assert.ok(/if \(kind === 'poll'\) \{\s*nowPlaying\.onAirArtwork = big;\s*nowPlaying\.onAirArtworkKey = key;\s*paintNowPlaying\(\);/.test(FN),
+    "the poll's resolved-write arm must still write onAirArtwork, its key, and repaint");
+  // WS120 RESTATEMENT (SUPERSEDED, not weakened). The playhead arm now writes
+  // the cover AND the key it belongs to, in one block, because the reader
+  // compares the winning song's key against it. The property under test is
+  // unchanged -- "the playhead writer owns playheadArtwork and repaints" -- and
+  // is now asserted MORE strictly: the key must be written in the same arm, so
+  // a cover can never exist without the key that makes it showable.
+  assert.ok(/else if \(kind === 'playhead'\) \{\s*nowPlaying\.playheadArtwork = big;\s*nowPlaying\.playheadArtworkKey = key;\s*paintNowPlaying\(\);\s*\}/.test(FN),
+    "the playhead's resolved-write arm must write playheadArtwork, its key, and repaint");
   assert.ok(/else nowPlaying\.episodeArtwork = big;/.test(FN),
     "the episode's resolved-write arm must write episodeArtwork");
   // And the CACHE must still be hit on the way in, for all three writers --
@@ -911,8 +938,20 @@ test('WS24: the LIVE path behaviour is UNCHANGED', () => {
     'the episode write path must be byte-identical');
   // The cache is still keyed by artist|title, so a cover fetched on the seek
   // path is REUSED by the live path instead of being a second request.
-  assert.ok(/const key = `\$\{song\.artist\}\|\$\{song\.title\}`\.toLowerCase\(\);/.test(FN),
-    'the cache key must be unchanged, so seek and live share one cache');
+  //
+  // WS120 RESTATEMENT (SUPERSEDED, not weakened). The inline template moved
+  // into `artworkSongKey()` so the writer, the seek path and the reader cannot
+  // drift apart -- three copies of a string template is how the WS106/WS107
+  // class of defect starts. The REQUIREMENT is unchanged and is now asserted in
+  // two halves: the writer must use the shared helper, AND the helper must
+  // produce exactly the old key. The second half is what stops this becoming a
+  // test of a name.
+  assert.ok(/const key = artworkSongKey\(song\);/.test(FN),
+    'the cache key must come from the one shared helper');
+  const helper = /function artworkSongKey\(song\) \{[\s\S]*?\n  \}/.exec(APP_JS);
+  assert.ok(helper, 'the shared key helper must exist');
+  assert.ok(/return `\$\{song\.artist\}\|\$\{song\.title\}`\.toLowerCase\(\);/.test(helper[0]),
+    'the helper must produce the SAME artist|title key, so seek and live share one cache');
 });
 
 test('WS24: nothing new was added to a timeupdate handler, and the recorder stays read-only', () => {
@@ -1137,13 +1176,21 @@ test('WS26 R6: driven poll -> seek -> poll, the panel describes ONE moment', () 
   };
   const NOW = 1_700_000_000_000;
   const factory = new Function('deps', `
-    const { nowPlaying, state, audioEl, seekArtworkSongKey } = deps;
-    const _RealDate = Date;
+    const { nowPlaying, state, audioEl, META_DIAG } = deps;
+    // WS120: globalThis.Date, not Date. The old form captured the SHADOW
+    // (function declarations hoist), so new _RealDate(...) recursed forever.
+    // It never ran because nothing in the extracted code called new Date();
+    // the WS120 decision record does, which is how this surfaced. The shadow's
+    // PURPOSE is unchanged: freeze the clock for the resolver.
+    const _RealDate = globalThis.Date;
     function Date(...a) { return a.length ? new _RealDate(...a) : new _RealDate(${NOW}); }
     Date.now = () => ${NOW};
     Date.prototype = _RealDate.prototype;
     ${grab('pickByPosition')}
     ${grab('playheadWallMs')}
+    // WS120: the resolver now derives the song key through this shared helper
+    // instead of an inline template. Extracted from app.js, not retyped.
+    ${grab('artworkSongKey')}
     ${grab('resolvePlayheadMeta')}
     return { resolvePlayheadMeta };
   `);
@@ -1161,6 +1208,15 @@ test('WS26 R6: driven poll -> seek -> poll, the panel describes ONE moment', () 
   const world = (atLiveEdge, onAirCover, playheadCover, currentTime) => ({
     nowPlaying: {
       song: { ...ON_AIR }, onAirArtwork: onAirCover, playheadArtwork: playheadCover,
+      // WS120: the on-air cover is only showable when it says WHICH song it
+      // was fetched for. This world's cover is the on-air song's own, so it
+      // carries the on-air song's key -- the normal case.
+      onAirArtworkKey: `${ON_AIR.artist}|${ON_AIR.title}`.toLowerCase(),
+      // WS120: the key travels WITH the cover, on the same object. The reader
+      // compares the winning song's key against this one, so a world that sets
+      // a cover without its key is a world where the cover is unshowable --
+      // which is exactly the state the app is in when a lookup has not landed.
+      playheadArtworkKey: `${HISTORIC.artist}|${HISTORIC.title}`.toLowerCase(),
       episodeArtwork: null, channelId: 164, timeline: [{ ...HISTORIC }, { ...ON_AIR }],
     },
     state: { current: { kind: 'live', id: 164, atLiveEdge, seekableEnd, _srProgramTitle: 'P' } },
@@ -1170,7 +1226,14 @@ test('WS26 R6: driven poll -> seek -> poll, the panel describes ONE moment', () 
     // belongs to HISTORIC (it is COVER-HIST), so the key names HISTORIC. That
     // is the state a real seek leaves behind -- resolveMetadataForPosition sets
     // this key at the moment it requests the cover.
+    //
+    // WS120: the key moved from a module variable onto `nowPlaying`, so it is
+    // written where the cover is written. The WORLD is unchanged -- it still
+    // says "this cover was fetched for HISTORIC" -- only the field carrying
+    // that fact moved. Setting it on the object below keeps the world honest.
     seekArtworkSongKey: `${HISTORIC.artist}|${HISTORIC.title}`.toLowerCase(),
+    // WS120: the resolver records its decision; a fresh object per world.
+    META_DIAG: {},
   });
 
   // ---- WS27 CORRECTION, with the reason recorded (§7b) ----
@@ -1269,14 +1332,19 @@ function ws27Harness(sourceText) {
     return src.slice(start, end + 1);
   };
   return new Function('deps', `
-    const { nowPlaying, state, audioEl, canary, seekArtworkSongKey } = deps;
-    const _RealDate = Date;
+    const { nowPlaying, state, audioEl, canary, META_DIAG } = deps;
+    // WS120: globalThis.Date -- see the note in the WS26 harness above. The
+    // old form captured the shadow and recursed; it only surfaced when the
+    // resolver started calling new Date() for its decision record.
+    const _RealDate = globalThis.Date;
     function Date(...a) { return a.length ? new _RealDate(...a) : new _RealDate(${WS27_NOW}); }
     Date.now = () => ${WS27_NOW};
     Date.prototype = _RealDate.prototype;
     // The REAL functions, verbatim. Wrapped only to count calls.
     ${grab('pickByPosition')}
     ${grab('playheadWallMs')}
+    // WS120: the shared key helper, extracted from app.js.
+    ${grab('artworkSongKey')}
     const _pickByPosition = pickByPosition;
     const _resolvePlayheadMeta = resolvePlayheadMeta;
     function countedPick(entries, atMs) {
@@ -1342,7 +1410,20 @@ function ws27World({ atLiveEdge, timeline, currentTime, onAir = WS27_ON_AIR,
     nowPlaying: {
       song: onAir ? { ...onAir } : null,
       onAirArtwork,
+      // WS120: the on-air cover carries the key of the song it was fetched
+      // for. Derived from `onAir`, so a world that passes a cover for a
+      // DIFFERENT song is a world where that cover is correctly refused --
+      // which is the defect this workstream fixed, not a test convenience.
+      onAirArtworkKey: onAir
+        ? `${onAir.artist}|${onAir.title}`.toLowerCase()
+        : null,
       playheadArtwork,
+      // WS120: the key travels WITH the cover. Derived from the entry actually
+      // covering the playhead, so the world says "this cover was fetched for
+      // THAT song" -- which is the fact the reader tests.
+      playheadArtworkKey: resolvedSong
+        ? `${resolvedSong.artist}|${resolvedSong.title}`.toLowerCase()
+        : null,
       episodeArtwork: null,
       channelId: 164,
       timeline,
@@ -1353,12 +1434,12 @@ function ws27World({ atLiveEdge, timeline, currentTime, onAir = WS27_ON_AIR,
     // playhead 150 s back was not, and that contradiction is corrected there.
     state: { current: { kind: 'live', id: 164, atLiveEdge, seekableEnd: WS27_NOW / 1000, _srProgramTitle: 'P' } },
     audioEl: { currentTime },
-    // WS56: derived from the entry actually covering the playhead, so the key
-    // describes the world rather than being a constant that would make every
-    // assertion pass for the wrong reason.
-    seekArtworkSongKey: resolvedSong
-      ? `${resolvedSong.artist}|${resolvedSong.title}`.toLowerCase()
-      : null,
+    // WS120: the key is no longer a separate dep -- it lives on `nowPlaying`
+    // beside the cover it describes (see above). The derivation is unchanged.
+    //
+    // WS120: the resolver now RECORDS its decision here. A fresh object per
+    // world, so one world's decision cannot be read back by the next.
+    META_DIAG: {},
     canary: { pickCalls: 0, resolveCalls: 0, lastPick: null },
   };
 }
