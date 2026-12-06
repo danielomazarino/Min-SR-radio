@@ -2723,6 +2723,30 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // number to revisit first, and the fix is a larger margin here — never a
   // change to the display rule below.
   const SEEK_LIVE_MARGIN_S = 1;
+
+  // ---- WS123: a DVR resume must not be heard from the live edge ----
+  // OWNER, 2026-12-07: "first hit gives a noise that is not so nice for half a
+  // second max." The HLS player starts at the live edge; the saved position can
+  // only be applied once the seekable window exists, and native Safari publishes
+  // it only after playback starts. Mute for that short window and unmute when
+  // the seek lands. The timer is a fallback, so a stream that never exposes a
+  // DVR window cannot leave the app silent.
+  const RESUME_MUTE_FALLBACK_MS = 5000;
+  let resumeMuteTimer = null;
+  function muteForResume() {
+    if (!Number.isFinite(state.current?.__resumeWallMs)) return;
+    audioEl.muted = true;
+    if (resumeMuteTimer) clearTimeout(resumeMuteTimer);
+    resumeMuteTimer = setTimeout(() => {
+      resumeMuteTimer = null;
+      audioEl.muted = false;
+    }, RESUME_MUTE_FALLBACK_MS);
+  }
+  function unmuteAfterResume() {
+    if (resumeMuteTimer) { clearTimeout(resumeMuteTimer); resumeMuteTimer = null; }
+    audioEl.muted = false;
+  }
+
   function updateSeekableState() {
     const cur = state.current;
     if (!cur || cur.kind !== 'live') return;
@@ -2792,13 +2816,31 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       // a jump to live. The next timeupdate re-derives distance/atLiveEdge
       // from the new position.
       if (usable && Number.isFinite(cur.__resumeWallMs)) {
-        const wall = cur.__resumeWallMs;
-        cur.__resumeWallMs = null;
-        const target = end - Math.max(0, (Date.now() - wall) / 1000);
-        if (target >= start) {
-          try { audioEl.currentTime = target; } catch { /* ignore */ }
+        // WS123: wait until the seekable window has stopped growing. Native
+        // Safari publishes an empty window at play and grows it as the DVR
+        // playlist loads; seeking on the first usable update used a provisional
+        // edge and the position moved slightly afterwards (owner: "not settled
+        // first time ... then moves slightly"). Two updates with a stable
+        // window length mean the DVR is loaded.
+        const prevDur = cur.__resumeWallDuration;
+        if (prevDur == null || Math.abs(size - prevDur) > 1) {
+          cur.__resumeWallDuration = size;
         } else {
-          showToast('Spolningen ligger utanför det spolbara området.');
+          const wall = cur.__resumeWallMs;
+          cur.__resumeWallMs = null;
+          cur.__resumeWallDuration = null;
+          const target = end - Math.max(0, (Date.now() - wall) / 1000);
+          if (target >= start) {
+            try { audioEl.currentTime = target; } catch { /* ignore */ }
+            // Unmute only when the seek has actually landed, so the live edge
+            // is never audible. The existing module-scope `seeked` listener
+            // does the unmute (WS123) -- a second listener would break the
+            // listener-accounting contract in the diagnostics snapshot.
+            cur.__unmuteAfterResumeSeek = true;
+          } else {
+            unmuteAfterResume();
+            showToast('Spolningen ligger utanför det spolbara området.');
+          }
         }
       }
       if (console.debug && usable) {
@@ -5636,6 +5678,8 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     // new track rendered in the minimised layout. Reset it here alongside the
     // other per-session resets, matching the intent already documented in
     // stopAndClosePlayer() ("a fresh play must never open as mini-bar").
+    // WS123: a previous DVR resume's mute must not leak into this session.
+    unmuteAfterResume();
     playerMinimized = false;
     state.current = track;
     lastPlayingKey = `${track.kind}:${track.id}`;
@@ -5676,6 +5720,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
         if (!cur || cur.audioUrl !== track.audioUrl) return; // superseded meanwhile
         const res = hlsAttach(track.audioUrl);
         if (res === 'unsupported') { advanceCandidate(); return; }
+        muteForResume(); // WS123: no live-edge snippet before the DVR seek
         audioEl.play().catch((err) => {
           showToast(playbackFailureMessage('Kunde inte starta uppspelning. Försök igen.', track, err, audioEl));
         });
@@ -5688,10 +5733,12 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     } else if (audioEl.src !== srcUrl) {
       diagLog(`audio-src-set kind=${track.kind} id=${track.id} url=${srcUrl.slice(-50)}`);
       audioEl.src = srcUrl;
+      muteForResume(); // WS123: no live-edge snippet before the DVR seek
       audioEl.play().catch((err) => {
         showToast(playbackFailureMessage('Kunde inte starta uppspelning. Försök igen.', track, err, audioEl));
       });
     } else {
+      muteForResume(); // WS123: no live-edge snippet before the DVR seek
       audioEl.play().catch((err) => {
         showToast(playbackFailureMessage('Kunde inte starta uppspelning. Försök igen.', track, err, audioEl));
       });
@@ -5878,6 +5925,8 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     stopSeekRateSampling();
     stopEpisodeTracks(); // archived-track state must not leak into next session
     audioEl.pause();
+    // WS123: the player can close while a DVR resume is still muted.
+    unmuteAfterResume();
     diagLog(`audio-src-cleared (stopAndClosePlayer)`);
     audioEl.removeAttribute('src');
     state.current = null;
@@ -9223,6 +9272,11 @@ function seekMeasureRecordText() {
   // No channel guard: the listener body checks state.current itself.
   audioEl._srSeekedUpd = () => {
     const cur = state.current;
+    // WS123: a DVR resume stays muted until this seek has landed.
+    if (cur && cur.__unmuteAfterResumeSeek) {
+      cur.__unmuteAfterResumeSeek = false;
+      unmuteAfterResume();
+    }
     if (!cur || cur.kind !== 'live') return;
     resolveMetadataForPosition(cur);
     // A seek can jump beyond what the retained timeline covers (or before its
