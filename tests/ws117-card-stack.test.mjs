@@ -472,11 +472,12 @@ test('WS117 11b: every top-level surface mounts through the shared helper', () =
   assert.equal(pairs, 2,
     `exactly two places may wipe-and-append (found ${pairs}); every other `
     + 'surface must go through mountTopLevelSurface so the stack is cleared');
-  // WS119b: the last-playback pop-up is the seventh top-level surface, and it
-  // goes through the same helper -- which is the property this count protects.
+  // WS119c: the last-playback prompt is an openContextCard() surface, so it
+  // goes through the same helper (and the same stack) rather than mounting its
+  // own overlay. The count of direct mounts is therefore back to six.
   const mounts = (APP.match(/mountTopLevelSurface\(overlay\)/g) || []).length;
-  assert.equal(mounts, 7,
-    `all seven top-level surfaces must use the shared mount (found ${mounts})`);
+  assert.equal(mounts, 6,
+    `all six direct top-level mounts must use the shared helper (found ${mounts})`);
 });
 
 // ---------------------------------------------------------------------------

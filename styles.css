@@ -694,16 +694,12 @@ a:focus-visible {
   background: var(--accent-soft);
 }
 
-/* WS119b: the last-playback pop-up shows the artwork above its text. It sits
-   in the same .sleep-body as the sleep sheet's paragraph, so it only needs its
-   own size and spacing. */
-.last-played-art {
-  width: 64px;
-  height: 64px;
-  border-radius: var(--radius-sm);
-  object-fit: cover;
-  display: block;
-  margin: 0 auto 12px;
+/* WS119c: the last-playback card uses the app's card buttons. The continue
+   choice keeps .epi-info-play (accent, primary); the decline is the same
+   geometry with secondary text, so the card has one obvious action. */
+.last-playback-decline {
+  color: var(--text-secondary);
+  font-weight: 600;
 }
 
 .news-text { min-width: 0; }
@@ -3205,6 +3201,13 @@ body.player-gesture-lock {
    * at the same height, and the row still starts immediately under the header.
    */
   min-height: calc(100dvh - var(--band-y));
+}
+
+/* WS119c: the last-playback prompt is a small decision card, not a list. The
+   WS62 short-list floor would stretch it to the full band height and leave a
+   large empty area below two buttons; this surface is content-sized. */
+.sheet.context-card.card-compact {
+  min-height: 0;
 }
 
 /* ---- WS58: the Info page IS the settings sheet. There is deliberately NO

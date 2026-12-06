@@ -57,18 +57,24 @@ function makeStore(seed = {}) {
     setItem: (k, v) => { storage.set(k, String(v)); },
     removeItem: (k) => { storage.delete(k); },
   };
-  const factory = new Function('localStorage', `
+  const state = { current: null };
+  const audioEl = { currentTime: 0, duration: NaN };
+  const factory = new Function('localStorage', 'state', 'audioEl', `
     ${grab('safeStr')}
     ${CONSTS}
     ${grab('lastPlaybackSnapshot')}
+    ${grab('writeLastPlayback')}
     ${grab('saveLastPlayback')}
+    ${grab('saveLastPlaybackPosition')}
     ${grab('loadLastPlayback')}
     ${grab('clearLastPlayback')}
-    return { lastPlaybackSnapshot, saveLastPlayback, loadLastPlayback, clearLastPlayback,
+    return { lastPlaybackSnapshot, saveLastPlayback, saveLastPlaybackPosition,
+      loadLastPlayback, clearLastPlayback,
+      _state: state, _audio: audioEl,
       _raw: () => localStorage.getItem(LAST_PLAYBACK_KEY),
       _set: (v) => localStorage.setItem(LAST_PLAYBACK_KEY, v) };
   `);
-  return factory(localStorage);
+  return factory(localStorage, state, audioEl);
 }
 
 const EPISODE = {
@@ -173,27 +179,56 @@ function promptFor(snap, pos) {
   return factory(snap, pos, fmtDur);
 }
 
-test('WS119b: an episode with a stop place offers "Fortsätt från 12:14"', () => {
+test('WS119c: an episode with a stop place offers "Fortsätt från 12:14"', () => {
   const p = promptFor(EPISODE, { positionS: 734 });
-  assert.equal(p.heading, 'Fortsätt lyssna');
-  assert.equal(p.line, 'Ett avsnitt — du stannade vid 12:14.');
+  assert.equal(p.line, 'Du stannade vid 12:14.');
   assert.equal(p.continueLabel, 'Fortsätt från 12:14');
 });
 
-test('WS119b: an episode without a stop place offers "Spela igen"', () => {
+test('WS119c: an episode without a stop place still offers only "Fortsätt"', () => {
   const p = promptFor(EPISODE, null);
-  assert.equal(p.line, 'Ett avsnitt spelades senast.');
-  assert.equal(p.continueLabel, 'Spela igen');
+  assert.equal(p.line, 'Spelades senast.');
+  assert.equal(p.continueLabel, 'Fortsätt');
 });
 
-test('WS119b: a live track offers "Lyssna live"', () => {
+test('WS119c: a live track offers only "Fortsätt"', () => {
   const p = promptFor({ kind: 'live', id: 164, title: 'P3' }, null);
-  assert.equal(p.line, 'P3 spelades senast.');
-  assert.equal(p.continueLabel, 'Lyssna live');
+  assert.equal(p.line, 'Spelades senast.');
+  assert.equal(p.continueLabel, 'Fortsätt');
 });
 
-test('WS119b: the pop-up has exactly the two choices and never overwrites the stop place', () => {
+test('WS119c: no "Spela igen" or "Lyssna live" survives anywhere in the prompt', () => {
+  const src = grab('lastPlaybackPrompt') + grab('openLastPlaybackSheet');
+  assert.ok(!/Spela igen/.test(src), 'the owner rejected a replay choice');
+  assert.ok(!/Lyssna live/.test(src), 'the only continue choice is Fortsätt');
+});
+
+test('WS119c: the snapshot carries the playhead, news included', () => {
+  const s = makeStore();
+  const news = { ...EPISODE, isNewsBroadcast: true };
+  s.saveLastPlayback(news);
+  assert.equal(s.loadLastPlayback().positionS, null);
+  s._state.current = news;
+  s._audio.currentTime = 734;
+  s.saveLastPlaybackPosition();
+  assert.equal(s.loadLastPlayback().positionS, 734, 'a flash must resume where it stopped');
+});
+
+test('WS119c: a superseded track must not write its playhead', () => {
+  const s = makeStore();
+  s.saveLastPlayback(EPISODE);
+  s._state.current = { ...EPISODE, id: 999 };
+  s._audio.currentTime = 500;
+  s.saveLastPlaybackPosition();
+  assert.equal(s.loadLastPlayback().positionS, null);
+});
+
+test('WS119c: the pop-up is the app CARD, with exactly the two choices', () => {
   const sheet = grab('openLastPlaybackSheet');
+  assert.match(sheet, /openContextCard\(\{/,
+    'the prompt must use the app card, not a sleep-sheet clone');
+  assert.match(sheet, /onClose: \(\) => \{ if \(!proceeding\) decline\(\); \}/,
+    'the close gesture must mean Inte nu');
   assert.match(sheet, /text: 'Inte nu'/, 'the decline button');
   assert.match(sheet, /__resumeFromS = pos\.positionS/, 'continue must carry the stop place');
   assert.match(sheet, /clearLastPlayback\(\)/, 'decline must forget the snapshot');
@@ -211,7 +246,8 @@ test('WS119b: boot restores the track and opens the pop-up', () => {
 test('WS119b: stopAndClosePlayer can skip the position save', () => {
   const fn = grab('stopAndClosePlayer');
   assert.match(fn, /\{ savePosition = true \} = \{\}/);
-  assert.match(fn, /if \(savePosition\) savePlaybackPosition\(\)/);
+  assert.match(fn, /if \(savePosition\) \{\s*savePlaybackPosition\(\);\s*saveLastPlaybackPosition\(\);/,
+    'the normal close saves both stores; the Inte nu close skips both');
 });
 
 test('WS119b: the home keeps its fixed section order and grows no new section', () => {

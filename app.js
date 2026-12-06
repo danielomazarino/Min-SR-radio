@@ -480,9 +480,13 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // snapshot of the last track, written when playback starts and read by the
   // home screen to offer "Fortsätt lyssna".
   //
-  // One writer: saveLastPlayback() is called only from playTrack(). The
-  // playhead itself stays in PLAYBACK_POSITIONS_KEY -- this snapshot carries
-  // identity and metadata only, so no second writer owns a position (§3).
+  // WS119c: the snapshot also carries the playhead. WS83's store deliberately
+  // excludes news ("live radio and news excluded", owner 2026-11-03), but the
+  // owner's pop-up is "continue or not" for WHATEVER was playing -- including a
+  // flash. Without a position a news flash could only be replayed, which is the
+  // "Spela igen" contradiction the owner rejected. So the snapshot owns the
+  // position for the last-playback prompt; the WS83 store keeps its own scope
+  // for the replay sheet. ONE helper (writeLastPlayback) writes the key.
   const LAST_PLAYBACK_KEY = 'minradio.last-playback.v1';
   const LAST_PLAYBACK_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -505,14 +509,35 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     };
   }
 
-  function saveLastPlayback(track) {
-    if (!track || (track.kind !== 'live' && track.kind !== 'episode')) return;
+  // The one place that writes the key. `positionS` is the playhead for the
+  // prompt; it is null when the track has just started (or is live).
+  function writeLastPlayback(track, positionS) {
     try {
       localStorage.setItem(LAST_PLAYBACK_KEY, JSON.stringify({
         track: lastPlaybackSnapshot(track),
+        positionS: Number.isFinite(positionS) && positionS > 0 ? Math.floor(positionS) : null,
         savedAt: Date.now(),
       }));
     } catch { /* private mode / quota: playback is never affected */ }
+  }
+
+  function saveLastPlayback(track) {
+    if (!track || (track.kind !== 'live' && track.kind !== 'episode')) return;
+    writeLastPlayback(track, null);
+  }
+
+  // Called at the same save points as WS83's savePlaybackPosition(), but for
+  // EVERY kind (news included), and only when the snapshot still names the
+  // track that is loaded -- a superseded playback must not write its position
+  // into the next track's snapshot.
+  function saveLastPlaybackPosition() {
+    const cur = state.current;
+    if (!cur || (cur.kind !== 'episode' && cur.kind !== 'live')) return;
+    const snap = loadLastPlayback();
+    if (!snap || snap.kind !== cur.kind || snap.id !== cur.id) return;
+    const t = Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : null;
+    if (t === null || t <= 0) return;
+    writeLastPlayback(cur, t);
   }
 
   function loadLastPlayback() {
@@ -526,6 +551,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       const t = parsed.track;
       if (!t || (t.kind !== 'live' && t.kind !== 'episode')) return null;
       if (!Number.isInteger(t.id) || !t.audioUrl) return null;
+      const pos = Number(parsed.positionS);
       return {
         kind: t.kind,
         id: t.id,
@@ -541,6 +567,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
         audioUrl: t.audioUrl,
         candidates: Array.isArray(t.candidates) ? t.candidates : null,
         isNewsBroadcast: t.isNewsBroadcast === true,
+        positionS: Number.isFinite(pos) && pos > 0 ? Math.floor(pos) : null,
       };
     } catch {
       return null;
@@ -2988,6 +3015,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       if (nowMs - lastPositionSaveAt >= POSITION_SAVE_INTERVAL_MS) {
         lastPositionSaveAt = nowMs;
         savePlaybackPosition();
+        saveLastPlaybackPosition(); // WS119c: the pop-up's position, news included
       }
     }
   });
@@ -5566,7 +5594,10 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     // WS119b: "Inte nu" closes a RESTORED player that has no source, so its
     // currentTime is 0. It passes savePosition:false; otherwise the real stop
     // location would be overwritten with 0 before the user has played anything.
-    if (savePosition) savePlaybackPosition();
+    if (savePosition) {
+      savePlaybackPosition();
+      saveLastPlaybackPosition(); // WS119c: keep the pop-up's stop place fresh
+    }
     // WS77: a closed player has nothing left to stop, so a manual close (or the
     // sleep timer's own stop) cancels any pending sleep timer. Inlined rather
     // than calling clearSleepTimer(), which would repaint the player mid-teardown.
@@ -5880,7 +5911,10 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       // the near-end rule in savedResumePosition() then deletes the entry, so
       // a finished episode never prompts. Live radio never reaches this branch
       // (the gate is inside savePlaybackPosition).
-      if (ev === 'pause' || ev === 'ended') savePlaybackPosition();
+      if (ev === 'pause' || ev === 'ended') {
+        savePlaybackPosition();
+        saveLastPlaybackPosition(); // WS119c: the pop-up's position, news included
+      }
       updatePlayingMarks();
       if (ev === 'pause' || ev === 'play') {
         renderPlayer();
@@ -5949,6 +5983,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     // is the only thing that knows WHICH episode it belongs to, and this
     // handler is the last code that runs.
     savePlaybackPosition();
+    saveLastPlaybackPosition(); // WS119c
     if (!audioEl.paused) audioEl.pause();
     updateMediaSession(); // rensar now-playing direkt
   });
@@ -5956,6 +5991,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     diagLog(`freeze playing=${!audioEl.paused}`);
     // WS83: same rule as pagehide — the page may never wake up again.
     savePlaybackPosition();
+    saveLastPlaybackPosition(); // WS119c
     if (!audioEl.paused) audioEl.pause();
     updateMediaSession();
   });
@@ -11591,67 +11627,54 @@ function seekMeasureRecordText() {
   // for a pop-up that shows what was playing, with one button to continue where
   // it stopped and one to decline.
   function lastPlaybackPrompt(snap, pos) {
-    const isLive = snap.kind === 'live';
     const at = pos ? fmtDur(pos.positionS) : '';
     return {
-      heading: 'Fortsätt lyssna',
-      line: isLive
-        ? `${snap.title || ''} spelades senast.`
-        : pos
-          ? `${snap.title || 'Avsnittet'} — du stannade vid ${at}.`
-          : `${snap.title || ''} spelades senast.`,
-      continueLabel: isLive ? 'Lyssna live' : pos ? `Fortsätt från ${at}` : 'Spela igen',
+      // The card header already names the track, so the body says only where
+      // the playhead was. No "Spela igen": the owner rejected a replay.
+      line: pos ? `Du stannade vid ${at}.` : 'Spelades senast.',
+      continueLabel: pos ? `Fortsätt från ${at}` : 'Fortsätt',
     };
   }
 
-  // The owner's design: a pop-up card OVER the restored player. The player
-  // behind it is the track that was playing; this sheet is the only thing the
-  // user can act on until they choose. Continue re-enters the normal play path
-  // with the saved position; Inte nu closes the player and forgets the
-  // snapshot, so the prompt does not nag on every launch.
+  // The owner's design: the app's own CARD (the episode-info card's header and
+  // body), not a sleep-sheet clone. The header carries the artwork, the track
+  // title and the show; the body carries the stop place and exactly two card
+  // buttons -- Fortsätt and Inte nu. The close gesture (✕, swipe, overlay,
+  // Escape) is Inte nu too, so it can never leave a sourceless player behind.
   function openLastPlaybackSheet(snap, track, pos) {
-    const overlay = el('div', { class: 'sheet-overlay' });
-    const sheet = el('div', { class: 'sheet sleep-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Fortsätt lyssna' });
-    const close = () => {
-      $sheetRoot.textContent = '';
-      document.body.style.overflow = '';
-    };
+    const prompt = lastPlaybackPrompt(snap, pos);
+    let proceeding = false;
     const decline = () => {
-      close();
       clearLastPlayback();
       // The restored player has no source yet, so its currentTime is 0.
       // Saving here would overwrite the real stop location with 0.
       stopAndClosePlayer({ savePosition: false });
     };
     const proceed = () => {
-      close();
       track.__resumeDecided = true;
       if (pos) track.__resumeFromS = pos.positionS;
       playTrack(track);
     };
-    const prompt = lastPlaybackPrompt(snap, pos);
-    const grabZone = el('div', { class: 'sheet-grab-zone' }, el('div', { class: 'sheet-grab' }));
-    const header = el('div', { class: 'sheet-header' },
-      el('div', { class: 'sheet-title', text: prompt.heading }),
-      el('button', { class: 'sheet-close', type: 'button', 'aria-label': 'Stäng', text: '✕', onclick: decline }));
-    const body = el('div', { class: 'sleep-body' });
-    if (snap.artwork) {
-      body.appendChild(el('img', { class: 'last-played-art', src: snap.artwork, alt: '' }));
-    }
-    body.appendChild(el('p', { class: 'sleep-active', text: prompt.line }));
-    body.appendChild(el('button', {
-      class: 'sleep-option', type: 'button', text: prompt.continueLabel, onclick: proceed,
-    }));
-    body.appendChild(el('button', {
-      class: 'sleep-option', type: 'button', text: 'Inte nu', onclick: decline,
-    }));
-    sheet.appendChild(grabZone);
-    sheet.appendChild(header);
-    sheet.appendChild(body);
-    overlay.appendChild(sheet);
-    mountTopLevelSurface(overlay);
-    enableSwipeToClose(overlay, sheet.querySelector('.sheet-grab-zone'), decline, { axis: 'y', move: sheet });
-    enableSwipeToClose(overlay, sheet.querySelector('.sheet-header'), decline, { axis: 'y', move: sheet });
+    openContextCard({
+      title: snap.title || 'Fortsätt lyssna',
+      subtitle: snap.programName || snap.subtitle || (snap.kind === 'live' ? 'Direkt' : ''),
+      image: snap.artwork || null,
+      compact: true,
+      onClose: () => { if (!proceeding) decline(); },
+      buildBody: (body, close) => {
+        const info = el('div', { class: 'epi-info' });
+        info.appendChild(el('div', { class: 'epi-info-meta', text: prompt.line }));
+        info.appendChild(el('button', {
+          class: 'epi-info-play', type: 'button', text: prompt.continueLabel,
+          onclick: () => { proceeding = true; close(); proceed(); },
+        }));
+        info.appendChild(el('button', {
+          class: 'epi-info-play last-playback-decline', type: 'button', text: 'Inte nu',
+          onclick: () => { close(); }, // onClose declines
+        }));
+        body.appendChild(info);
+      },
+    });
   }
 
   // Called at the end of boot(): restore the remembered track into the player
@@ -11667,9 +11690,16 @@ function seekMeasureRecordText() {
     lastPlayingKey = `${track.kind}:${track.id}`;
     playerMinimized = false;
     renderPlayer();
+    // WS119c: a news flash has no WS83 entry (that store excludes news), but
+    // the snapshot's own playhead is enough to make Fortsätt a real continue.
+    // The same 30 s / 30 s thresholds decide whether it is worth offering.
+    const newsPos = snap.isNewsBroadcast && snap.positionS && snap.positionS >= RESUME_MIN_INTO_S
+      && (!snap.duration || snap.duration - snap.positionS >= RESUME_MIN_REMAINING_S)
+      ? { positionS: snap.positionS }
+      : null;
     const pos = track.kind === 'episode' && track.isNewsBroadcast !== true
       ? savedResumePosition(track.provider === 'itunes' ? 'itunes' : 'sr', track.id, track.duration)
-      : null;
+      : newsPos;
     openLastPlaybackSheet(snap, track, pos);
   }
 
@@ -13358,9 +13388,9 @@ function seekMeasureRecordText() {
     closeBtn.focus();
   }
 
-  function openContextCard({ title, subtitle, image, buildBody, maxHeightPx }) {
+  function openContextCard({ title, subtitle, image, buildBody, maxHeightPx, onClose, compact }) {
     const overlay = el('div', { class: 'sheet-overlay' });
-    const sheet = el('div', { class: 'sheet context-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
+    const sheet = el('div', { class: `sheet context-card${compact ? ' card-compact' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
     const grabZone = el('div', { class: 'sheet-grab-zone' }, el('div', { class: 'sheet-grab' }));
     // WS117: is this card opened FROM another card? Decided once, here, before
     // anything is built -- the back control's presence and the close behaviour
@@ -13527,7 +13557,10 @@ function seekMeasureRecordText() {
     // A stale height is the flakiness the owner reported, so it must not be
     // allowed to persist across an orientation change. Removed on close with
     // the rest of the card, since the node goes away anyway.
+    let closed = false;
     function close() {
+      if (closed) return;
+      closed = true;
       // WS52: the resize listeners hold a reference to this card's nodes. Left
       // attached they would keep writing --card-fixed-h into a detached sheet
       // on every rotation, for as long as the app lives.
@@ -13562,6 +13595,10 @@ function seekMeasureRecordText() {
         // card can be closed while another surface still holds the root.
         document.body.style.overflow = '';
       }
+      // WS119c: the last-playback card needs the close gesture (✕, swipe,
+      // overlay, Escape) to mean "Inte nu", not merely "hide the card" --
+      // otherwise the restored, sourceless player would be left on screen.
+      if (typeof onClose === 'function') onClose();
     }
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
     // WS117: Escape closes the TOP card only.
