@@ -2503,6 +2503,27 @@ body.player-gesture-lock {
   margin-bottom: 8px;
   animation: expand-up 0.2s ease;
   transition: height 0.15s ease; /* smooth snap on commit/spring-back */
+  /* ---- WS126 (owner, 2026-12-07): THE FOLD DRAG MUST NOT INTERLEAVE ----
+   * OWNER: "i dragged the extended player in an attempt to move to normal mode",
+   * with a screenshot of the panel's description mixed into the normal player's
+   * header and controls.
+   *
+   * MEASURED in the driven browser: the fold gesture (enableSwipeToClose) sets
+   * `transform: translateY(d)` on THIS panel. The panel is the player's first
+   * child, so every later row paints ABOVE it; the panel also has no background
+   * of its own. So while the finger drags the panel down, its text slides under
+   * the header/controls and the two are drawn on top of each other -- not a
+   * transition, just two layers with no opaque surface between them.
+   *
+   * The fix is the layer, not the gesture: the panel is positioned and stacked
+   * above the later rows and carries the player's own surface colour, so the
+   * drag reads as one solid panel sliding down over the player and the rows are
+   * revealed when it folds. At rest (not dragging) the panel is above the rows
+   * in the flow, so nothing moves or changes appearance.
+   */
+  position: relative;
+  z-index: 1;
+  background: var(--surface);
 }
 /* ---- WS100 (owner, 2026-12-05): A STRAY `}` WAS EATING THE NEXT RULE ----
  * There was an extra closing brace here, and it had been there since before

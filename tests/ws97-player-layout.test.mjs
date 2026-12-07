@@ -918,3 +918,28 @@ test('WS101 4: a past programme still gets a quality pill', () => {
   assert.ok(!/m4a[^\n]*bitrate/i.test(fn),
     'no bitrate may be invented for `.m4a` -- the API carries none');
 });
+
+// ---------------------------------------------------------------------------
+// WS126 — the fold drag must not interleave the expanded panel with the rows
+// ---------------------------------------------------------------------------
+//
+// OWNER, 2026-12-07: "i dragged the extended player in an attempt to move to
+// normal mode", with a screenshot of the panel's description mixed into the
+// player's header and controls.
+//
+// MEASURED in the driven browser: the fold gesture sets `translateY(d)` on the
+// `.player-expand` panel. The panel is the player's first child, so every later
+// row paints ABOVE it, and the panel had no background of its own -- two layers
+// with no opaque surface between them. This test is a SOURCE-TEXT guard for the
+// declarations that make the panel one opaque layer; it cannot prove the drag
+// looks right. That was driven and photographed in the browser instead.
+test('WS126: the expanded panel is an opaque layer above the player rows', () => {
+  const r = rules('.player-expand');
+  assert.equal(r.length, 1, '.player-expand must have exactly one rule');
+  assert.match(r[0], /position:\s*relative/,
+    'the panel must be a positioned layer, or the later rows paint over it');
+  assert.match(r[0], /z-index:\s*1/,
+    'the panel must stack above the header/controls it is dragged across');
+  assert.match(r[0], /background:\s*var\(--surface\)/,
+    'the panel must be opaque, or the rows show through the description');
+});
