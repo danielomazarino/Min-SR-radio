@@ -18278,14 +18278,22 @@ function seekMeasureRecordText() {
     if (!cached) return 'no-cache';
     const stale = Date.now() - cached.at >= WEATHER_REFRESH_MS;
     if (!force && !stale) return 'fresh-enough';
-    // A fresh position, bounded by locate()'s own timeout. This is the line
-    // that makes the header FOLLOW a move: every automatic path now consults
-    // the GPS instead of replaying the saved coordinates forever.
-    const pos = await locate();
-    if (pos) return refreshWeather(pos, { force: true });
-    // GPS failed (indoors, tunnel, denied). The saved coordinates are still
-    // worth one refresh -- the temperature follows, the place cannot change
-    // without a position, which is honest.
+    // ---- WS130 (owner, 2026-12-07): AN AUTOMATIC REFRESH NEVER ASKS THE OS ----
+    // OWNER, on the iPad: "i approved the location on ipad, looked at a card,
+    // and the location notice comes up again and everything is locked."
+    //
+    // MEASURED: every automatic path -- open, return to foreground, and the
+    // 5-minute tick -- ran `locate()` here (WS82, to follow a move). iOS grants
+    // a web app only "Allow Once" / "While Using", so that call re-armed the
+    // system dialog AFTER the owner had approved it, and the modal dialog froze
+    // the app on top of the card.
+    //
+    // The automatic rule now refreshes from the SAVED coordinates (and the
+    // saved place when there are none). A FRESH position is the user's tap on
+    // the weather chip (refreshWeatherNow) -- a deliberate decision, and the
+    // only place the OS prompt belongs. The trade: the place no longer follows
+    // a move by itself; a tap updates it. That is the correct trade when the
+    // alternative is an unusable, locked screen.
     if (typeof cached.lat === 'number' && typeof cached.lon === 'number') {
       return refreshWeather({ lat: cached.lat, lon: cached.lon }, { force: true });
     }

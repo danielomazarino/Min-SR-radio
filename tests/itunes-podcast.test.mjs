@@ -2106,40 +2106,41 @@ test('WS47: a stale reading is refreshed WITHOUT asking for location again', () 
     'the called function must actually refresh something');
 });
 
-test('WS82: the shared refresh rule takes a FRESH position first, with ordered fallbacks', () => {
-  // WS82 SUPERSEDES "a quiet refresh reaches for location only as a LAST
-  // resort". That bound was WS47c's answer to a frozen header; it is also what
-  // froze the LOCATION: with coordinates saved, the quiet path never touched
-  // geolocation at all, so a move to another town never reached the header --
-  // MEASURED, 0 geolocation calls on every automatic path. The owner's report
-  // (a move to Askim that no restart fixed) is that defect.
+test('WS130: the automatic refresh never asks the OS for location', () => {
+  // WS82 SUPERSEDED (owner, 2026-12-07): on the iPad the location notice came
+  // up AGAIN over a card and locked the app. MEASURED: every automatic path
+  // (open, return to foreground, the 5-minute tick) called locate(); iOS grants
+  // only "Allow Once"/"While Using", so that call re-armed the system dialog
+  // after the owner had approved it. The automatic rule now refreshes from the
+  // SAVED coordinates (and the saved place when there are none); a FRESH
+  // position is the user's tap on the weather chip -- a deliberate decision,
+  // the only place the OS prompt belongs.
   //
-  // The new rule, asserted here as ORDER:
+  // The rule, asserted as ORDER:
   //   1. the WS46 gate first -- never reach for location unless the app has
-  //      already asked once (this is what keeps the no-re-prompt guarantee)
-  //   2. a FRESH position -- the first thing tried, not the last
-  //   3. saved coordinates -- only when the GPS failed
-  //   4. the saved place NAME -- only when there are no coordinates
-  // The permission-free routes survive as FALLBACKS, which is what the old
-  // test was really protecting: the common case must still cost nothing.
+  //      already asked once
+  //   2. the saved coordinates -- the automatic route
+  //   3. the saved place NAME -- when there are no coordinates
+  // and NO locate() anywhere on this path.
   const smart = stripComments(region('async function refreshWeatherSmart', 'async function fetchWeatherByPlace', APP_JS));
   const gate = smart.indexOf("if (!hasAskedForLocation()) return 'never-asked';");
-  const locateAt = smart.indexOf('await locate()');
   const savedCoords = smart.indexOf('typeof cached.lat');
   const byPlace = smart.indexOf('applyWeatherByPlace(cached)');
-  assert.ok(gate !== -1 && gate < locateAt,
-    'the WS46 gate must come FIRST -- a refresh that reaches for location before it re-arms the prompt');
-  assert.ok(locateAt !== -1 && locateAt < savedCoords,
-    'a FRESH position must be tried BEFORE the saved coordinates -- replaying saved coords forever is the defect being fixed');
+  assert.ok(gate !== -1 && gate < savedCoords,
+    'the WS46 gate must come FIRST');
   assert.ok(savedCoords !== -1 && savedCoords < byPlace,
-    'the saved coordinates must be the fallback BEFORE the by-name route');
-  assert.match(smart, /refreshWeather\(pos, \{ force: true \}\)/,
-    'the fresh-position refresh must force past the background gates');
+    'the saved coordinates must be tried before the by-name route');
+  assert.doesNotMatch(smart, /await locate\(\)/,
+    'an AUTOMATIC path must never call the geolocation -- it re-arms the OS prompt');
   assert.match(smart, /refreshWeather\(\{ lat: cached\.lat, lon: cached\.lon \}, \{ force: true \}\)/,
-    'the saved-coordinates fallback must force too, or the gates refuse it');
+    'the saved-coordinates refresh must force past the background gates');
   // No watcher on this path: watchPosition re-arms the prompt forever.
   assert.doesNotMatch(smart, /startWeatherWatch\(\)|navigator\.geolocation/,
     'the smart refresh must never start a watcher or touch the geolocation object directly');
+  // The TAP is the one place a fresh position belongs.
+  const tap = stripComments(grab('refreshWeatherNow'));
+  assert.match(tap, /await locate\(\)/,
+    'a user tap on the weather chip may ask for a fresh position');
 
   // The by-place helper is the fallback for a cache with no coordinates, which
   // is the state every WS45/WS46 install is in. Same rule: no geolocation.
@@ -2232,8 +2233,8 @@ test('WS47b: an open costs at most ONE request, and still no permission', () => 
   // MEASURED across six cache states with the geocoding host reachable: ZERO
   // geolocation calls and one weather request per open. The fallback is not the
   // normal path -- it is the path taken when the other two are unavailable.
-  // WS82 SUPERSEDED, restated: the fallback ORDER is now asserted in the
-  // WS82 rule test above (gate -> fresh position -> saved coords -> by-place);
+  // WS82 SUPERSEDED, then WS130 restated: the automatic ORDER is asserted in
+  // the WS130 test above (gate -> saved coords -> by-place, with NO locate);
   // what is asserted here is the part that still holds -- the smart rule must
   // exist and must contain the fallback chain.
   const smart = stripComments(region('async function refreshWeatherSmart', 'async function fetchWeatherByPlace', APP_JS));
@@ -5831,9 +5832,11 @@ function seedCache(h, { lat, lon, place, ageMs }) {
   h.setState({ lastFetched: { lat, lon, at: h.now() - ageMs, hasPos: true } });
 }
 
-test('WS82 A1: a MOVE is picked up by the LAUNCH refresh (geolocation called, new place painted)', async () => {
-  // The owner's journey: cache holds Gothenburg, the phone is now in Askim.
-  // Before WS82 this made ZERO geolocation calls and repainted "Göteborg".
+test('WS130 A1: the LAUNCH refresh uses the saved coordinates and never asks the OS', async () => {
+  // WS82 SUPERSEDED (owner, 2026-12-07): the automatic locate() re-armed the
+  // iPad's location dialog after approval and locked the app. The launch
+  // refresh now uses the SAVED coordinates: the temperature updates, the place
+  // stays until a tap, and the geolocation is never called.
   const h = buildWeatherHarness({
     geoResults: [ASKIM],
     now: 1_700_000_000_000,
@@ -5841,54 +5844,53 @@ test('WS82 A1: a MOVE is picked up by the LAUNCH refresh (geolocation called, ne
   h.markAskedForLocation();
   seedCache(h, { ...GOTHENBURG, place: 'Göteborg', ageMs: 10 * 60 * 1000 });
   h.net.weather.push({ temp: 14, code: 3 });
-  h.net.places.push({ city: 'Askims kommun', locality: 'Askim' });
+  h.net.places.push({ city: 'Göteborg' });
 
   const status = await h.refreshWeatherSmart({ force: true });
 
   assert.equal(status, 'ok', `launch refresh must succeed (got ${status})`);
-  assert.ok(h.geo.calls >= 1, `CANARY: the launch refresh must consult geolocation -- got ${h.geo.calls} calls`);
+  assert.equal(h.geo.calls, 0,
+    `CANARY: the automatic launch refresh must NOT consult geolocation -- got ${h.geo.calls} calls`);
   const cached = h.readWeatherCache();
-  assert.equal(cached.place, 'Askim',
-    'the chip must show the NEW place after a move (kommun form shortened)');
-  assert.equal(Math.round(cached.temp), 14, 'the temperature must come from the new position');
+  assert.equal(cached.place, 'Göteborg',
+    'the automatic path keeps the saved place; a move is the tap route (WS130 A3)');
+  assert.equal(Math.round(cached.temp), 14, 'the temperature must refresh from the saved coordinates');
 });
 
-test('WS82 A1: a MOVE is picked up by the VISIBILITYCHANGE refresh', async () => {
-  // Coming back to the foreground after being carried somewhere.
+test('WS130 A1: the VISIBILITYCHANGE refresh uses the saved coordinates and never asks the OS', async () => {
   const h = buildWeatherHarness({ geoResults: [ASKIM] });
   h.markAskedForLocation();
   seedCache(h, { ...GOTHENBURG, place: 'Göteborg', ageMs: 10 * 60 * 1000 });
   h.net.weather.push({ temp: 14, code: 3 });
-  h.net.places.push({ city: 'Askims kommun' });
+  h.net.places.push({ city: 'Göteborg' });
 
   const status = await h.refreshWeatherSmart();   // no force: the real call
 
   assert.equal(status, 'ok', `visibilitychange refresh must succeed (got ${status})`);
-  assert.ok(h.geo.calls >= 1, `CANARY: the visibilitychange path must consult geolocation -- got ${h.geo.calls} calls`);
-  assert.equal(h.readWeatherCache().place, 'Askim', 'the place must follow the move');
+  assert.equal(h.geo.calls, 0,
+    `CANARY: the visibilitychange path must NOT consult geolocation -- got ${h.geo.calls} calls`);
+  assert.equal(h.readWeatherCache().place, 'Göteborg', 'the automatic path keeps the saved place');
 });
 
-test('WS82 A1: a MOVE is picked up by the 5-MINUTE TIMER tick', async () => {
+test('WS130 A1: the 5-MINUTE TIMER tick uses the saved coordinates and never asks the OS', async () => {
   const h = buildWeatherHarness({ geoResults: [ASKIM] });
   h.markAskedForLocation();
   seedCache(h, { ...GOTHENBURG, place: 'Göteborg', ageMs: 10 * 60 * 1000 });
   h.net.weather.push({ temp: 14, code: 3 });
-  h.net.places.push({ city: 'Askims kommun' });
+  h.net.places.push({ city: 'Göteborg' });
 
   const status = await h.refreshWeatherSmart();   // what the setInterval body calls
 
   assert.equal(status, 'ok');
-  assert.ok(h.geo.calls >= 1, `CANARY: the timer tick must consult geolocation -- got ${h.geo.calls} calls`);
-  assert.equal(h.readWeatherCache().place, 'Askim');
+  assert.equal(h.geo.calls, 0,
+    `CANARY: the timer tick must NOT consult geolocation -- got ${h.geo.calls} calls`);
+  assert.equal(h.readWeatherCache().place, 'Göteborg');
 });
 
-test('WS82 A2: STATIONARY, the 5-minute cadence holds and no extra request is spent', async () => {
-  // The phone has not moved. The smart rule must still refresh (rule 2: the
-  // reading is older than 5 min) -- but refreshWeather()'s own gates then
-  // apply, and a fresh position within 3 km of the last fetched one is
-  // refused as 'not-moved-enough'... which would BREAK the cadence. The rule
-  // is force:true, so the gates are bypassed and the cadence holds. Assert
-  // the OUTCOME: one geolocation call, one weather request, new temperature.
+test('WS130 A2: the 5-minute cadence holds from the saved coordinates, with no GPS call', async () => {
+  // The reading is older than 5 min, so the smart rule refreshes from the
+  // saved coordinates with force:true (bypassing the movement gates). The
+  // outcome: ZERO geolocation calls, one weather request, new temperature.
   const h = buildWeatherHarness({ geoResults: [GOTHENBURG] });
   h.markAskedForLocation();
   seedCache(h, { ...GOTHENBURG, place: 'Göteborg', ageMs: 6 * 60 * 1000 }); // older than 5 min
@@ -5898,10 +5900,10 @@ test('WS82 A2: STATIONARY, the 5-minute cadence holds and no extra request is sp
   const status = await h.refreshWeatherSmart();
 
   assert.equal(status, 'ok');
-  assert.equal(h.geo.calls, 1, `exactly one geolocation call for one tick -- got ${h.geo.calls}`);
+  assert.equal(h.geo.calls, 0, `no geolocation call for one tick -- got ${h.geo.calls}`);
   assert.equal(h.net.weather.length, 0, 'exactly one weather request was consumed');
   assert.equal(h.readWeatherCache().temp, 13, 'the temperature must refresh on the 5-minute cadence');
-  assert.equal(h.readWeatherCache().place, 'Göteborg', 'the place is unchanged when stationary');
+  assert.equal(h.readWeatherCache().place, 'Göteborg', 'the place is unchanged without a tap');
 });
 
 test('WS82 A2: a FRESH reading (younger than 5 min) is not refreshed without force', async () => {
@@ -5967,20 +5969,24 @@ test('WS82 A4: with hasAskedForLocation() FALSE, no automatic path reaches for l
   assert.equal(h.readWeatherCache().place, 'Göteborg', 'the cache is untouched');
 });
 
-test('WS82 A4: the WS46 gate is the FIRST thing the smart rule checks', () => {
-  // Order matters: the gate must precede the locate() call in the source, so
-  // no code path can reach geolocation before the gate has spoken.
+test('WS130 A4: the WS46 gate is the FIRST thing the smart rule checks, and there is no locate', () => {
+  // WS82 SUPERSEDED: the gate still comes first, and now there is NO
+  // geolocation call anywhere on the automatic path (that call re-armed the
+  // iPad's dialog). Order matters: the gate must precede the saved-coordinate
+  // route, so no automatic path can reach the GPS.
   const smart = stripComments(region('async function refreshWeatherSmart', 'async function fetchWeatherByPlace', APP_JS));
   const gate = smart.indexOf("if (!hasAskedForLocation()) return 'never-asked';");
-  const locateAt = smart.indexOf('await locate()');
-  assert.ok(gate !== -1 && gate < locateAt,
-    'the WS46 gate must precede the geolocation call in the smart rule');
+  const savedCoords = smart.indexOf('typeof cached.lat');
+  assert.ok(gate !== -1, 'the WS46 gate must exist');
+  assert.equal(smart.indexOf('await locate()'), -1,
+    'the automatic path must have NO geolocation call at all');
+  assert.ok(savedCoords !== -1 && gate < savedCoords,
+    'the WS46 gate must precede the saved-coordinate route');
 });
 
-test('WS82: a FAILED GPS falls back to the saved coordinates (temperature still refreshes)', async () => {
-  // Indoors, tunnel, or denied: the GPS returns nothing. The saved
-  // coordinates are still worth one refresh -- a stale header refreshed from
-  // the last fix beats a frozen one.
+test('WS130: the automatic refresh uses the saved coordinates without touching the GPS', async () => {
+  // The old test simulated a FAILED GPS. The new rule never consults it: the
+  // saved coordinates refresh the temperature and the place is unchanged.
   const h = buildWeatherHarness({ geoError: true });
   h.markAskedForLocation();
   seedCache(h, { ...GOTHENBURG, place: 'Göteborg', ageMs: 10 * 60 * 1000 });
@@ -5990,9 +5996,9 @@ test('WS82: a FAILED GPS falls back to the saved coordinates (temperature still 
   const status = await h.refreshWeatherSmart();
 
   assert.equal(status, 'ok');
-  assert.ok(h.geo.calls >= 1, 'the GPS was consulted and failed');
-  assert.equal(h.readWeatherCache().temp, 12, 'the temperature still refreshes from the saved coordinates');
-  assert.equal(h.readWeatherCache().place, 'Göteborg', 'the place cannot change without a position');
+  assert.equal(h.geo.calls, 0, 'the automatic path must not consult the GPS');
+  assert.equal(h.readWeatherCache().temp, 12, 'the temperature refreshes from the saved coordinates');
+  assert.equal(h.readWeatherCache().place, 'Göteborg', 'the place cannot change without a tap');
 });
 
 test('WS82: the by-place fallback seeds lastFetched with hasPos:false (one field, one writer)', async () => {
