@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '679b3ff';
+  const APP_BUILD = '8f26b3f';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -1968,6 +1968,10 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     const f = fetchFn || fetch;
     const p = (async () => {
       if (!item.audioDbId) return null;
+      // WS128: the miss REASON travels with the item, so playNews can say why.
+      // 'not-indexed' = SR's search has no article for this story yet (the
+      // newest flash's case); anything else = the clip/audio is unavailable.
+      item._audioMiss = null;
       const hits = [];
       const seen = new Set();
       for (const q of newsSearchQueries(item.title)) {
@@ -1982,11 +1986,17 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
         if (newsPickHit(item, hits)) break;
       }
       const hit = newsPickHit(item, hits);
-      if (!hit) return null;
+      if (!hit) {
+        item._audioMiss = 'not-indexed';
+        return null;
+      }
       const od = await newsFetchJson(
         `${SR_PLAYER_API}/v1/player/ondemand?id=${encodeURIComponent(hit.id)}&type=article`, f);
       const url = newsAudioFromOnDemand(od);
-      if (!url) return null;
+      if (!url) {
+        item._audioMiss = 'no-audio';
+        return null;
+      }
       item.audioUrl = url;
       item.resolvedArticleId = String(hit.id);
       if (!Number.isFinite(item.duration) && od.item && Number.isFinite(od.item.duration)) {
@@ -2114,6 +2124,29 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     // slug 404s exactly like the dead id URL. The search page always loads
     // (verified 200) and shows the article as the top result.
     return `https://www.sverigesradio.se/sok?query=${encodeURIComponent(item.title || '')}`;
+  }
+
+  // ---- WS128 (owner, 2026-12-07): EXTERNAL LINKS IN A STANDALONE PWA ----
+  // OWNER: "check why the url links on the cards are not working."
+  //
+  // MEASURED in the driven browser: clicking an `<a target="_blank">` did not
+  // open any page. The standalone PWA is the stricter case — the blank target
+  // is not a reliable navigation surface there. So the link opens from the
+  // TAP instead: `window.open()` is the gesture-supported path, and if the
+  // popup is refused (or the platform has no windows) the code falls back to
+  // a same-window navigation, so the link can never silently do nothing.
+  //
+  // The anchor keeps its `href` for long-press/copy and accessibility; the
+  // click handler only replaces the navigation.
+  function openExternalLink(url) {
+    if (!url) return;
+    let w = null;
+    try { w = window.open(url, '_blank'); } catch { w = null; }
+    if (w) {
+      try { w.opener = null; } catch { /* cross-origin window — fine */ }
+      return;
+    }
+    try { location.href = url; } catch { /* ignore */ }
   }
 
   function formatTime(ms) {
@@ -9648,8 +9681,11 @@ function seekMeasureRecordText() {
       // This is the §14 case exactly -- a state/DOM question the browser answers
       // and a source-text test cannot.
       const link = (href, label, glyphPath, tint) => el('a', {
-        class: 'song-link', href, target: '_blank', rel: 'noopener noreferrer',
+        class: 'song-link', href,
         'aria-label': label, title: label, style: `--song-tint:${tint}`,
+        // WS128: open from the tap; `target="_blank"` alone did nothing in the
+        // standalone PWA (see openExternalLink).
+        onclick: (e) => { e.preventDefault(); openExternalLink(href); },
         // Trusted inline SVG: glyphPath and tint are module constants, never
         // user input, which is the same contract the rest of the app relies on.
         html: `<svg class="song-link-glyph" viewBox="0 0 24 24" fill="${tint}" aria-hidden="true" focusable="false"><path d="${glyphPath}"/></svg>`,
@@ -11624,7 +11660,11 @@ function seekMeasureRecordText() {
         showToast('Söker ljud…', 2000);
         const url = await resolveNewsAudio(item);
         if (!url) {
-          showToast('Klippet är inte tillgängligt.');
+          // WS128 (owner, 2026-12-07): say WHY. The newest flash's case is
+          // SR's search index lag, and "indexerad" is the honest word for it.
+          showToast(item._audioMiss === 'not-indexed'
+            ? 'Nyheten är inte indexerad ännu. Försök igen om en stund.'
+            : 'Klippet är inte tillgängligt.');
           return;
         }
       }
@@ -11914,52 +11954,36 @@ function seekMeasureRecordText() {
   }
 
   function openArticle(item) {
-    const overlay = el('div', { class: 'reader-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Artikel' });
-    const reader = el('article', { class: 'reader' });
-
-    const close = () => {
-      overlay.remove();
-      document.body.style.overflow = '';
-    };
-
-    const closeBtn = el('button', {
-      class: 'reader-close', type: 'button', 'aria-label': 'Stäng artikel', text: '✕',
-      onclick: close,
+    // ---- WS128 (owner, 2026-12-07): THE ARTICLE CARD IS A BOTTOM SHEET ----
+    // OWNER: "change the info card to the type that is not full screen but
+    // comes up from below." The full-screen reader is gone; the article uses
+    // the SAME context card as the episode info card (the sheet that rises
+    // from the bottom), with the lead text and the source link in its body.
+    const when = formatTime(item.publishDateUtc) || null;
+    const subtitle = [item.programName, when].filter(Boolean).join(' · ');
+    openContextCard({
+      title: item.title,
+      subtitle: subtitle || null,
+      image: item.imageUrl || null,
+      // Content-sized: the lead is short, so the sheet is a card, not a page.
+      compact: true,
+      buildBody: (body) => {
+        const info = el('div', { class: 'epi-info' });
+        const paras = item.lead && item.lead.length
+          ? item.lead
+          : ['Hela texten finns hos Sveriges Radio.'];
+        info.appendChild(el('div', { class: 'epi-info-desc' },
+          ...paras.map((p) => el('p', { text: p }))));
+        info.appendChild(el('a', {
+          class: 'reader-source', href: articleLinkFor(item),
+          // WS128: the tap opens it (see openExternalLink); the blank target
+          // alone did nothing in the standalone PWA.
+          onclick: (e) => { e.preventDefault(); openExternalLink(articleLinkFor(item)); },
+          text: 'Läs hela artikeln på sverigesradio.se →',
+        }));
+        body.appendChild(info);
+      },
     });
-    reader.appendChild(el('div', { class: 'reader-topbar' },
-      el('div', { class: 'reader-brand', text: 'Min Radio' }), closeBtn));
-
-    // Content is available immediately (feed provides lead text + image)
-    const body = el('div', { class: 'reader-body' });
-    reader.appendChild(body);
-    overlay.appendChild(reader);
-    document.body.appendChild(overlay);
-    document.body.style.overflow = 'hidden';
-
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
-    document.addEventListener('keydown', function esc(e) {
-      if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc); }
-    });
-    enableSwipeToClose(overlay, reader, close);
-
-    // fetch article content — static host: reader shows the feed's lead text
-    // (full body is only reachable via a backend, which this app doesn't use)
-    body.textContent = '';
-    if (item.imageUrl) {
-      body.appendChild(el('img', { class: 'reader-image', src: item.imageUrl, alt: item.imageAlt || '' }));
-    }
-    body.appendChild(el('h2', { class: 'reader-title', text: item.title }));
-    const meta = [item.programName, formatTime(item.publishDateUtc)]
-      .filter(Boolean).join(' · ');
-    if (meta) body.appendChild(el('div', { class: 'reader-meta', text: meta }));
-    const paras = item.lead && item.lead.length ? item.lead : ['Hela texten finns hos Sveriges Radio.'];
-    for (const p of paras) {
-      body.appendChild(el('p', { class: 'reader-para', text: p }));
-    }
-    body.appendChild(el('a', {
-      class: 'reader-source', href: articleLinkFor(item), target: '_blank', rel: 'noopener',
-      text: 'Läs hela artikeln på sverigesradio.se →',
-    }));
   }
 
   // ---------------- settings: news count ----------------
@@ -12652,7 +12676,11 @@ function seekMeasureRecordText() {
         + 'NPR News — öppna, offentliga strömmar'),
       el('li', {}, 'Väder: Open-Meteo (gratis, utan konto)'),
       el('li', {}, 'Data från ',
-        el('a', { href: 'https://www.sverigesradio.se', target: '_blank', rel: 'noopener', text: 'Sveriges Radio' }),
+        el('a', {
+          href: 'https://www.sverigesradio.se',
+          onclick: (e) => { e.preventDefault(); openExternalLink('https://www.sverigesradio.se'); },
+          text: 'Sveriges Radio',
+        }),
         '. Appen är oberoende av och inte utgiven av Sveriges Radio.')));
 
   }
