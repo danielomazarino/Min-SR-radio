@@ -75,6 +75,9 @@ function makeStoreWorld(seed) {
   const toasts = [];
   const factory = new Function('deps', `
     const { localStorage, console, showToast, safeStr } = deps;
+    // WS132: the store's writes notify the mounted bookmark buttons. This
+    // harness has no buttons; the notifier is the store's only new dependency.
+    const notifySavedButtons = () => {};
     ${grab('savedEpisodeKey')}
     ${grab('loadSavedEpisodes')}
     ${grab('saveSavedEpisodes')}
@@ -399,6 +402,9 @@ function makeViewWorld(dump) {
   const factory = new Function('deps', `
     const { document, localStorage, console, showToast, safeStr, playTrack,
             formatTime, fmtDur, closeAllCards } = deps;
+    // WS132: the store's writes notify the mounted bookmark buttons; this
+    // view harness has none.
+    const notifySavedButtons = () => {};
     ${grab('savedEpisodeKey')}
     ${grab('loadSavedEpisodes')}
     ${grab('saveSavedEpisodes')}
@@ -507,6 +513,11 @@ test('WS131: the PODDAR heading carries the global saved-view bookmark', () => {
     'the heading must carry the global saved-view button');
   assert.match(fn, /class: 'podcast-section-actions'/,
     'the bookmark and the update bolt share the heading\'s action row');
+  // WS132: the bookmark's centre must sit in the same column as the topbar's ⓘ
+  // and the news chevron. MEASURED: it was 4px left (the card header's 6px
+  // spacing against the topbar's 2px gap); the heading override is 2px.
+  assert.match(CSS, /\.podcast-section-actions \.pod-saved-btn \{ margin-right: 2px; \}/,
+    'the heading bookmark must align with the icon column above and below');
 });
 
 test('WS114 14: the saved view de-duplicates on read', () => {
@@ -660,6 +671,17 @@ test('WS114 22: the bookmark has an accessible label and a clear active state', 
   const cardBtn = grab('buildSavedEpisodesButton');
   assert.ok(/aria-label': 'Sparade avsnitt'/.test(cardBtn),
     'the card bookmark must be labelled');
+  // ---- WS132 (owner, 2026-12-07): THE HEADER BOOKMARK SHOWS THE SAVED STATE ----
+  // Filled when its scope has saved episodes, outlined when not; every store
+  // write re-paints the mounted buttons, so an open card cannot go stale.
+  assert.ok(/filled \? BOOKMARK_FILLED_SVG : BOOKMARK_OUTLINE_SVG/.test(cardBtn),
+    'the header bookmark must show the saved state');
+  assert.ok(/savedButtonPaints\.add\(paint\)/.test(cardBtn),
+    'the button must register its paint for later store changes');
+  assert.match(grab('toggleSavedEpisode'), /notifySavedButtons\(\)/,
+    'a save must re-paint the mounted bookmarks');
+  assert.match(grab('removeSavedEpisode'), /notifySavedButtons\(\)/,
+    'a remove must re-paint the mounted bookmarks');
 });
 
 test('WS114 23: saving from a row does not also play the episode', () => {

@@ -4074,6 +4074,12 @@ body.player-gesture-lock {
   display: flex;
   align-items: center;
 }
+/* WS132 (owner, 2026-12-07): align the heading's bookmark with the icons above
+   and below -- the ⓘ in the topbar and the news chevron share this column.
+   MEASURED: the bookmark's centre was 4px left of that column because it kept
+   the card header's 6px spacing while the topbar's gap is 2px. The heading
+   override is the measured 2px, not a nudge. */
+.podcast-section-actions .pod-saved-btn { margin-right: 2px; }
 
 .fresh-btn {
   width: 44px;
