@@ -362,6 +362,10 @@ test('resolveNewsAudio returns null when no hit is provably the same story', asy
   const item = { ...FEED_ITEM };
   assert.equal(await h.resolveNewsAudio(item, fetchFn), null);
   assert.equal(item.audioUrl, null, 'no URL may be cached for an unmatched item');
+  // WS128: the reason travels with the item so the tap can say the news is not
+  // indexed yet, instead of the generic "clip unavailable".
+  assert.equal(item._audioMiss, 'not-indexed',
+    'a missing search hit must be recorded as not-indexed');
   assert.ok(!fetchFn.calls.some((u) => u.includes('/v1/player/ondemand')),
     'ondemand must not be called for an unmatched item');
 });
@@ -433,6 +437,46 @@ test('WS127: a long-press suppresses the click that follows it', () => {
     'the follow-up click must be swallowed at the DOCUMENT capture phase');
   assert.ok(fn.includes('e.stopPropagation()'),
     'the row tap action must not run after a long-press');
+});
+
+// ---------------------------------------------------------------------------
+// WS128 — the article card surface, its links, and the not-indexed message
+// ---------------------------------------------------------------------------
+
+test('WS128: the article card is the bottom sheet, not the full-screen reader', () => {
+  // OWNER: "change the info card to the type that is not full screen but comes
+  // up from below." The article now reuses the SAME context card as the
+  // episode info card; the full-screen reader is gone.
+  const fn = grab('openArticle');
+  assert.ok(fn.includes('openContextCard({'),
+    'the article must open the context card (the sheet from below)');
+  assert.ok(!fn.includes('reader-overlay'),
+    'the full-screen reader must be gone');
+  assert.ok(fn.includes('compact: true'),
+    'the article card is content-sized, not a full page');
+});
+
+test('WS128: the card link opens from the tap, not a blank target', () => {
+  // OWNER: "check why the url links on the cards are not working." MEASURED:
+  // an <a target="_blank"> click opened nothing. The tap now goes through
+  // openExternalLink: window.open() from the gesture, then a navigation
+  // fallback so the link can never silently do nothing.
+  const article = grab('openArticle');
+  assert.ok(article.includes('openExternalLink(articleLinkFor(item))'),
+    'the article link must open through the shared helper');
+  const helper = grab('openExternalLink');
+  assert.ok(helper.includes("window.open(url, '_blank')"),
+    'window.open is the gesture-supported path');
+  assert.ok(helper.includes('location.href = url'),
+    'a refused popup must fall back to a same-window navigation');
+});
+
+test('WS128: the tap says the news is not indexed when the lookup has no hit', () => {
+  const pn = grabAsync('playNews');
+  assert.ok(pn.includes("item._audioMiss === 'not-indexed'"),
+    'playNews must read the miss reason');
+  assert.ok(pn.includes('Nyheten är inte indexerad ännu. Försök igen om en stund.'),
+    'the not-indexed case must say so');
 });
 
 test('playNewsTrack is the single handoff to the existing player', () => {
