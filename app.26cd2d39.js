@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '985976c';
+  const APP_BUILD = '235eb61';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -3733,6 +3733,26 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       // the normal path rather than reaching into the header.
       paintNowPlaying();
       repaintExpandPanel();
+      // ---- WS125: THE MERGE MUST ALSO ASK FOR THE COVER ----
+      // OWNER, 2026-12-07: after a DVR resume "the artwork that was before i
+      // closed the app for the played song doesn't show ... i had the song
+      // playing for a minute and the artwork didn't come up". It did arrive
+      // after ~50-60 s, which is the NEXT 45 s poll -- not a failure, a delay.
+      //
+      // THE GAP, measured in the browser: the seek's own
+      // resolveMetadataForPosition() runs on the `seeked` event, BEFORE this
+      // debounced SR lookup has merged the episode's tracks. At that moment
+      // the playhead has no timeline entry, so that call clears the cover and
+      // returns. This merge then paints the SONG, but nothing asked for its
+      // cover -- so the placeholder stayed until the next poll happened to
+      // re-resolve the same song.
+      //
+      // Calling the resolver here is the same "repaint through the normal
+      // path" rule the two lines above already follow: it resolves the song
+      // and requests the cover through the ONE artwork path, keyed and
+      // debounced. It is safe to call twice; the change check and
+      // seekArtworkSongKey make a repeat of the same song free.
+      resolveMetadataForPosition(cur);
     }
     // WS41: record the RELATIVE-timebase source and the anchor it was built
     // from. Placed AFTER the merge so it only fires when the lookup actually
