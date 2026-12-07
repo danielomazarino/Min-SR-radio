@@ -479,6 +479,34 @@ test('WS128: the tap says the news is not indexed when the lookup has no hit', (
     'the not-indexed case must say so');
 });
 
+test('WS129: the card link says it searches for the original article', () => {
+  // The destination is SR's search page, so the label must not imply the
+  // article itself. The owner supplied the wording.
+  assert.ok(APP_JS.includes('Sök efter originalartikeln på sverigesradio.se'),
+    'the article card link must describe the search destination');
+});
+
+test('WS129: the flash card carries a small info control without growing', () => {
+  // OWNER: "see if there is space for a small info icon button on the flash
+  // cards that doesn't increase the size of the cards." The control is
+  // absolutely positioned inside the card's existing corner, so it adds no
+  // layout box; this test pins both the control and the no-growth property.
+  assert.ok(APP_JS.includes("class: 'news-info'"),
+    'the flash card must render the info control');
+  assert.ok(APP_JS.includes('openArticle(item)'),
+    'the info control must open the article card');
+  const STYLES = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
+  const item = /\.news-item\s*\{([^}]*)\}/.exec(STYLES);
+  assert.ok(item && /position:\s*relative/.test(item[1]),
+    'the card must anchor the absolutely positioned control');
+  const info = /\.news-info\s*\{([^}]*)\}/.exec(STYLES);
+  assert.ok(info, '.news-info must exist');
+  assert.ok(/position:\s*absolute/.test(info[1]),
+    'the control must be out of flow, or the card grows');
+  assert.ok(/width:\s*24px/.test(info[1]) && /height:\s*24px/.test(info[1]),
+    'the control must stay small');
+});
+
 test('playNewsTrack is the single handoff to the existing player', () => {
   const pn = grab('playNewsTrack');
   assert.ok(pn.includes('toggleTrack({'), 'a playable item goes to the existing player');

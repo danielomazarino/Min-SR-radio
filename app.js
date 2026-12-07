@@ -11979,7 +11979,10 @@ function seekMeasureRecordText() {
           // WS128: the tap opens it (see openExternalLink); the blank target
           // alone did nothing in the standalone PWA.
           onclick: (e) => { e.preventDefault(); openExternalLink(articleLinkFor(item)); },
-          text: 'Läs hela artikeln på sverigesradio.se →',
+          // WS129 (owner, 2026-12-07): the destination is SR's SEARCH page, so
+          // the link says what it does. "Läs hela artikeln" implied the article
+          // itself; this wording matches articleLinkFor().
+          text: 'Sök efter originalartikeln på sverigesradio.se →',
         }));
         body.appendChild(info);
       },
@@ -12428,6 +12431,28 @@ function seekMeasureRecordText() {
           item.duration ? fmtDur(item.duration) : null].filter(Boolean).join(' · ');
         if (meta) text.appendChild(el('div', { class: 'news-meta', text: meta }));
         btn.appendChild(text);
+        // ---- WS129 (owner, 2026-12-07): A SMALL INFO BUTTON ON THE CARD ----
+        // "see if there is space for a small info icon button on the flash
+        // cards that doesn't increase the size of the cards." MEASURED: the
+        // card is a 64px thumbnail plus 12px padding, so a 24px control fits in
+        // the existing bottom-right padding. It is absolutely positioned, so it
+        // adds no layout box and the row's height is unchanged. It opens the
+        // article card (the long-press does the same); stopPropagation keeps
+        // the card's play tap from also firing.
+        const info = el('span', {
+          class: 'news-info', role: 'button', tabindex: '0',
+          'aria-label': `Om nyheten: ${item.title}`,
+          title: 'Om nyheten',
+          html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M11 7h2v2h-2V7zm0 4h2v6h-2v-6zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>',
+          onclick: (e) => { e.preventDefault(); e.stopPropagation(); openArticle(item); },
+          onkeydown: (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            e.stopPropagation();
+            openArticle(item);
+          },
+        });
+        btn.appendChild(info);
         scroller.appendChild(btn);
       }
       newsSection.appendChild(scroller);
