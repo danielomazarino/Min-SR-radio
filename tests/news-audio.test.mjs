@@ -21,7 +21,8 @@
  *      lyssna-cdn.sr.se .m4a, and NOT to a topsy URL;
  *   2. a hit that is NOT provably the same story is never played (a wrong
  *      story is the R6 defect on a fourth surface);
- *   3. an item without a clip id stays on the read-the-article path;
+ *   3. the article reader is the row's LONG-PRESS action (WS127); the tap
+ *      either plays or says the clip is unavailable, never opens the reader;
  *   4. the existing player is reused -- no second audio path.
  *
  * These tests EXECUTE the real extracted functions from app.js (AGENTS.md §7).
@@ -394,16 +395,44 @@ test('fetchNewsFlashes carries the clip id and image UUID and leaves audioUrl la
 // 8. The existing player is reused; one handoff only
 // ---------------------------------------------------------------------------
 
-test('playNews resolves before playing and falls back to the reader', () => {
+// WS127 RESTATEMENT (AGENTS.md §7b, SUPERSEDED). The owner, 2026-12-07: the
+// newest flash "doesn't play as all other flashes i tried, but opens the card
+// i was thinking could be on longpress instead." The property is UNCHANGED
+// where it matters -- the tap resolves before playing and never leaves a
+// silent dead end -- and is STRONGER on the reader: the tap must NEVER open
+// it, because the same gesture meant two things depending on search-index lag.
+// The reader moved to the long-press action on the row.
+test('WS127: playNews resolves before playing and never opens the reader', () => {
   const pn = grabAsync('playNews');
   assert.ok(pn.includes('resolveNewsAudio(item)'),
     'the tap path must resolve the new API URL');
   assert.ok(pn.includes('playNewsTrack(item)'),
     'a resolved item goes to the shared player handoff');
-  assert.ok(pn.includes('openArticle(item)'),
-    'an unresolvable item still opens the reader');
+  assert.ok(!pn.includes('openArticle'),
+    'the tap must never open the reader -- that is the long-press action');
+  assert.ok(pn.includes("showToast('Klippet är inte tillgängligt.')"),
+    'an unavailable clip must say so instead of opening the reader');
   assert.ok(pn.includes('if (!item.audioDbId)'),
     'an item with no clip id is a text flash from the start');
+});
+
+test('WS127: the news row opens the reader on long-press', () => {
+  // The reader is the SAME article card the owner photographed; only the
+  // gesture changed. Same pattern as the episode rows (WS84/WS85, R7).
+  assert.ok(APP_JS.includes('addLongPress(btn, () => openArticle(item))'),
+    'the news row must open the article reader on long-press');
+});
+
+test('WS127: a long-press suppresses the click that follows it', () => {
+  // Without this, the browser's click on touchend ran the row's tap action
+  // behind the card that had just opened (the news reader started a clip, the
+  // episode rows played). Source-text guard only; the gesture was driven in
+  // the browser.
+  const fn = grab('addLongPress');
+  assert.ok(fn.includes("document.addEventListener('click', swallowClick, true)"),
+    'the follow-up click must be swallowed at the DOCUMENT capture phase');
+  assert.ok(fn.includes('e.stopPropagation()'),
+    'the row tap action must not run after a long-press');
 });
 
 test('playNewsTrack is the single handoff to the existing player', () => {
@@ -421,8 +450,11 @@ test('the renderer branches on the clip id, not the lazy URL', () => {
     'the row must be playable before the URL is resolved');
   assert.ok(APP_JS.includes('`Spela nyhetssändning: ${item.title}`'),
     'the playable label must still exist');
-  assert.ok(APP_JS.includes('`Öppna artikel: ${item.title}`'),
-    'the read-the-article label must still exist');
+  // WS127 RESTATEMENT (SUPERSEDED): the text flash's label described the old
+  // tap action ("Öppna artikel"). The tap now says the clip is unavailable;
+  // the reader is the long-press, so the label describes the tap honestly.
+  assert.ok(APP_JS.includes('`Nyhet: ${item.title}`'),
+    'the text-flash label must describe the tap, not the moved reader');
 });
 
 // ---------------------------------------------------------------------------

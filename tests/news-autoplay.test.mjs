@@ -449,13 +449,18 @@ test('podcast and radio playback are untouched by the sequence', () => {
   const callers = [...src.matchAll(/advanceNewsSequence\(\)/g)].length;
   assert.equal(callers, 2,
     'advanceNewsSequence must be called only from the ended listener and its own body');
-  // WS115 RESTATED: the reader branch now keys on the clip id (the URL is
-  // lazy), and the player handoff moved to playNewsTrack. Both properties --
-  // a text flash opens the reader, a playable clip uses the existing player --
-  // are asserted at least as strongly.
+  // WS115 RESTATED, then WS127: the branch keys on the clip id (the URL is
+  // lazy), and the player handoff moved to playNewsTrack. The properties now
+  // are: the tap never opens the reader, a non-playable item says so, and a
+  // playable clip uses the existing player.
   const pn = grab('playNews');
-  assert.ok(pn.includes('if (!item.audioDbId)'), 'the text-flash reader branch must survive');
-  assert.ok(pn.includes('openArticle(item)'), 'a non-playable item still opens the reader');
+  assert.ok(pn.includes('if (!item.audioDbId)'), 'the text-flash branch must survive');
+  // WS127 RESTATEMENT (SUPERSEDED): the owner moved the reader to the
+  // long-press. The tap must not open it, so index lag cannot change what a
+  // tap means; a non-playable item says so and the row's long-press reads it.
+  assert.ok(!pn.includes('openArticle'), 'the tap must never open the reader');
+  assert.ok(pn.includes("showToast('Klippet är inte tillgängligt.')"),
+    'a non-playable item must say so');
   assert.ok(pn.includes('playNewsTrack(item)'), 'a resolved item goes to the shared handoff');
   const pt = grab('playNewsTrack');
   assert.ok(pt.includes('toggleTrack({'), 'a playable item still goes to the existing player');
