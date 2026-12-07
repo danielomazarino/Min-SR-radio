@@ -665,6 +665,8 @@ a:focus-visible {
 
 .news-item {
   display: flex;
+  /* WS129: anchors the small info control in the card's own corner. */
+  position: relative;
   gap: 12px;
   width: 100%;
   background: var(--surface);
@@ -718,7 +720,35 @@ a:focus-visible {
   font-size: 12px;
   color: var(--text-secondary);
   margin-top: 4px;
+  /* WS129: leave the info control's corner clear. */
+  padding-right: 32px;
 }
+
+/* ---- WS129 (owner, 2026-12-07): SMALL INFO CONTROL ON A FLASH CARD ----
+ * "see if there is space for a small info icon button on the flash cards that
+ * doesn't increase the size of the cards." MEASURED: the card is a 64px
+ * thumbnail plus 12px padding; a 24px control fits in the existing corner.
+ * Absolute positioning means it adds NO layout box, so the row's height is
+ * byte-identical with and without it. It opens the article card, which is also
+ * the long-press action; the handler stops propagation so the card's play tap
+ * cannot also fire. */
+.news-info {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--text-secondary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.news-info svg { display: block; width: 16px; height: 16px; }
+.news-info:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ---------- in-app article reader ----------
  *
