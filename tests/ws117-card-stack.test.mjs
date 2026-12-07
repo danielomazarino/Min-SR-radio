@@ -228,6 +228,8 @@ function makeCardWorld() {
     ${grab('closeAllCards')}
     ${grab('mountTopLevelSurface')}
     ${grab('openContextCard')}
+    ${grab('savedEpisodesForPod')}
+    ${grab('groupSavedByPodcast')}
     ${grab('openSavedEpisodesCard')}
     ${grab('openEpisodeInfoCard')}
     ${grab('savedRow')}

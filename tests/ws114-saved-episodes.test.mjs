@@ -407,6 +407,8 @@ function makeViewWorld(dump) {
     ${grab('removeSavedEpisode')}
     ${grab('el')}
     ${grab('savedRow')}
+    ${grab('savedEpisodesForPod')}
+    ${grab('groupSavedByPodcast')}
     ${grab('openSavedEpisodesCard')}
     const SAVED_EPISODES_KEY = 'minradio.savedepisodes.v1';
     const SAVED_EPISODES_MAX = 200;
@@ -440,7 +442,10 @@ function makeViewWorld(dump) {
 
 /** Open the saved view and return its rendered body. */
 function renderSavedView(world) {
-  world.openSavedEpisodesCard({ id: 2519, name: 'P3 Dokumentär' });
+  // WS131: the generic view tests (de-dupe, remove) use the ALL-podcasts view
+  // -- the properties are view-agnostic, and the global view is the one the
+  // home's PODDAR heading opens.
+  world.openSavedEpisodesCard();
   const cfg = world.getLastCard();
   assert.ok(cfg, 'the saved view must open a context card');
   const body = world._doc.createElement('div');
@@ -448,24 +453,60 @@ function renderSavedView(world) {
   return { cfg, body };
 }
 
-test('WS114 13: the saved view lists every saved episode with its podcast name', () => {
-  const w = makeViewWorld({
-    'minradio.savedepisodes.v1': JSON.stringify([
-      { key: 'sr:1', provider: 'sr', episodeId: 1, title: 'Ett', podcastName: 'P3 Dokumentär', audioUrl: 'https://e.test/1.mp3', duration: 1800, publishDateUtc: Date.parse('2026-01-01'), savedAt: 1 },
-      { key: 'sr:2', provider: 'sr', episodeId: 2, title: 'Två', podcastName: 'P3 Soul', audioUrl: 'https://e.test/2.mp3', duration: 900, publishDateUtc: Date.parse('2026-01-02'), savedAt: 2 },
-    ]),
-  });
-  const { cfg, body } = renderSavedView(w);
-  assert.equal(cfg.title, 'Sparade avsnitt', 'the card must name the view');
+const TWO_SAVED = {
+  'minradio.savedepisodes.v1': JSON.stringify([
+    { key: 'sr:1', provider: 'sr', episodeId: 1, title: 'Ett', podcastName: 'P3 Dokumentär', audioUrl: 'https://e.test/1.mp3', duration: 1800, publishDateUtc: Date.parse('2026-01-01'), savedAt: 1 },
+    { key: 'sr:2', provider: 'sr', episodeId: 2, title: 'Två', podcastName: 'P3 Soul', audioUrl: 'https://e.test/2.mp3', duration: 900, publishDateUtc: Date.parse('2026-01-02'), savedAt: 2 },
+  ]),
+};
+
+test('WS131: a podcast card shows only that podcast\'s saved episodes', () => {
+  // OWNER (the tester): "for the save filter icon on each podcast show the
+  // episodes saved for that podcast specifically." The bookmark in the podcast
+  // card's header passes its pod; the view must filter to it. These snapshots
+  // carry no parent id, so the name is the fallback the store allows.
+  const w = makeViewWorld(TWO_SAVED);
+  w.openSavedEpisodesCard({ id: 2519, name: 'P3 Dokumentär' });
+  const cfg = w.getLastCard();
+  const body = w._doc.createElement('div');
+  cfg.buildBody(body, () => {}, w._doc.createElement('div'));
   const rows = findAll(body, 'saved-row');
-  assert.equal(rows.length, 2, 'both saved episodes must be listed');
-  // Newest saved first.
-  assert.equal(findAll(rows[0], 'card-title')[0].textContent, 'Två',
-    'the most recently saved episode must come first');
-  // The parent podcast name must be on the row — that is what makes one list
-  // work across different podcasts.
-  assert.equal(findAll(rows[0], 'saved-pod')[0].textContent, 'P3 Soul');
-  assert.equal(findAll(rows[1], 'saved-pod')[0].textContent, 'P3 Dokumentär');
+  assert.equal(rows.length, 1, 'only the matching podcast\'s episode must be listed');
+  assert.equal(findAll(rows[0], 'card-title')[0].textContent, 'Ett');
+  assert.equal(cfg.subtitle, 'P3 Dokumentär · 1 sparade',
+    'the card must name the podcast it is scoped to');
+});
+
+test('WS131: the home saved view groups the episodes per podcast', () => {
+  // OWNER (the tester): "group the card per podcast." The global view (the
+  // heading's bookmark, no pod) groups; the group title names the show once.
+  const w = makeViewWorld(TWO_SAVED);
+  w.openSavedEpisodesCard();
+  const cfg = w.getLastCard();
+  const body = w._doc.createElement('div');
+  cfg.buildBody(body, () => {}, w._doc.createElement('div'));
+  assert.equal(cfg.title, 'Sparade avsnitt');
+  const groups = findAll(body, 'saved-group');
+  assert.equal(groups.length, 2, 'one group per podcast');
+  const titles = findAll(body, 'saved-group-title').map((t) => t.textContent);
+  assert.deepEqual(titles, ['P3 Soul', 'P3 Dokumentär'],
+    'groups follow their newest save -- the most recent one first');
+  assert.equal(findAll(body, 'saved-row').length, 2, 'every saved episode still appears');
+  assert.equal(findAll(groups[0], 'saved-row').length, 1,
+    'each group holds only its own podcast\'s episodes');
+  assert.equal(findAll(groups[0], 'card-title')[0].textContent, 'Två');
+  assert.equal(findAll(groups[1], 'card-title')[0].textContent, 'Ett');
+});
+
+test('WS131: the PODDAR heading carries the global saved-view bookmark', () => {
+  // OWNER (the tester): the saved filter button "attached as marked with a
+  // handwritten red sign" -- the right of the PODDAR heading, left of the
+  // update bolt. No pod, so it is the all-podcasts view.
+  const fn = grab('buildPodcastSectionHeading');
+  assert.match(fn, /buildSavedEpisodesButton\(null\)/,
+    'the heading must carry the global saved-view button');
+  assert.match(fn, /class: 'podcast-section-actions'/,
+    'the bookmark and the update bolt share the heading\'s action row');
 });
 
 test('WS114 14: the saved view de-duplicates on read', () => {

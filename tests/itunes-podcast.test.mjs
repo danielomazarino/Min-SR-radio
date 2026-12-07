@@ -5003,12 +5003,20 @@ test('WS68: the home freshness button renders a bolt and opens its card', () => 
   const heading = makeFn('buildPodcastSectionHeading', {
     el: makeNode,
     openFreshnessCard: () => { cardOpens += 1; },
+    // WS131: the heading now also carries the global saved-view bookmark; the
+    // bolt is unchanged, so the property this test protects still holds.
+    buildSavedEpisodesButton: () => makeNode('button', { class: 'pod-saved-btn' }),
   })('Poddar');
 
-  assert.equal(buildCalls, 4, 'the extracted heading must build a wrapper, title, button, and icon');
+  assert.equal(buildCalls, 6,
+    'the extracted heading must build a wrapper, title, actions row, saved button, fresh button, and icon');
   assert.equal(heading.attrs.class, 'podcast-section-heading');
   assert.equal(heading.children[0].attrs.text, 'Poddar');
-  const button = heading.children[1];
+  const actions = heading.children[1];
+  assert.equal(actions.attrs.class, 'podcast-section-actions');
+  assert.equal(actions.children[0].attrs.class, 'pod-saved-btn',
+    'the saved-view bookmark sits in the heading action row');
+  const button = actions.children[1];
   assert.equal(button.tag, 'button');
   assert.equal(button.attrs.class, 'fresh-btn');
   assert.equal(button.attrs['aria-label'], 'Podcastuppdatering');
