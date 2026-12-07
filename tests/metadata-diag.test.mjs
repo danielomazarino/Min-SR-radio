@@ -5331,7 +5331,8 @@ test('WS26 Part 3: a failed episode lookup leaves the POLLED timeline intact', a
   // ---------------------------------------------------------------------
   const driveRunner = new Function('deps', `
     const { nowPlaying, state, audioEl, scheduleCache, localDateStr, localDateStrOffset,
-            paintNowPlaying, repaintExpandPanel, pickByPosition, playheadWallMs,
+            paintNowPlaying, repaintExpandPanel, resolveMetadataForPosition,
+            pickByPosition, playheadWallMs,
             episodeTracksById, hmsToSec, SEEK_TRACKS_DEBOUNCE_MS, NOW_PLAYING_TIMELINE_MAX,
             metaDiagTrackSource,
             log } = deps;
@@ -5390,6 +5391,11 @@ test('WS26 Part 3: a failed episode lookup leaves the POLLED timeline intact', a
       localDateStrOffset: () => '2026-09-28',
       paintNowPlaying: () => log.calls.push('paint'),
       repaintExpandPanel: () => log.calls.push('repaint'),
+      // WS125: the merge must ask the ONE resolver for the cover. The seek's
+      // own resolveMetadataForPosition ran before these tracks arrived, so
+      // without this call the cover waits for the next 45 s poll (the owner
+      // measured ~50-60 s). Recorded in `calls` so the order is pinned too.
+      resolveMetadataForPosition: () => log.calls.push('resolve'),
       pickByPosition: (arr, at) => arr.find((e) => e.startMs <= at && at < e.stopMs) || null,
       playheadWallMs: () => 3000,
       episodeTracksById: new Map(),
@@ -5430,8 +5436,13 @@ test('WS26 Part 3: a failed episode lookup leaves the POLLED timeline intact', a
     'a polled entry must not be duplicated by the merge');
   assert.ok(positive.nowPlaying.timeline.every((e, i, a) => i === 0 || a[i - 1].startMs <= e.startMs),
     'the merged timeline must be sorted by start time, or the selector breaks');
-  assert.deepEqual(positive.log.calls, ['paint', 'repaint'],
-    'a successful merge must repaint through the normal path, not reach into the header');
+  // WS125 RESTATEMENT (AGENTS.md §7b, SUPERSEDED): the property is the same
+  // (a successful merge repaints through the normal path) and is now STRONGER
+  // -- the merge must ALSO ask the resolver for the cover, because the seek's
+  // resolver ran before these tracks arrived. Removing the third call leaves
+  // the owner's ~50-60 s placeholder, so this order is load-bearing.
+  assert.deepEqual(positive.log.calls, ['paint', 'repaint', 'resolve'],
+    'a successful merge must repaint AND resolve the cover through the normal path');
   // The relative times must become ABSOLUTE wall-clock, so the existing
   // selector works unchanged. Asserted BY TITLE, not by index -- the merge
   // re-sorts, so index 2 is not necessarily the first SR track. Track "Historic 0"
