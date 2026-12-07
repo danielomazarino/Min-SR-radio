@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '77b4856';
+  const APP_BUILD = '1075d16';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -13525,14 +13525,21 @@ function seekMeasureRecordText() {
   function buildPodcastSectionHeading(title) {
     return el('div', { class: 'podcast-section-heading' },
       el('h2', { class: 'section-title', text: title }),
-      el('button', {
-        class: 'fresh-btn', type: 'button',
-        'aria-label': 'Podcastuppdatering',
-        onclick: () => openFreshnessCard(),
-      }, el('span', {
-        class: 'fresh-btn-icon',
-        html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M13.2 2.5 5.7 13.1h5.1l-.8 8.4 8.3-11.2h-5.1l.8-7.8z"/></svg>',
-      })));
+      // ---- WS131 (owner, 2026-12-07): THE GLOBAL SAVED VIEW, AT THE HEADING ----
+      // OWNER (the tester): the saved podcast episodes filter button "attached
+      // as marked with a handwritten red sign" -- the empty spot at the right
+      // of the PODDAR heading, left of the update bolt. No pod is passed, so
+      // the card is the ALL-podcasts view (grouped per podcast).
+      el('div', { class: 'podcast-section-actions' },
+        buildSavedEpisodesButton(null),
+        el('button', {
+          class: 'fresh-btn', type: 'button',
+          'aria-label': 'Podcastuppdatering',
+          onclick: () => openFreshnessCard(),
+        }, el('span', {
+          class: 'fresh-btn-icon',
+          html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M13.2 2.5 5.7 13.1h5.1l-.8 8.4 8.3-11.2h-5.1l.8-7.8z"/></svg>',
+        }))));
   }
 
   /** The rows of the WS67 card. Split out so it can be reasoned about alone. */
@@ -15273,62 +15280,112 @@ function seekMeasureRecordText() {
    * already present. The list is additionally de-duplicated on read here, so a
    * hand-edited or older store cannot produce two rows for one episode.
    *
-   * `pod` is the podcast the button was pressed on. It is used ONLY for the
-   * card's title when the list is empty, so the empty state can name the show
-   * the user came from. The list itself is global -- "across different
-   * podcasts" -- and is never filtered by `pod`.
+   * `pod` is the podcast the button was pressed on. WS131 (owner, 2026-12-07):
+   * with a pod the view is THAT podcast's episodes -- the bookmark in the
+   * podcast card's header; without one it is the all-podcasts view from the
+   * home's PODDAR heading, grouped per podcast. The store is unchanged: the
+   * filter is a read of the same list, so no save can ever be lost by it.
    */
+  /**
+   * WS131: the saved view's SCOPE.
+   *
+   * With a pod -- the bookmark in a podcast card's header -- only that
+   * podcast's episodes. Without one -- the bookmark on the home's PODDAR
+   * heading -- all of them, grouped per podcast by groupSavedByPodcast().
+   *
+   * The match is provider-explicit and id-first. A snapshot saved from a
+   * context where the parent id was unknown carries no id, so the name is the
+   * fallback -- the same graceful degradation the store's snapshot rule uses.
+   */
+  function savedEpisodesForPod(pod, list) {
+    if (!pod) return list;
+    const provider = pod.provider === 'itunes' ? 'itunes' : 'sr';
+    return list.filter((e) => {
+      if ((e.provider === 'itunes' ? 'itunes' : 'sr') !== provider) return false;
+      if (Number.isInteger(e.podcastId) && Number.isInteger(pod.id)) {
+        return e.podcastId === pod.id;
+      }
+      return Boolean(e.podcastName && pod.name && e.podcastName === pod.name);
+    });
+  }
+
+  /**
+   * WS131: the global view's groups, in the order their newest save appears.
+   * The input is already sorted newest-saved-first, so a Map's insertion order
+   * is the group order -- no second sort, no second definition of "newest".
+   */
+  function groupSavedByPodcast(list) {
+    const groups = new Map();
+    for (const e of list) {
+      const provider = e.provider === 'itunes' ? 'itunes' : 'sr';
+      const key = Number.isInteger(e.podcastId)
+        ? `${provider}:${e.podcastId}`
+        : `${provider}:name:${String(e.podcastName || '').toLowerCase()}`;
+      if (!groups.has(key)) groups.set(key, { name: e.podcastName || 'Podd', items: [] });
+      groups.get(key).items.push(e);
+    }
+    return [...groups.values()];
+  }
+
   function openSavedEpisodesCard(pod) {
     // De-duplicate on read. `seen` is keyed on the same stable key the store
     // uses, so this cannot merge two genuinely different episodes.
-    const seen = new Set();
-    const saved = loadSavedEpisodes().filter((e) => {
-      if (seen.has(e.key)) return false;
-      seen.add(e.key);
-      return true;
-    });
-    // Newest saved first: the most recently bookmarked episode is the one the
-    // user is most likely to want. `savedAt` is written once, on save.
-    saved.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
-
+    const dedupeSorted = () => {
+      const seen = new Set();
+      return loadSavedEpisodes()
+        .filter((e) => {
+          if (seen.has(e.key)) return false;
+          seen.add(e.key);
+          return true;
+        })
+        // Newest saved first: the most recently bookmarked episode is the one
+        // the user is most likely to want. `savedAt` is written once, on save.
+        .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+    };
+    const saved = savedEpisodesForPod(pod, dedupeSorted());
+    const countLabel = saved.length ? `${saved.length} sparade` : 'Inga sparade';
     openContextCard({
       title: 'Sparade avsnitt',
-      subtitle: saved.length ? `${saved.length} sparade` : 'Inga sparade',
-      image: null,
+      // The per-podcast card names its podcast; the global one is the all view.
+      subtitle: pod ? `${pod.name || 'Podd'} · ${countLabel}` : countLabel,
+      image: pod && pod.image ? pod.image : null,
       buildBody: (body, close) => {
-        if (!saved.length) {
+        const empty = () => {
           // A useful empty state, not a blank card: it says what the list is
           // for and how to add to it.
+          body.textContent = '';
           body.appendChild(el('div', { class: 'state-msg saved-empty' },
-            el('div', { class: 'saved-empty-title', text: 'Inga sparade avsnitt' }),
+            el('div', { class: 'saved-empty-title', text: pod
+              ? 'Inga sparade avsnitt för den här podden'
+              : 'Inga sparade avsnitt' }),
             el('div', { class: 'saved-empty-hint', text: 'Tryck på bokmärket vid ett avsnitt för att spara det här.' })));
-          return;
-        }
+        };
+        if (!saved.length) { empty(); return; }
         const list = el('div', { class: 'card-list saved-list', role: 'list' });
         const render = () => {
           list.textContent = '';
-          // De-duplicate on read. The Set is hoisted OUT of the filter on
-          // purpose: created inside the callback it would be fresh for every
-          // element and could never reject anything -- a check that cannot
-          // fail, which is the class of defect AGENTS.md §2 warns about.
-          const seenKeys = new Set();
-          const current = loadSavedEpisodes()
-            .filter((e) => {
-              if (seenKeys.has(e.key)) return false;
-              seenKeys.add(e.key);
-              return true;
-            })
-            .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+          // The Set is hoisted OUT of the filter on purpose: created inside
+          // the callback it would be fresh for every element and could never
+          // reject anything -- a check that cannot fail (AGENTS.md §2).
+          const current = savedEpisodesForPod(pod, dedupeSorted());
           if (!current.length) {
             // The last row was just removed: replace the list with the empty
             // state rather than leaving an empty box.
-            body.textContent = '';
-            body.appendChild(el('div', { class: 'state-msg saved-empty' },
-              el('div', { class: 'saved-empty-title', text: 'Inga sparade avsnitt' }),
-              el('div', { class: 'saved-empty-hint', text: 'Tryck på bokmärket vid ett avsnitt för att spara det här.' })));
+            empty();
             return;
           }
-          for (const e of current) list.appendChild(savedRow(e, close, render));
+          if (pod) {
+            for (const e of current) list.appendChild(savedRow(e, close, render));
+            return;
+          }
+          // WS131: the global view groups per podcast; the group title names
+          // the show, so the row no longer repeats it.
+          for (const g of groupSavedByPodcast(current)) {
+            const group = el('div', { class: 'saved-group', role: 'group', 'aria-label': g.name });
+            group.appendChild(el('div', { class: 'saved-group-title', text: g.name }));
+            for (const e of g.items) group.appendChild(savedRow(e, close, render));
+            list.appendChild(group);
+          }
         };
         render();
         body.appendChild(list);
@@ -15358,10 +15415,8 @@ function seekMeasureRecordText() {
     row.appendChild(el('span', { class: 'card-time', text: when || '' }));
     const text = el('span', { class: 'saved-text' });
     text.appendChild(el('span', { class: 'card-title', text: e.title || '' }));
-    // The parent podcast name. When it is unknown the line is omitted rather
-    // than filled with a guess -- the brief asks for graceful handling, and
-    // "no name" is the honest rendering of "no name".
-    if (e.podcastName) text.appendChild(el('span', { class: 'saved-pod', text: e.podcastName }));
+    // WS131: the podcast name is no longer repeated on every row -- the global
+    // view's group title and the per-podcast card's subtitle name it once.
     row.appendChild(text);
     if (dur) row.appendChild(el('span', { class: 'card-state', text: dur }));
 
