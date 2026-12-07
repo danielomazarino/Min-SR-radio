@@ -11069,6 +11069,12 @@ function seekMeasureRecordText() {
     surface, { onExpand, onMinimize, stickDrag = true, expandDuringDrag = true }
   ) {
     let startY = 0, startX = 0, dragging = false, axis = null, t0 = 0;
+    // WS124: the bottom strip is the iOS home-indicator gesture area. A swipe
+    // up there opens the app switcher; the player must not treat it as a drag.
+    let ignored = false;
+    // Whether the expand panel was already open when this gesture started.
+    // A cancelled gesture must return to THAT mode, not to a half-open panel.
+    let hadPanel = false;
     const THRESHOLD = 0.22; // 22 % of viewport height commits the gesture
     const FLICK_MS = 260;
 
@@ -11090,6 +11096,15 @@ function seekMeasureRecordText() {
     // at the end of this function.
     const onTouchStart = (e) => {
       if (e.touches.length !== 1) return;
+      // WS124: ignore touches in the home-indicator strip. The safe-area inset
+      // is the measured height of that strip; +8px is the player's own bottom
+      // padding, so this cannot swallow a swipe that starts on player content.
+      const safeBottom = parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom'),
+      ) || 0;
+      ignored = e.touches[0].clientY >= window.innerHeight - (safeBottom + 8);
+      if (ignored) return;
+      hadPanel = Boolean(surface.querySelector('.player-expand'));
       startY = e.touches[0].clientY;
       startX = e.touches[0].clientX;
       t0 = Date.now();
@@ -11097,6 +11112,7 @@ function seekMeasureRecordText() {
     };
 
     const onTouchMove = (e) => {
+      if (ignored) return;
       if (e.touches.length !== 1) return;
       const dy = e.touches[0].clientY - startY;
       const dx = e.touches[0].clientX - startX;
@@ -11137,6 +11153,22 @@ function seekMeasureRecordText() {
       }
     };
 
+    // WS124: a cancelled gesture (the system took the touch — e.g. the app
+    // switcher) must restore the mode the player was in, not leave the panel
+    // the drag created half-open. `hadPanel` is captured at touchstart.
+    const restorePanelAfterCancel = () => {
+      const panel = surface.querySelector('.player-expand');
+      if (!panel) return;
+      if (hadPanel) {
+        // It was already open: keep it open at its settled (CSS) height.
+        panel.style.height = '';
+      } else {
+        // The drag created it: fold it away, back to the closed player.
+        panel.remove();
+        setExpandOpen(false);
+      }
+    };
+
     const finish = (e) => {
       // STRANDING FIX (WS4) part 1: `finish()` used to open with
       // `if (axis !== 'y') return;`. If iOS never delivered `touchend` — or a
@@ -11145,8 +11177,14 @@ function seekMeasureRecordText() {
       // back. The gesture is over by the time ANY terminal event arrives, so
       // the reset now runs unconditionally, BEFORE the axis check.
       releaseDragStyles();
+      // WS124: a touch that started in the home-indicator strip never began a
+      // gesture; there is nothing to commit or spring back.
+      if (ignored) { ignored = false; return; }
       if (axis !== 'y') return;
       axis = null;
+      // WS124: a cancelled drag restores the pre-gesture panel state. The
+      // normal touchend path below keeps its existing commit/spring-back.
+      if (e && e.type === 'touchcancel') { restorePanelAfterCancel(); return; }
       const dy = e.changedTouches?.[0] ? e.changedTouches[0].clientY - startY : 0;
       const flick = Date.now() - t0 < 260 && Math.abs(dy) > 40;
       const panel = surface.querySelector('.player-expand');
@@ -11195,9 +11233,23 @@ function seekMeasureRecordText() {
     // terminal signals are bound on the WINDOW (not the surface) so they fire
     // even when the finger has left the element entirely, and they reuse
     // releaseDragStyles() so there is exactly one reset implementation.
-    const onPointerCancel = () => { releaseDragStyles(); axis = null; };
-    const onHidden = () => { if (document.hidden) { releaseDragStyles(); axis = null; } };
-    const onBlur = () => { releaseDragStyles(); axis = null; };
+    const onPointerCancel = () => {
+      releaseDragStyles();
+      if (axis === 'y') restorePanelAfterCancel();
+      axis = null;
+    };
+    const onHidden = () => {
+      if (document.hidden) {
+        releaseDragStyles();
+        if (axis === 'y') restorePanelAfterCancel();
+        axis = null;
+      }
+    };
+    const onBlur = () => {
+      releaseDragStyles();
+      if (axis === 'y') restorePanelAfterCancel();
+      axis = null;
+    };
     // SINGLETON $player on every render, and each call added four more touch
     // listeners with no matching removal — so they accumulated for the life of
     // the page and one swipe could be handled by several stacked handlers.
