@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '2b3d08b';
+  const APP_BUILD = '679b3ff';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -1966,7 +1966,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     if (item.audioUrl) return Promise.resolve(item.audioUrl);
     if (item._audioPromise) return item._audioPromise;
     const f = fetchFn || fetch;
-    item._audioPromise = (async () => {
+    const p = (async () => {
       if (!item.audioDbId) return null;
       const hits = [];
       const seen = new Set();
@@ -1994,7 +1994,19 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       }
       return url;
     })().catch(() => null);
-    return item._audioPromise;
+    item._audioPromise = p;
+    // ---- WS127: A MISS IS NOT CACHED FOR THE SESSION ----
+    // The newest article can be absent from SR's search index for a while
+    // (MEASURED 2026-12-07: the 14:03 article was still unsearchable at 14:16,
+    // while the older flashes resolved). The old code cached the null promise,
+    // so every later tap reused the miss and the newest flash could not play
+    // until a full reload. A HIT still caches on `item.audioUrl`, and an
+    // in-flight lookup is still shared; only a resolved null releases the
+    // promise so the next tap can retry once the index catches up.
+    p.then((url) => {
+      if (!url && item._audioPromise === p) item._audioPromise = null;
+    });
+    return p;
   }
 
   async function fetchNewsFlashes(count) {
@@ -11590,9 +11602,19 @@ function seekMeasureRecordText() {
   }
 
   async function playNews(item) {
+    // ---- WS127 (owner, 2026-12-07): TAP PLAYS; THE READER IS LONG-PRESS ----
+    // OWNER: the newest flash "doesn't play as all other flashes i tried, but
+    // opens the card i was thinking could be on longpress instead."
+    //
+    // MEASURED: the newest article can be missing from SR's search index for a
+    // while (the 14:03 article was still unsearchable at 14:16, while the older
+    // flashes resolved), so resolveNewsAudio() returned null. The old fallback
+    // then opened the article reader -- so the SAME tap meant "play" or "open
+    // the card" depending on index lag. The reader is now the long-press action
+    // (see renderNews); the tap either plays or says the clip is unavailable.
     if (!item.audioDbId) {
-      // Text flash → open the in-app article reader
-      openArticle(item);
+      // A text flash has no clip to play. Its article is the long-press action.
+      showToast('Klippet är inte tillgängligt.');
       return;
     }
     try {
@@ -11603,7 +11625,6 @@ function seekMeasureRecordText() {
         const url = await resolveNewsAudio(item);
         if (!url) {
           showToast('Klippet är inte tillgängligt.');
-          openArticle(item);
           return;
         }
       }
@@ -12357,11 +12378,20 @@ function seekMeasureRecordText() {
           'data-stream-key': `episode:${item.id}`,
           'data-stream-title': item.title,
           'aria-pressed': 'false',
+          // WS127: the label describes the TAP (play, or say unavailable); the
+          // article is the long-press action below, so it is no longer the
+          // button's primary action.
           'aria-label': hasAudio
             ? `Spela nyhetssändning: ${item.title}`
-            : `Öppna artikel: ${item.title}`,
+            : `Nyhet: ${item.title}`,
           onclick: () => playNews(item),
         });
+        // WS127 (owner, 2026-12-07): THE ARTICLE READER IS LONG-PRESS.
+        // The newest article can lag in SR's search index, and the old tap
+        // fallback opened the reader instead of playing -- the owner's report.
+        // One gesture now means one thing: tap = play (or "not available"),
+        // hold = read the article. Same pattern as the episode cards (R7).
+        addLongPress(btn, () => openArticle(item));
         if (item.imageUrl) {
           btn.appendChild(el('img', {
             class: 'news-thumb', src: item.imageUrl, alt: '',
@@ -13254,9 +13284,44 @@ function seekMeasureRecordText() {
     let startX = 0, startY = 0;
     const CANCEL_MOVE = 10;
     const HOLD_MS = 500;
+    // ---- WS127: A LONG-PRESS IS NOT A TAP ----
+    // The browser still dispatches a click on touchend after onLongPress(), so
+    // the row's tap action fired behind the card that had just opened (the
+    // news reader started a clip, the episode rows played). Suppress exactly
+    // that one click. The listener is on the DOCUMENT in the CAPTURE phase: a
+    // listener on the node itself runs after the node's own onclick
+    // (registration order at the target), which is too late.
+    let suppressClick = false;
+    let suppressTimer = null;
+    const swallowClick = (e) => {
+      if (!suppressClick) return;
+      suppressClick = false;
+      if (suppressTimer) { clearTimeout(suppressTimer); suppressTimer = null; }
+      e.preventDefault();
+      e.stopPropagation();
+      document.removeEventListener('click', swallowClick, true);
+    };
     const start = (x, y) => {
+      // A new gesture cancels a pending suppression from the previous one, so
+      // the next real tap is never swallowed.
+      if (suppressClick) {
+        suppressClick = false;
+        if (suppressTimer) { clearTimeout(suppressTimer); suppressTimer = null; }
+        document.removeEventListener('click', swallowClick, true);
+      }
       startX = x; startY = y;
-      timer = setTimeout(() => { timer = null; onLongPress(); }, HOLD_MS);
+      timer = setTimeout(() => {
+        timer = null;
+        suppressClick = true;
+        document.addEventListener('click', swallowClick, true);
+        if (suppressTimer) clearTimeout(suppressTimer);
+        suppressTimer = setTimeout(() => {
+          suppressClick = false;
+          suppressTimer = null;
+          document.removeEventListener('click', swallowClick, true);
+        }, 800);
+        onLongPress();
+      }, HOLD_MS);
     };
     const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
     node.addEventListener('touchstart', (e) => {
