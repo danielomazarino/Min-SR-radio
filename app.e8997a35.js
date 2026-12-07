@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '1075d16';
+  const APP_BUILD = '68614f9';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -1419,6 +1419,16 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // use and is stated rather than hidden.
   const SAVED_EPISODES_MAX = 200;
 
+  // ---- WS132 (owner, 2026-12-07): THE BOOKMARK SHOWS THE SAVED STATE ----
+  // Every mounted saved-view button (the PODDAR heading's global one and each
+  // podcast card's header one) registers its paint here. A save or a remove
+  // re-paints them all, so an OPEN card's header cannot go stale -- the state
+  // the owner sees is the store, not a value captured when the card opened.
+  const savedButtonPaints = new Set();
+  function notifySavedButtons() {
+    for (const paint of [...savedButtonPaints]) paint();
+  }
+
   /**
    * The stable storage key for one episode.
    *
@@ -1486,6 +1496,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     if (idx >= 0) {
       list.splice(idx, 1);
       saveSavedEpisodes(list);
+      notifySavedButtons();
       return false;
     }
     if (list.length >= SAVED_EPISODES_MAX) {
@@ -1512,6 +1523,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
       savedAt: Date.now(),
     });
     saveSavedEpisodes(list);
+    notifySavedButtons();
     return true;
   }
 
@@ -1521,6 +1533,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     const next = list.filter((e) => e.key !== key);
     if (next.length === list.length) return false;
     saveSavedEpisodes(next);
+    notifySavedButtons();
     return true;
   }
 
@@ -14555,8 +14568,29 @@ function seekMeasureRecordText() {
       class: 'pod-saved-btn', type: 'button',
       'aria-label': 'Sparade avsnitt',
       title: 'Sparade avsnitt',
-      html: BOOKMARK_OUTLINE_SVG,
     });
+    // ---- WS132 (owner, 2026-12-07): FILLED WHEN ITS SCOPE HAS SAVED ----
+    // OWNER: "for users haved saved episodes the icon should be filled, and the
+    // same for podcasts where there are saved episodes the filter card should
+    // be filled, and for pidcasts with no saved episodes they need to be
+    // nonfilled." The global button (no pod) asks the whole store; a podcast
+    // card's asks its own pod through the SAME filter the card uses, so the
+    // icon and the list can never disagree. notifySavedButtons() re-runs this
+    // after every save/remove, so an open card's header cannot go stale.
+    const paint = (initial) => {
+      if (!initial && !btn.isConnected) {
+        // The surface that owned this button is gone; stop paying for it.
+        savedButtonPaints.delete(paint);
+        return;
+      }
+      const list = loadSavedEpisodes();
+      const filled = pod ? savedEpisodesForPod(pod, list).length > 0 : list.length > 0;
+      btn.innerHTML = filled ? BOOKMARK_FILLED_SVG : BOOKMARK_OUTLINE_SVG;
+      btn.classList.toggle('active', filled);
+      btn.setAttribute('aria-pressed', String(filled));
+    };
+    paint(true);
+    savedButtonPaints.add(paint);
     btn.addEventListener('click', (ev) => {
       ev.stopPropagation();
       ev.preventDefault();
