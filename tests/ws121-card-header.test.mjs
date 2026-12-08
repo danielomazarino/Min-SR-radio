@@ -73,14 +73,43 @@ test('WS121: the star and the share ride in the controls row, left of the close'
 });
 
 test('WS121: the header is a column with a 44px controls row', () => {
-  // There are several `.sheet-header` rules (padding, context-card sticky
-  // offsets); the one under test is the flex container with the column.
+  // WS134 SUPERSEDED (AGENTS.md 7b): WS121 made the BASE `.sheet-header` a
+  // column to stack the card's controls row above its title. Five other sheets
+  // put the title and the ✕ directly in that header, so they all inherited the
+  // column and the close dropped under the heading (owner's screenshot,
+  // 2026-12-08). The column now belongs to the card's own header, which is the
+  // only one with two rows -- the property asserted here, at least as strongly
+  // as before: the card's header must stack.
   const headerRules = [...CSS_RAW.matchAll(/^\.sheet-header\s*\{([^}]*)\}/gm)].map((m) => m[1]);
   assert.ok(headerRules.length, '.sheet-header must exist');
-  assert.ok(headerRules.some((r) => /flex-direction:\s*column/.test(r)),
-    'the header must stack the controls row above the title row');
+  // Several rules target the card header (sticky offset, padding, layout); the
+  // one under test is the layout rule, so look for the column among all of them.
+  const cardRules = [...CSS_RAW.matchAll(/\.sheet\.context-card\s*>\s*\.sheet-header\s*\{([^}]*)\}/g)]
+    .map((m) => m[1]);
+  assert.ok(cardRules.length, 'the card header must have its own rule');
+  assert.ok(cardRules.some((r) => /flex-direction:\s*column/.test(r)),
+    'the card header must stack the controls row above the title row');
   const row = /\.sheet-header-row\s*\{([^}]*)\}/.exec(CSS_RAW);
   assert.ok(row, '.sheet-header-row must exist');
   assert.match(row[1], /min-height:\s*44px/);
   assert.match(CSS_RAW, /\.card-title-block\s*\{/);
+});
+
+test('WS134: the plain sheet header is a ROW, so the close stays beside the title', () => {
+  // The owner's screenshot: "Fortsätt spela" with the ✕ on its own line under
+  // the heading. The regression is a base `.sheet-header` that stacks, so this
+  // asserts the row and the right-hand placement that the five simple sheets
+  // (resume, sleep, Info, About, settings) rely on. It fails on the WS121 CSS.
+  const headerRules = [...CSS_RAW.matchAll(/^\.sheet-header\s*\{([^}]*)\}/gm)].map((m) => m[1]);
+  assert.ok(headerRules.length, '.sheet-header must exist');
+  // One of the `.sheet-header` rules is the flex container; the others only add
+  // padding or a sticky offset. Assert on the container itself.
+  const layout = headerRules.filter((r) => /display:\s*flex/.test(r));
+  assert.strictEqual(layout.length, 1, 'exactly one .sheet-header rule lays out the row');
+  assert.ok(!/flex-direction:\s*column/.test(layout[0]),
+    'the base sheet header must not stack the title and the close');
+  assert.match(layout[0], /justify-content:\s*space-between/,
+    'the close must sit at the far end of the title line');
+  assert.match(layout[0], /align-items:\s*center/,
+    'the close must be vertically level with the title');
 });

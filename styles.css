@@ -3300,6 +3300,11 @@ body.player-gesture-lock {
    + a bottom rule, so rows scrolling underneath read as "underneath" instead of
    colliding with the text. */
 .sheet.context-card > .sheet-header {
+  /* WS121/WS134: the ONE header with two rows — the controls row, then the
+     full-width title block. Every other sheet's header is a single row. */
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
   padding-top: 4px;
   box-shadow: 0 1px 0 var(--border);
 }
@@ -3953,11 +3958,27 @@ body.player-gesture-lock {
   margin: 0 auto;
 }
 
+/* ---- WS134 (owner, 2026-12-08): the close is back on the title's line ----
+ * OWNER, from a screenshot of "Fortsätt spela": "move the close button back to
+ * its correct location". The ✕ had dropped onto its own line UNDER the heading.
+ *
+ * CAUSE, not a guess: WS121 made this rule a column so the tablå card could
+ * stack a controls row above a full-width title. Five sheets put the title and
+ * the ✕ directly in `.sheet-header` (Fortsätt spela, Viloläge, Info och
+ * anpassningar, Min Radio, Test och felsökning), so all five inherited the
+ * column. The owner saw one of them; the other four were the same defect.
+ *
+ * MEASURED on the live settings sheet before this change: title at y=154,
+ * ✕ at y=181.5 and x=30 — 27.5px below the title and left-aligned, where it
+ * belongs level with it on the right.
+ *
+ * So the ROW is the base layout again, and the ONE header that genuinely has
+ * two rows keeps the column through `.sheet.context-card > .sheet-header`.
+ */
 .sheet-header {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
+  align-items: center;
+  justify-content: space-between;
   margin-bottom: 6px;
 }
 
