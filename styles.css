@@ -3510,6 +3510,69 @@ body.player-gesture-lock {
 .card-row:last-child { border-bottom: none; }
 .card-row:disabled { cursor: default; opacity: 0.55; }
 
+/* ---------- WS137 (owner, 2026-12-08): playlists ----------
+ * The owner: "Same icon and filled if playlists exists for the show and empty
+ * non clickable if no playlist", placed "left of current icons with the same
+ * distance between them if multiple for app design and consistency".
+ *
+ * The control is the SAME 44px icon-button family as the star, the bookmark and
+ * the share mark: same box, same 22px glyph, same baseline, so it adds no height
+ * to the header. Its colour follows the app's active rule (accent = there is a
+ * playlist), and the empty state is disabled AND dimmed — the glyph alone is not
+ * enough to say "not clickable" at a glance. */
+.playlist-btn {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  align-self: center;
+  border-radius: 50%;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.playlist-btn svg { display: block; width: 22px; height: 22px; }
+.playlist-btn.active { color: var(--accent); }
+.playlist-btn:not(:disabled):active { opacity: 0.6; }
+.playlist-btn:disabled { opacity: 0.35; cursor: default; }
+
+/* The card itself: one group per programme on the channel card, one unlabelled
+   group on the programme card. Rows are not buttons — a song has nowhere to go
+   in this app, and a row that looks tappable but does nothing is worse than a
+   plain row. */
+.playlist-group + .playlist-group { margin-top: 10px; }
+.playlist-group-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 10px 0 4px;
+}
+.playlist-row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14.5px;
+  min-height: 38px;
+}
+.playlist-row:last-child { border-bottom: none; }
+.playlist-time {
+  flex: none;
+  width: 42px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  font-size: 13.5px;
+}
+.playlist-song { min-width: 0; }
+.playlist-artist { color: var(--text-secondary); }
+
 /* ---------- WS67: the podcast-freshness card ----------
  *
  * Deliberately built on the SAME measurements as `.card-row` (44px min target,
@@ -4837,6 +4900,28 @@ body.player-gesture-lock {
 }
 .pod-share-btn:active { opacity: 0.6; }
 .pod-share-btn svg { display: block; width: 22px; height: 22px; }
+
+/* ---- WS137: the air between the header icons is the same everywhere ----
+ * OWNER: "the icon positioning left of current icons with the same distance
+ * between them if multiple for app design and consistency."
+ *
+ * Equal BUTTON gaps never give equal AIR, because the glyphs are different
+ * widths inside their boxes. MEASURED at 500px, before these rules:
+ *
+ *   channel card   playlist→star 33.6px   star→close 26.8px
+ *   programme card playlist→share 35.5    share→save 39.5    save→close 18.7
+ *
+ * 26.8px is the air WS135 established (and the back arrow leaves 26.7px before
+ * the artwork), so every pair is brought to it. The shifts are derived from the
+ * measured ink insets, not tuned by eye:
+ *   star  box 44, ink 18.4  → needs -6.8 left
+ *   share box 44, ink 14.6  → needs -8.7 left, -6.7 right
+ *   save  box 32, ink 10.5  → needs +8.1 right
+ * Scoped to `.has-playlist` because the podcast card shares the star's class and
+ * keeps the spacing WS135 measured for it. */
+.sheet-header-row.has-playlist .pod-star-btn { margin-left: -6.8px; }
+.sheet-header-row.has-playlist .pod-share-btn { margin-left: -8.7px; margin-right: -6.7px; }
+.sheet-header-row.has-playlist .epi-bookmark-btn { margin-right: 8.1px; }
 
 /* ---------- WS84: episode info card body ---------- */
 .epi-info { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 12px; }
