@@ -2408,6 +2408,14 @@ body.player-gesture-lock {
    Kept in ONE rule with the colour for the reason the quality-pill comment
    gives: a second block would split the styling for any reader or guard that
    scans from the first occurrence. */
+/* ---- WS136 (owner, 2026-12-08): the flash player's skip pair SHARES this
+ * look, and the class list is deliberately in this order. The rounded rectangle
+ * is this app's mark for "jump to another item" — the DVR row uses it for a
+ * programme, the flash player for a flash — so the flash pair must not grow a
+ * second copy of it that can drift. `.dvr-program-btn` stays on its own line
+ * because the WS73/76/78/80/81/97 guards locate this rule by that exact line
+ * start; the declarations are the same ones those guards already protect. */
+.flash-skip-btn,
 .dvr-program-btn {
   /* ---- WS80 (owner, 2026-10-09): the skip glyph is the ACCENT, like its box ----
    * OWNER: "the skip button icons are a bit high and left adjusted."
@@ -2456,6 +2464,7 @@ body.player-gesture-lock {
    * the WS78 "every point inside the rect is clickable" property still holds. */
   position: relative;
 }
+.flash-skip-btn::before,
 .dvr-program-btn::before {
   content: '';
   position: absolute;
@@ -2474,8 +2483,21 @@ body.player-gesture-lock {
    = 13.9px with 8.7px clearance, so the glyph-to-box relationship reads the same
    as the ±15 s glyph-to-circle one. Without an explicit size the button inherits
    `.player-btn svg { 22px }`, which is why the two pairs disagreed. */
+.flash-skip-btn svg,
 .dvr-program-btn svg { position: relative; width: 24px; height: 24px; }
 .dvr-program-btn[style*="display: none"] { display: none !important; }
+
+/* ---- WS136 (owner, 2026-12-08): the flash player's skip pair ----
+ * The flash player's row is [prev flash][-15 s][play][+15 s][next flash]. The
+ * pair reuses the programme-skip look on purpose: the rounded rectangle is this
+ * app's mark for "jump to another item", the circle for "move inside this one".
+ * A flash player never carries the DVR row, so the two marks never meet there.
+ *
+ * At the ends of the list the button is DISABLED rather than removed: the
+ * transport keeps its shape, and the control stays visible so the owner can see
+ * the feature exists on the very first flash. */
+.flash-skip-btn:disabled { opacity: 0.3; cursor: default; }
+.flash-skip-btn:not(:disabled):active { opacity: 0.6; }
 
 /* ---- WS76 (owner, 2026-10-09): balance the ±15 s gap, and shift it off play ----
  * OWNER: "the +- 15 seconds button are feeling wise to close to the play button.
