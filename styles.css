@@ -4596,9 +4596,26 @@ body.player-gesture-lock {
  * width beyond the 44px it occupies, which is the same slot the star already
  * uses. The star's own rules are untouched.
  *
- * The 6px right margin mirrors the star's, so the gap between the bookmark and
- * the star is the same as the gap between the star and the close button. That
- * is what makes the three read as one row of controls rather than two groups.
+ * WS135 (owner, 2026-12-08) CORRECTS the spacing claim that used to end here.
+ * It said a 6px margin mirroring the star's made the bookmark→star gap equal to
+ * the star→close gap. That is true of the BUTTON BOXES and false of what the
+ * eye sees, because the glyphs are different widths: the bookmark is 12.8px of
+ * ink in its 44px box, the star 18.3px, and the close's 32px circle fills its
+ * box edge to edge.
+ *
+ * OWNER, from a screenshot of the podcast card: "move the saved filter icon to
+ * the right so the number of pixels between icons is the same."
+ *
+ * MEASURED on the live card (500px viewport): bookmark ink 322.6..335.4, star
+ * ink 377.8..396.2, close circle 423..455. The air between the bookmark and the
+ * star was 42.4px against 26.8px between the star and the close — the uneven
+ * spacing in the owner's screenshot.
+ *
+ * The bookmark's box must therefore sit 15.6px closer to the star, which turns
+ * its 6px margin into -9.6px. Both gaps then measure 26.8px, the same air the
+ * back arrow leaves before the artwork (26.7px), so the whole header reads as
+ * one rhythm. The boxes overlap by 1.6px and the glyphs stay 26.8px apart, so
+ * each tap still lands on the mark it is aimed at.
  */
 .pod-saved-btn {
   width: 44px;
@@ -4614,7 +4631,8 @@ body.player-gesture-lock {
   align-items: center;
   justify-content: center;
   padding: 0;
-  margin-right: 6px;
+  /* WS135: -9.6px, not 6px — see the derivation above. */
+  margin-right: -9.6px;
 }
 .pod-saved-btn.active { color: var(--accent); }
 .pod-saved-btn:active { opacity: 0.6; }
