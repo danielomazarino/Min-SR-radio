@@ -2162,6 +2162,103 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     try { location.href = url; } catch { /* ignore */ }
   }
 
+  // ---- WS138 (owner, 2026-12-08): the per-song search links, defined ONCE ----
+  //
+  // OWNER, 2026-12-08 (thread T-01a254e4): "is it possible to fetch the
+  // playlists for radio channels and to have the youtube and spotify search
+  // icon buttons related to the songs?" The playlist card shipped (WS137) with
+  // those buttons explicitly OUT of scope, so a song listed in a playlist had
+  // no way to be looked up at all. This is that missing half.
+  //
+  // The pair has existed in the expanded player since E2 (2026-10-03). These
+  // builders are that same code lifted to module scope, so the player and the
+  // playlist rows cannot drift apart: ONE query rule, ONE set of official
+  // marks, ONE anchor. The player keeps its own stacked container and its
+  // test-pinned order (WS97); everything that could silently search for the
+  // wrong thing is shared.
+  //
+  // Why SEARCH and not a deep link, unchanged since E2: SR's payloads carry no
+  // Spotify id for LIVE tracks, and SR publishes no YouTube id at all. The old
+  // log claimed `spotifyId` exists in ondemand-tracks -- grep found NO such key
+  // anywhere, so that claim is WITHDRAWN and not used. Inventing an id would be
+  // worse than searching. The labels therefore say "Sök" and never promise the
+  // exact track.
+  //
+  // encodeURIComponent, not manual escaping: an artist name with & or / would
+  // otherwise corrupt the query, and this is the class of bug that makes a
+  // link silently wrong rather than visibly broken.
+  //
+  // The owner: "the spotify and youtube icons needs to be the official icons
+  // from the companies." They stay inside an <a> whose aria-label begins
+  // "Sök", so the link still announces itself as a search: a recognisable logo
+  // must not be allowed to imply an exact match the data cannot deliver.
+  const SPOTIFY_GLYPH = 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.59 14.42a.62.62 0 0 1-.86.21c-2.35-1.44-5.3-1.76-8.79-.96a.62.62 0 1 1-.28-1.22c3.81-.87 7.08-.5 9.71 1.11.3.18.39.57.22.86zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.17a.78.78 0 1 1-.45-1.49c3.63-1.1 8.15-.57 11.24 1.33.37.22.48.7.25 1.07zm.11-2.85C14.7 9.06 8.9 8.77 5.7 9.69a.94.94 0 1 1-.54-1.79C8.76 6.86 15.1 7.2 19 9.02c.46.22.64.78.42 1.24a.94.94 0 0 1-1.24.42l-.16-.11z';
+  const YOUTUBE_GLYPH = 'M23.5 6.2a3.02 3.02 0 0 0-2.12-2.14C19.5 3.55 12 3.55 12 3.55s-7.5 0-9.38.51A3.02 3.02 0 0 0 .5 6.2C0 8.07 0 12 0 12s0 3.93.5 5.8a3.02 3.02 0 0 0 2.12 2.14c1.88.51 9.38.51 9.38.51s7.5 0 9.38-.51a3.02 3.02 0 0 0 2.12-2.14C24 15.93 24 12 24 12s0-3.93-.5-5.8zM9.55 15.57V8.43L15.82 12l-6.27 3.57z';
+
+  /** "Artist Title" -- the query both platforms search for. */
+  function songSearchQuery(artist, title) {
+    return [artist, title].filter(Boolean).join(' ').trim();
+  }
+
+  const spotifySearchUrl = (artist, title) => {
+    const q = songSearchQuery(artist, title);
+    if (!q) return null;
+    return `https://open.spotify.com/search/${encodeURIComponent(q)}`;
+  };
+  const youTubeSearchUrl = (artist, title) => {
+    const q = songSearchQuery(artist, title);
+    if (!q) return null;
+    return `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+  };
+
+  /**
+   * The two search targets for one song, YouTube first (the order the owner
+   * asked for: "place the spotify icon under the youtube icon"). Pure data and
+   * no DOM, so the order, the encoding and the empty case are EXECUTED by the
+   * suite instead of asserted on source text.
+   *
+   * Returns [] when there is nothing to search for: a control that cannot work
+   * is worse than an absent one, so the caller renders nothing.
+   */
+  function songSearchTargets(artist, title) {
+    const q = songSearchQuery(artist, title);
+    const youTube = youTubeSearchUrl(artist, title);
+    const spotify = spotifySearchUrl(artist, title);
+    if (!youTube && !spotify) return [];
+    return [
+      youTube ? { platform: 'youtube', href: youTube, label: `Sök "${q}" på YouTube` } : null,
+      spotify ? { platform: 'spotify', href: spotify, label: `Sök "${q}" på Spotify` } : null,
+    ].filter(Boolean);
+  }
+
+  /**
+   * One search icon: an <a> whose `html` ATTRIBUTE is the SVG itself.
+   *
+   * WS53, found by driving the real DOM and NOT by the suite: el() treats
+   * `html` as an attribute (`node.innerHTML = v`) and appends every variadic
+   * child with appendChild. Passing `{ html: '<svg…>' }` as a CHILD therefore
+   * reached appendChild with a plain object and threw "parameter 1 is not of
+   * type 'Node'" -- which took down renderSongView, so the expand panel
+   * rendered nothing at all. 518 green tests could not see it: every E2
+   * assertion was on source text or on the pure URL builders, and the crash
+   * lives in the seam between them.
+   */
+  function buildSongSearchLink({ href, label, platform, className }) {
+    const mark = platform === 'youtube'
+      ? { path: YOUTUBE_GLYPH, tint: '#ff0000' }
+      : { path: SPOTIFY_GLYPH, tint: '#1db954' };
+    return el('a', {
+      class: className, href,
+      'aria-label': label, title: label, style: `--song-tint:${mark.tint}`,
+      // WS128: open from the tap; `target="_blank"` alone did nothing in the
+      // standalone PWA (see openExternalLink).
+      onclick: (e) => { e.preventDefault(); openExternalLink(href); },
+      // Trusted inline SVG: path and tint are module constants, never user
+      // input, which is the same contract the rest of the app relies on.
+      html: `<svg class="song-link-glyph" viewBox="0 0 24 24" fill="${mark.tint}" aria-hidden="true" focusable="false"><path d="${mark.path}"/></svg>`,
+    });
+  }
+
   function formatTime(ms) {
     if (!Number.isFinite(ms)) return '';
     const d = new Date(ms);
@@ -9728,32 +9825,11 @@ function seekMeasureRecordText() {
     // swipe path and by autoFoldExpandPanel.
 
     // ---- E2 (2026-10-03): Spotify + YouTube links in the expanded player. ----
-    //
-    // The brief is explicit about the limitation and it is the whole design
-    // constraint: "exact match can NOT be guaranteed -- document this
-    // limitation." These are therefore SEARCH links, not deep links, and the
-    // labels say "Sök" so the reader is never surprised by a search results
-    // page instead of the song.
-    //
-    // Why search and not a direct link: SR's payloads carry no Spotify id for
-    // LIVE tracks, and SR does not publish YouTube ids at all. The old log
-    // claimed `spotifyId` exists in ondemand-tracks -- grep found NO such key
-    // anywhere in app.js or in the responses, so that claim is WITHDRAWN and
-    // not used. Inventing an id would be worse than searching.
-    //
-    // encodeURIComponent, not manual escaping: an artist name with & or / would
-    // otherwise corrupt the query, and this is the class of bug that makes a
-    // link silently wrong rather than visibly broken.
-    const spotifySearchUrl = (artist, title) => {
-      const q = [artist, title].filter(Boolean).join(' ').trim();
-      if (!q) return null;
-      return `https://open.spotify.com/search/${encodeURIComponent(q)}`;
-    };
-    const youTubeSearchUrl = (artist, title) => {
-      const q = [artist, title].filter(Boolean).join(' ').trim();
-      if (!q) return null;
-      return `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
-    };
+    // WS138 (2026-12-08): the URL builders, the official marks and the anchor
+    // moved to module scope, because the playlist card's rows render the same
+    // pair. See `songSearchTargets` / `buildSongSearchLink` beside
+    // openExternalLink. This function keeps only the player's own stacked
+    // container and its test-pinned order.
 
     // ICONS ONLY, per the brief: "Endast ikoner -- inga stora knappar eller
     // textlabels", "Visuellt diskreta", "UI minimal eftersom funktionen
@@ -9764,44 +9840,7 @@ function seekMeasureRecordText() {
       const spotify = spotifySearchUrl(artist, title);
       const youTube = youTubeSearchUrl(artist, title);
       if (!spotify && !youTube) return null;
-      // ---- E2, second pass (2026-10-03): the OFFICIAL brand marks. ----
-      //
-      // The owner: "the spotify and youtube icons needs to be the official icons
-      // from the companies." The first pass used the letters S and Y precisely
-      // because I judged that shipping the real trademarks would be using marks
-      // the app has no licence for. That was me substituting my own judgement
-      // for the owner's decision -- the same class of error as inventing an
-      // offset. These two glyphs are the standard brand marks, kept at 12 px so
-      // they read as the logos they are.
-      //
-      // They stay inside an <a> whose aria-label begins "Sök", so the link still
-      // announces itself as a search. A recognisable logo must not be allowed to
-      // imply an exact match the data cannot deliver.
-      const SPOTIFY_GLYPH = 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.59 14.42a.62.62 0 0 1-.86.21c-2.35-1.44-5.3-1.76-8.79-.96a.62.62 0 1 1-.28-1.22c3.81-.87 7.08-.5 9.71 1.11.3.18.39.57.22.86zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.17a.78.78 0 1 1-.45-1.49c3.63-1.1 8.15-.57 11.24 1.33.37.22.48.7.25 1.07zm.11-2.85C14.7 9.06 8.9 8.77 5.7 9.69a.94.94 0 1 1-.54-1.79C8.76 6.86 15.1 7.2 19 9.02c.46.22.64.78.42 1.24a.94.94 0 0 1-1.24.42l-.16-.11z';
-      const YOUTUBE_GLYPH = 'M23.5 6.2a3.02 3.02 0 0 0-2.12-2.14C19.5 3.55 12 3.55 12 3.55s-7.5 0-9.38.51A3.02 3.02 0 0 0 .5 6.2C0 8.07 0 12 0 12s0 3.93.5 5.8a3.02 3.02 0 0 0 2.12 2.14c1.88.51 9.38.51 9.38.51s7.5 0 9.38-.51a3.02 3.02 0 0 0 2.12-2.14C24 15.93 24 12 24 12s0-3.93-.5-5.8zM9.55 15.57V8.43L15.82 12l-6.27 3.57z';
-      // The SVG is the `html` ATTRIBUTE of the <a> itself, not a child.
-      //
-      // WS53, found by driving the real DOM and NOT by the suite: el() treats
-      // `html` as an attribute (`node.innerHTML = v`) and appends every variadic
-      // child with appendChild. Passing `{ html: '<svg…>' }` as a CHILD therefore
-      // reached appendChild with a plain object and threw
-      // "parameter 1 is not of type 'Node'" -- which took down renderSongView,
-      // so the expand panel rendered nothing at all. 518 green tests could not
-      // see it: every E2 assertion was on source text or on the pure URL
-      // builders, and the crash lives in the seam between them.
-      //
-      // This is the §14 case exactly -- a state/DOM question the browser answers
-      // and a source-text test cannot.
-      const link = (href, label, glyphPath, tint) => el('a', {
-        class: 'song-link', href,
-        'aria-label': label, title: label, style: `--song-tint:${tint}`,
-        // WS128: open from the tap; `target="_blank"` alone did nothing in the
-        // standalone PWA (see openExternalLink).
-        onclick: (e) => { e.preventDefault(); openExternalLink(href); },
-        // Trusted inline SVG: glyphPath and tint are module constants, never
-        // user input, which is the same contract the rest of the app relies on.
-        html: `<svg class="song-link-glyph" viewBox="0 0 24 24" fill="${tint}" aria-hidden="true" focusable="false"><path d="${glyphPath}"/></svg>`,
-      });
+      const q = songSearchQuery(artist, title);
       // ---- WS97 (owner, 2026-12-05): YOUTUBE FIRST, so SPOTIFY RENDERS UNDER IT ----
       // The owner: "i also think we can place the spotify icon under the youtube
       // icon to get more space for the texts". In a flex column the DOM order IS
@@ -9809,8 +9848,8 @@ function seekMeasureRecordText() {
       // order is load-bearing rather than cosmetic: the stack is what buys the
       // description 36px of width instead of 76px.
       return el('div', { class: 'song-links' },
-        youTube ? link(youTube, `Sök "${[artist, title].filter(Boolean).join(' ').trim()}" på YouTube`, YOUTUBE_GLYPH, '#ff0000') : null,
-        spotify ? link(spotify, `Sök "${[artist, title].filter(Boolean).join(' ').trim()}" på Spotify`, SPOTIFY_GLYPH, '#1db954') : null);
+        youTube ? buildSongSearchLink({ href: youTube, label: `Sök "${q}" på YouTube`, platform: 'youtube', className: 'song-link' }) : null,
+        spotify ? buildSongSearchLink({ href: spotify, label: `Sök "${q}" på Spotify`, platform: 'spotify', className: 'song-link' }) : null);
     };
 
     const buildExpandPanel = () => {
@@ -14478,11 +14517,23 @@ function seekMeasureRecordText() {
             // `ondemand` tracks carry relative times, not wall-clock ones, and
             // an empty 42px column would indent every row of that card.
             const time = clockOf(song.startMs);
+            // ---- WS138 (owner, 2026-12-08): the row's OWN search links. ----
+            // The owner's ask was "youtube and spotify search icon buttons
+            // related to the songs"; WS137 shipped the list without them. The
+            // targets are built from THIS row's artist and title -- never from
+            // nowPlaying -- so a row can only ever search for the song printed
+            // beside it. A row with no title and no artist gets no icons rather
+            // than two links that search for nothing.
+            const targets = songSearchTargets(song.artist, song.title);
             box.appendChild(el('div', { class: 'playlist-row', role: 'listitem' },
               time ? el('span', { class: 'playlist-time', text: time }) : null,
               el('span', { class: 'playlist-song' },
                 el('span', { class: 'playlist-title', text: song.title || '' }),
-                song.artist ? el('span', { class: 'playlist-artist', text: ` — ${song.artist}` }) : null)));
+                song.artist ? el('span', { class: 'playlist-artist', text: ` — ${song.artist}` }) : null),
+              targets.length
+                ? el('div', { class: 'playlist-links' },
+                    ...targets.map((t) => buildSongSearchLink({ ...t, className: 'song-link playlist-link' })))
+                : null));
           }
           list.appendChild(box);
         }

@@ -3541,9 +3541,12 @@ body.player-gesture-lock {
 .playlist-btn:disabled { opacity: 0.35; cursor: default; }
 
 /* The card itself: one group per programme on the channel card, one unlabelled
-   group on the programme card. Rows are not buttons — a song has nowhere to go
-   in this app, and a row that looks tappable but does nothing is worse than a
-   plain row. */
+   group on the programme card.
+   WS138 (owner, 2026-12-08): a row is still NOT a button — tapping the text does
+   nothing — but each row now carries its own two search links (YouTube,
+   Spotify) at the right edge. Those links are the only tappable thing in the
+   row, which keeps "nothing that looks tappable is dead" true: the song text
+   never invites a tap it cannot honour. */
 .playlist-group + .playlist-group { margin-top: 10px; }
 .playlist-group-title {
   font-size: 12.5px;
@@ -3572,6 +3575,28 @@ body.player-gesture-lock {
 }
 .playlist-song { min-width: 0; }
 .playlist-artist { color: var(--text-secondary); }
+
+/* ---- WS138 (owner, 2026-12-08): the row's per-song search links ----
+ * The pair is the same one the expanded player shows, in the same 36px box
+ * (24px mark + 6px padding) from .song-link, so the two surfaces read as one
+ * feature. Side by side rather than stacked: the player stacks them to buy text
+ * width inside a narrow column, and a card row has the width for a row.
+ *
+ * `margin-left: auto` pins the pair to the right edge at every title length --
+ * the E2 rule the owner asked for ("the icons appear for users in the same
+ * position regardless of text length to the left"). `align-self: center` keeps
+ * them on the row's vertical centre while the text keeps its baseline. The 8px
+ * gap is the separator: the owner widened it in the player because a thumb
+ * aiming at one icon must not land on the other.
+ */
+.playlist-links {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  margin-left: auto;
+  align-self: center;
+}
 
 /* ---------- WS67: the podcast-freshness card ----------
  *

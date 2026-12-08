@@ -212,3 +212,42 @@ test('a channel without an SR playlist gets no control at all', () => {
   assert.match(episodeCard, /isItunes \? null : episodeId/,
     'an iTunes episode has no SR playlist, so it must get no icon');
 });
+
+// ---------------------------------------------------------------------------
+// WS138 (owner, 2026-12-08): the row's own YouTube / Spotify search links.
+//
+// The owner asked at T-01a254e4 for "youtube and spotify search icon buttons
+// related to the songs". WS137 shipped the playlist list with those buttons out
+// of scope, so the requirement is restored here. The DATA is executed in
+// itunes-podcast.test.mjs (`songSearchTargets`); what is checked here is the
+// wiring that decides WHICH song a row's icons search for -- the failure that
+// would actually matter, because borrowing the playhead's song would produce
+// two icons that look right and search for something else.
+// ---------------------------------------------------------------------------
+
+test('WS138: each playlist row builds its links from ITS OWN song', () => {
+  const src = grab('openPlaylistCard');
+  const loopAt = src.indexOf('for (const song of group.songs)');
+  const targetsAt = src.indexOf('songSearchTargets(song.artist, song.title)');
+  const rowAt = src.indexOf("class: 'playlist-row'");
+  assert.ok(loopAt !== -1, 'the rows must still come from the group');
+  assert.ok(targetsAt > loopAt, 'the links must be built inside the row loop');
+  assert.ok(rowAt > targetsAt, 'the targets must exist before the row is appended');
+  assert.match(src, /className: 'song-link playlist-link'/,
+    'the row icons must reuse the app-wide 36px link box');
+  assert.doesNotMatch(src, /nowPlaying|resolvePlayheadMeta|state\.current/,
+    'a row must never borrow the playhead song -- that is the R6 mistake again');
+});
+
+test('WS138: the pair is pinned right and cannot be squeezed', () => {
+  const css = stripComments(STYLES);
+  const at = css.indexOf('.playlist-links {');
+  assert.ok(at !== -1, '.playlist-links must have a rule');
+  const rule = css.slice(at, css.indexOf('}', at));
+  assert.match(rule, /margin-left:\s*auto/,
+    'the pair must sit at the right edge at every title length');
+  assert.match(rule, /flex:\s*none/, 'a long title must not squeeze the tap targets');
+  assert.match(rule, /gap:\s*8px/, 'the gap is the separator between two thumb targets');
+  assert.match(rule, /align-self:\s*center/,
+    'the row keeps its text baseline; the icons centre themselves');
+});

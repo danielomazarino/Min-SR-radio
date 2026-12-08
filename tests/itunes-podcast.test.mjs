@@ -2794,8 +2794,14 @@ test('WS50: the x axis still closes rightward only', async () => {
 // ---------------------------------------------------------------------------
 
 // --- E2: the search URL builders are pure and correct. ----------------------
-const spotifySearchUrl = makeFn('spotifySearchUrl');
-const youTubeSearchUrl = makeFn('youTubeSearchUrl');
+// WS138 (2026-12-08): the builders moved to module scope so the playlist rows
+// can use them, and they now close over `songSearchQuery`. The harness must
+// supply that dependency, exactly as storeDeps() documents below: a function
+// that closes over a name it was not given throws a ReferenceError its own
+// callers would never see.
+const songSearchQuery = makeFn('songSearchQuery');
+const spotifySearchUrl = makeFn('spotifySearchUrl', { songSearchQuery });
+const youTubeSearchUrl = makeFn('youTubeSearchUrl', { songSearchQuery });
 
 test('E2: spotify search url encodes the artist and title', () => {
   const url = spotifySearchUrl('Alice Babs', 'Sunshine');
@@ -2828,6 +2834,38 @@ test('E2: an empty artist and title yields no url at all', () => {
 test('E2: a title alone is enough to search', () => {
   assert.ok(spotifySearchUrl(null, 'Sunshine').includes('Sunshine'));
   assert.ok(youTubeSearchUrl('', 'Sunshine').includes('Sunshine'));
+});
+
+// --- WS138: the playlist rows' per-song links ------------------------------
+// The owner's ask at T-01a254e4 was "youtube and spotify search icon buttons
+// related to the songs". WS137 shipped the playlist without them; this covers
+// the data each row renders. The rendered DOM is checked in the browser,
+// because it needs one.
+const songSearchTargets = makeFn('songSearchTargets', {
+  songSearchQuery, spotifySearchUrl, youTubeSearchUrl,
+});
+
+test('WS138: a song yields YouTube then Spotify, both searching that song', () => {
+  const t = songSearchTargets('Keisha', 'Vill Inte Veta Mer');
+  assert.deepEqual(t.map((x) => x.platform), ['youtube', 'spotify'],
+    'the owner stacked Spotify UNDER YouTube, so YouTube must come first');
+  assert.equal(t[0].href,
+    'https://www.youtube.com/results?search_query=Keisha%20Vill%20Inte%20Veta%20Mer');
+  assert.equal(t[1].href,
+    'https://open.spotify.com/search/Keisha%20Vill%20Inte%20Veta%20Mer');
+  // A search must never present itself as the exact track.
+  assert.equal(t[0].label, 'Sök "Keisha Vill Inte Veta Mer" på YouTube');
+  assert.equal(t[1].label, 'Sök "Keisha Vill Inte Veta Mer" på Spotify');
+});
+
+test('WS138: a row with no song text gets no links at all', () => {
+  assert.deepEqual(songSearchTargets('', ''), []);
+  assert.deepEqual(songSearchTargets(null, undefined), []);
+});
+
+test('WS138: a title alone is still searchable on both platforms', () => {
+  assert.deepEqual(songSearchTargets('', 'Sunshine').map((x) => x.platform),
+    ['youtube', 'spotify']);
 });
 
 // The rendered row needs a REAL DOM -- `renderSongLinks` calls the app's own
@@ -3179,19 +3217,43 @@ test('WS58: the Info page keeps its content, and its diagnostics stay in Tests',
 
 // --- 3. The official brand marks, not letters. -----------------------------
 test('WS53: the song links carry the official brand marks as inline SVG', () => {
-  const fn = stripComments(region('const renderSongLinks', "return el('div', { class: 'song-links' }", APP_JS));
-  assert.match(fn, /SPOTIFY_GLYPH = 'M12 2a10 10 0 1 0 0 20/,
+  // SUPERSEDED 2026-12-08 (WS138), and restated at least as strongly. The two
+  // marks used to be declared INSIDE renderSongLinks; the playlist card's rows
+  // now render the same pair, so the marks moved to module scope and the anchor
+  // moved into buildSongSearchLink. The requirement is untouched -- the real
+  // marks, not the letters S and Y, and the SVG as the anchor's html ATTRIBUTE
+  // (never a variadic child, which is the WS53 crash).
+  //
+  // Where the old guard proved "the marks are inside this one function", the
+  // restated one proves the marks exist once and that the player wires each
+  // platform to its own URL -- which is what a swapped-mark regression looks
+  // like, and what the old shape check could not see.
+  const marks = stripComments(region('const SPOTIFY_GLYPH', '/** "Artist Title"', APP_JS));
+  assert.match(marks, /SPOTIFY_GLYPH = 'M12 2a10 10 0 1 0 0 20/,
     'the Spotify glyph must be the real mark, not a letter');
-  assert.match(fn, /YOUTUBE_GLYPH = 'M23\.5 6\.2a3\.02/,
+  assert.match(marks, /YOUTUBE_GLYPH = 'M23\.5 6\.2a3\.02/,
     'the YouTube glyph must be the real mark, not a letter');
+
+  // End at the NEXT function, not at `return el('div'`: region() is exclusive of
+  // its end marker, so the old end marker cut off the very return that builds
+  // the links and the assertion could not see them.
+  const fn = stripComments(region('const renderSongLinks', 'const buildExpandPanel', APP_JS));
+  // `[\s\S]*?` rather than `[^}]*`: the label contains `${q}`, and a negated
+  // brace class stops at that brace and reports a defect that is not there.
+  assert.match(fn, /buildSongSearchLink\(\{ href: youTube, label: [\s\S]*?platform: 'youtube'/,
+    'the YouTube URL must be rendered with the YouTube mark');
+  assert.match(fn, /buildSongSearchLink\(\{ href: spotify, label: [\s\S]*?platform: 'spotify'/,
+    'the Spotify URL must be rendered with the Spotify mark');
   assert.doesNotMatch(fn, /text: 'S'|text: 'Y'/,
     'the letter placeholders must be gone');
+
   // The crash the suite could not see: el() treats `html` as an ATTRIBUTE, so
   // passing it as a variadic child threw "parameter 1 is not of type 'Node'"
   // and took the whole expand panel down with it.
-  assert.match(fn, /html: `<svg class="song-link-glyph"/,
+  const anchor = stripComments(region('function buildSongSearchLink', 'function formatTime', APP_JS));
+  assert.match(anchor, /html: `<svg class="song-link-glyph"/,
     'the SVG must be the html ATTRIBUTE of the anchor');
-  assert.doesNotMatch(fn, /\}, \{ html: /,
+  assert.doesNotMatch(anchor, /\}, \{ html: /,
     'the SVG must NOT be passed as a child -- that is the runtime crash');
 });
 
