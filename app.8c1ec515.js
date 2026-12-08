@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '6023182';
+  const APP_BUILD = 'e644ef8';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -3701,6 +3701,83 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     episodeTracksById.set(episodeId, tracks);
     return tracks;
   }
+  // ---- WS137 (owner, 2026-12-08): THE CHANNEL'S PLAYLIST ----
+  // OWNER: "i'm thinking of playlists per radio programme via the channel card,
+  // and for the specific programme via the programme card."
+  //
+  // MEASURED 2026-12-08 against api.sr.se, with an Origin header (AGENTS.md 6):
+  // `playlists/getplaylistbychannelid` answers 200 with
+  // `access-control-allow-origin: *` and
+  //   { copyright, song: [ { title, artist, composer, lyricist, recordlabel,
+  //                          starttimeutc, stoptimeutc } ] }
+  // newest first, at most 500 rows. Two days of P3 = 500 songs, 36 KB, 1.5 s;
+  // two hours of P2 = 10; two hours of P1 = 1. A talk channel really has almost
+  // no songs, which is why the card's icon must be able to say "none".
+  //
+  // One writer, one reader: this cache is written only here and read only here.
+  const channelPlaylistCache = new Map(); // channelId → { at, songs }
+  const CHANNEL_PLAYLIST_TTL_MS = 10 * 60 * 1000;
+  const CHANNEL_PLAYLIST_MAX = 500;
+
+  async function fetchChannelPlaylist(channelId, startMs, endMs) {
+    const cached = channelPlaylistCache.get(channelId);
+    if (cached && Date.now() - cached.at < CHANNEL_PLAYLIST_TTL_MS) return cached.songs;
+    const iso = (ms) => new Date(ms).toISOString();
+    let songs = null;
+    try {
+      const data = await apiFetch(`${SR_API}/playlists/getplaylistbychannelid?id=${channelId}`
+        + `&startdatetime=${encodeURIComponent(iso(startMs))}`
+        + `&enddatetime=${encodeURIComponent(iso(endMs))}`
+        + `&format=json&size=${CHANNEL_PLAYLIST_MAX}`);
+      const rows = Array.isArray(data?.song) ? data.song : [];
+      songs = rows
+        .map((s) => ({
+          startMs: parseSrDate(s.starttimeutc),
+          title: safeStr(s.title, 160),
+          artist: safeStr(s.artist, 120),
+        }))
+        .filter((s) => Number.isFinite(s.startMs) && (s.title || s.artist))
+        .sort((a, b) => a.startMs - b.startMs);
+    } catch {
+      songs = null;
+    }
+    // A FAILED fetch is not cached: an outage must not leave the card saying
+    // "no playlist" for ten minutes. A successful empty list IS cached — a talk
+    // channel genuinely has none, and re-asking on every open would be waste.
+    if (songs) channelPlaylistCache.set(channelId, { at: Date.now(), songs });
+    return songs;
+  }
+
+  /**
+   * Group a channel's songs under the programmes of the tablå window. The
+   * schedule is the same array the channel card already fetched, so this costs
+   * no request. Programmes with no songs are dropped: the card is a playlist,
+   * not a second tablå.
+   */
+  function playlistGroupsFromSchedule(songs, schedule) {
+    if (!Array.isArray(songs) || !songs.length) return [];
+    if (!Array.isArray(schedule) || !schedule.length) return [];
+    const groups = [];
+    for (const ev of schedule) {
+      if (!Number.isFinite(ev.startMs) || !Number.isFinite(ev.endMs)) continue;
+      const inside = songs.filter((s) => s.startMs >= ev.startMs && s.startMs < ev.endMs);
+      if (!inside.length) continue;
+      groups.push({
+        startMs: ev.startMs,
+        label: `${clockOf(ev.startMs)} ${ev.title || ev.programName || ''}`.trim(),
+        songs: inside,
+      });
+    }
+    // Newest programme first: the one that is on now is the one being asked about.
+    return groups.sort((a, b) => b.startMs - a.startMs);
+  }
+
+  /** Local HH:MM, the clock the playlist rows and group titles show. */
+  function clockOf(ms) {
+    if (!Number.isFinite(ms)) return '';
+    return new Date(ms).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
+  }
+
   // Merge absolute entries into the timeline: same dedupe, same sort, same cap
   // as the poll. Deliberately shares those three rules rather than having its
   // own copy, because a second cap or a second dedupe rule is a second place
@@ -8876,6 +8953,13 @@ function seekMeasureRecordText() {
     const d = new Date();
     d.setDate(d.getDate() - daysBack);
     return d.toLocaleDateString('sv-SE');
+  }
+  /** Local midnight of a day offset from today, as ms — the playlist window's start. */
+  function startOfLocalDay(daysOffset = 0) {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() + daysOffset);
+    return d.getTime();
   }
   // One day's schedule for a channel, cached per channel+day (10 min TTL).
   async function fetchScheduleDay(channelId, dateStr) {
@@ -14368,6 +14452,95 @@ function seekMeasureRecordText() {
     });
   }
 
+  // ---- WS137 (owner, 2026-12-08): the playlist card ----
+  // OWNER: "i'm thinking of playlists per radio programme via the channel card,
+  // and for the specific programme via the programme card."
+  //
+  // ONE card serves both entry points. `groups` is the only difference: the
+  // channel card passes one group per programme, the programme card passes one
+  // group with no label, because the card's own title already names it.
+  function openPlaylistCard({ title, subtitle, image, groups }) {
+    openContextCard({
+      title,
+      subtitle,
+      image: image || null,
+      buildBody: (body) => {
+        if (!groups || !groups.length) {
+          body.appendChild(el('div', { class: 'state-msg', text: 'Ingen låtlista finns för det här programmet.' }));
+          return;
+        }
+        const list = el('div', { class: 'card-list playlist-list', role: 'list' });
+        for (const group of groups) {
+          const box = el('div', { class: 'playlist-group', role: 'group', 'aria-label': group.label || title });
+          if (group.label) box.appendChild(el('div', { class: 'playlist-group-title', text: group.label }));
+          for (const song of group.songs) {
+            // The clock is shown only when the song HAS one: a programme's
+            // `ondemand` tracks carry relative times, not wall-clock ones, and
+            // an empty 42px column would indent every row of that card.
+            const time = clockOf(song.startMs);
+            box.appendChild(el('div', { class: 'playlist-row', role: 'listitem' },
+              time ? el('span', { class: 'playlist-time', text: time }) : null,
+              el('span', { class: 'playlist-song' },
+                el('span', { class: 'playlist-title', text: song.title || '' }),
+                song.artist ? el('span', { class: 'playlist-artist', text: ` — ${song.artist}` }) : null)));
+          }
+          list.appendChild(box);
+        }
+        body.appendChild(list);
+      },
+    });
+  }
+
+  // ---- WS137: the playlist control in a card header ----
+  // OWNER: "Same icon and filled if playlists exists for the show and empty non
+  // clickable if no playlist." So the button has TWO states and the empty one is
+  // disabled: an icon that opens an empty card would be worse than one that says
+  // up front that there is nothing to open.
+  //
+  // `load()` resolves to the card's groups (or null on a failed fetch). Until it
+  // resolves the button is disabled and outlined — the honest state, because
+  // nothing is known yet.
+  const PLAYLIST_FILLED_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 10h11v2H3zm0-4h11v2H3zm0 8h7v2H3zm13-1v8l6-4z"/></svg>';
+  const PLAYLIST_OUTLINE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11M3 11h11M3 16h7"/><path d="M17 12.5v6l4.5-3z"/></svg>';
+
+  function buildPlaylistButton({ load, open }) {
+    const btn = el('button', {
+      class: 'playlist-btn', type: 'button', 'aria-label': 'Låtlista',
+      disabled: true, html: PLAYLIST_OUTLINE_SVG,
+    });
+    let groups = null;
+    const paint = (has) => {
+      btn.disabled = !has;
+      btn.innerHTML = has ? PLAYLIST_FILLED_SVG : PLAYLIST_OUTLINE_SVG;
+      btn.classList.toggle('active', has);
+      btn.setAttribute('aria-label', has ? 'Låtlista' : 'Ingen låtlista');
+    };
+    btn.addEventListener('click', () => { if (groups && groups.length) open(groups); });
+    Promise.resolve().then(load).then((g) => {
+      groups = Array.isArray(g) ? g : null;
+      paint(Boolean(groups && groups.length));
+    }).catch(() => paint(false));
+    return btn;
+  }
+
+  /**
+   * Insert a control at the LEFT end of a card header's icon group, so the
+   * reading order is playlist, then the star/share/save that were already
+   * there, then the close. WS121 put those controls in `.sheet-header-row`.
+   */
+  function addHeaderControl(header, btn) {
+    const row = header.querySelector('.sheet-header-row') || header;
+    // WS137: the row is marked so the spacing rules can be scoped to a card
+    // that actually carries the playlist control — the podcast card shares the
+    // star's class and must keep the spacing WS135 gave it.
+    row.classList.add('has-playlist');
+    const closeBtn = row.querySelector('.sheet-close');
+    const existing = row.querySelector('.pod-saved-btn, .pod-star-btn, .pod-share-btn, .epi-bookmark-btn, .playlist-btn');
+    if (existing) row.insertBefore(btn, existing);
+    else if (closeBtn) row.insertBefore(btn, closeBtn);
+    else row.appendChild(btn);
+  }
+
   // Channel card: tablå for YESTERDAY + TODAY via scheduledepisodes (live
   // endpoint). Scrolling up past the "Igår" divider reaches yesterday's
   // programmes — any past programme with an episodeId is playable on-demand
@@ -14387,14 +14560,34 @@ function seekMeasureRecordText() {
         // tapping it favourites the channel from the card. Provider-explicit:
         // the home row passes the provider through, so the star reads the
         // store the channel actually lives in.
+        // WS137: the schedule and the playlist are fetched ONCE here and shared
+        // between the button's availability check and the list itself, so the
+        // icon can never disagree with the card it opens.
+        const scheduleP = Promise.all([
+          fetchScheduleDay(channel.id, localDateStrOffset(1)),
+          fetchScheduleDay(channel.id, localDateStr()),
+        ]);
+        const isSrChannel = !channel.provider || channel.provider === 'sr';
+        if (isSrChannel) {
+          const playlistP = fetchChannelPlaylist(channel.id, startOfLocalDay(-1), Date.now());
+          addHeaderControl(header, buildPlaylistButton({
+            load: () => Promise.all([scheduleP, playlistP]).then(([[yesterday, today], songs]) => {
+              const schedule = [...(yesterday || []), ...(today || [])];
+              return playlistGroupsFromSchedule(songs, schedule);
+            }),
+            open: (groups) => openPlaylistCard({
+              title: channel.name,
+              subtitle: 'Låtlista — igår + idag',
+              image: channel.image,
+              groups,
+            }),
+          }));
+        }
         addStarToHeader(header, buildFavStarButton(channel, 'channels',
           channel.provider === 'bauer' ? 'bauer'
             : channel.provider === 'intl' ? 'intl' : 'sr'));
         body.appendChild(el('div', { class: 'card-loading', text: 'Hämtar tablå…' }));
-        Promise.all([
-          fetchScheduleDay(channel.id, localDateStrOffset(1)),
-          fetchScheduleDay(channel.id, localDateStr()),
-        ]).then(([yesterday, today]) => {
+        scheduleP.then(([yesterday, today]) => {
           body.textContent = '';
           if (!yesterday && !today) {
             body.appendChild(el('div', { class: 'state-msg', text: 'Tablån kunde inte hämtas just nu.' }));
@@ -14942,6 +15135,9 @@ function seekMeasureRecordText() {
     const ev = pickByPosition(schedule.map((e) => ({
       startMs: e.startMs, stopMs: e.endMs, title: e.title,
       description: e.description, image: e.image, programName: e.programName,
+      // WS137: the episode id is what a playlist lookup needs; it rides along
+      // here so the player's programme card can offer one too.
+      episodeId: e.episodeId,
     })), playheadWallMs());
     if (!ev) return null;
     // WS88 (owner, 2026-11-15, P3 live): when a SONG is playing, the
@@ -14961,6 +15157,10 @@ function seekMeasureRecordText() {
       publishDateUtc: ev.startMs,
       duration: null,
       artwork: ev.image || cur.artwork || null,
+      // WS137: used ONLY by the playlist control. It is deliberately not `id`:
+      // WS133 keeps the save control off a live programme, and an `id` here
+      // would give it one.
+      playlistEpisodeId: ev.episodeId ?? null,
     };
   }
 
@@ -15050,6 +15250,9 @@ function seekMeasureRecordText() {
       // WS95: only an episode has one; a live programme passes null and the
       // card renders no share icon.
       url: info.url || null,
+      // WS137: the programme playing at the playhead, so its card can offer the
+      // programme's own playlist.
+      playlistEpisodeId: info.playlistEpisodeId ?? null,
     }, { name: info.programName }, null, playerTop);
   }
 
@@ -15072,6 +15275,11 @@ function seekMeasureRecordText() {
       image: ep.artwork || pod.image || null,
       maxHeightPx,
       buildBody: (body, close, header) => {
+        // WS133: the track the card would play is resolved ONCE here — the
+        // share, the save and (WS137) the playlist all describe the same item.
+        const track = typeof playArgs === 'function' ? playArgs() : null;
+        const episodeId = track?.id ?? ep.id ?? null;
+        const isItunes = track?.provider === 'itunes' || pod?.provider === 'itunes';
         // WS95: the share icon rides in the card header, in the same slot the
         // favourite star uses (LEFT of the close button). Rendered only when
         // the episode has its own address — see episodeSharePayload().
@@ -15089,11 +15297,8 @@ function seekMeasureRecordText() {
         // the track the card would play (playArgs), because the info card's
         // `ep` is a display snapshot and may not carry it. No id (the player's
         // programme card) means nothing saveable, so no control at all.
-        const track = typeof playArgs === 'function' ? playArgs() : null;
-        const episodeId = track?.id ?? ep.id ?? null;
         if (episodeId !== null && episodeId !== undefined) {
-          const provider = track?.provider === 'itunes' || pod?.provider === 'itunes'
-            ? 'itunes' : 'sr';
+          const provider = isItunes ? 'itunes' : 'sr';
           const row = header.querySelector('.sheet-header-row') || header;
           const closeBtn = row.querySelector('.sheet-close');
           const saveBtn = buildEpisodeBookmarkButton(provider, episodeId, {
@@ -15109,6 +15314,35 @@ function seekMeasureRecordText() {
           });
           if (closeBtn) row.insertBefore(saveBtn, closeBtn);
           else row.appendChild(saveBtn);
+        }
+        // ---- WS137 (owner, 2026-12-08): THE PROGRAMME'S PLAYLIST ----
+        // "for the specific programme via the programme card." SR publishes a
+        // programme's songs through the same `ondemand` lookup the player
+        // already uses, so this costs one cached request. Inserted LAST and
+        // placed at the LEFT end of the icon group, so the row reads
+        // playlist · share · save · close.
+        //
+        // An iTunes episode has no SR playlist, so it gets NO icon at all: an
+        // empty icon there would claim "this show has no songs" when the truth
+        // is "this app cannot ask".
+        const playlistEpisodeId = ep.playlistEpisodeId ?? (isItunes ? null : episodeId);
+        if (playlistEpisodeId !== null && playlistEpisodeId !== undefined) {
+          addHeaderControl(header, buildPlaylistButton({
+            load: async () => {
+              const tracks = await fetchEpisodeTracks(playlistEpisodeId);
+              if (!Array.isArray(tracks) || !tracks.length) return [];
+              return [{
+                label: null,
+                songs: tracks.map((t) => ({ startMs: null, title: t.title || '', artist: t.artist || '' })),
+              }];
+            },
+            open: (groups) => openPlaylistCard({
+              title: ep.title || pod.name,
+              subtitle: `${pod.name} · Låtlista`,
+              image: ep.artwork || pod.image || null,
+              groups,
+            }),
+          }));
         }
         const info = el('div', { class: 'epi-info' });
         const paras = descriptionParagraphs(ep.description);
