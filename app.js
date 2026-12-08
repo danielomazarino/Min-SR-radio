@@ -10407,15 +10407,48 @@ function seekMeasureRecordText() {
     });
 
     const controls = el('div', { class: 'player-controls' });
+    // ---- WS136: the flash player's skip pair ----
+    // Placed OUTSIDE the ±15 s circles: the rounded rectangle is the app's mark
+    // for "jump to another item" (the DVR row uses it for programme skip), the
+    // circle for "move inside this item". A flash player carries no DVR row, so
+    // the two never appear side by side to be confused.
+    //
+    // They are DISABLED, not hidden, at the ends of the list: the row keeps its
+    // shape and the control stays discoverable instead of the transport jumping
+    // when the first or last flash plays.
+    let prevFlashBtn = null;
+    let nextFlashBtn = null;
+    if (cur.isNewsBroadcast === true) {
+      const list = flashList();
+      const idx = list.findIndex((n) => n.id === cur.id);
+      const hasPrev = idx > 0;
+      const hasNext = idx !== -1 && idx < list.length - 1;
+      prevFlashBtn = el('button', {
+        class: 'player-btn flash-skip-btn flash-skip-prev', type: 'button',
+        'aria-label': 'Föregående flash',
+        disabled: !hasPrev,
+        html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>',
+        onclick: () => skipNewsFlash(-1),
+      });
+      nextFlashBtn = el('button', {
+        class: 'player-btn flash-skip-btn flash-skip-next', type: 'button',
+        'aria-label': 'Nästa flash',
+        disabled: !hasNext,
+        html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>',
+        onclick: () => skipNewsFlash(1),
+      });
+    }
     // WS76 (owner, 2026-10-09): the DVR row is marked so the ±15 s buttons can
     // be nudged toward their skip buttons without touching the podcast row's
     // 3-button transport (see the .player-controls.dvr rules in styles.css).
     if (isDvr) controls.classList.add('dvr');
+    if (prevFlashBtn) controls.appendChild(prevFlashBtn);
     if (prevProgramBtn) controls.appendChild(prevProgramBtn);
     if (backBtn) controls.appendChild(backBtn);
     controls.appendChild(playPause);
     if (fwdBtn) controls.appendChild(fwdBtn);
     if (nextProgramBtn) controls.appendChild(nextProgramBtn);
+    if (nextFlashBtn) controls.appendChild(nextFlashBtn);
     // ---- WS13 Part A: the chevron and the close join the transport row ----
     // The owner: "the mid player close button now is back to the left above the
     // miniture image and not to the right on a row above the title to mimic the
@@ -11638,6 +11671,37 @@ function seekMeasureRecordText() {
       clearNewsSequence();
     })().catch(() => clearNewsSequence());
     return false;
+  }
+
+  // ---- WS136 (owner, 2026-12-08): SKIP BETWEEN FLASHES BY HAND ----
+  // OWNER: "add the skip buttons on the flash player, so users can move quicker
+  // between flashes manually both when autoplay and manual selection is made".
+  //
+  // The reach is the SAME list the rows are drawn from: every flash that carries
+  // a clip id, in display order (newest first), so "next" walks down the list the
+  // user is looking at. It is read from state.news rather than snapshotted,
+  // because this list is also the one a RESTORED flash needs — the launch prompt
+  // sets state.current without passing through startNewsSequence, so a snapshot
+  // would leave that player with two dead buttons.
+  //
+  // Autoplay's own queue is untouched: it is forward-only and capped by the
+  // "Antal nyheter" setting, while the skip pair must reach BACKWARDS too.
+  function flashList() {
+    return state.news.filter((n) => n.audioDbId);
+  }
+
+  // Play the neighbour `dir` steps away in that list. It goes through playNews,
+  // so an unresolved clip resolves, a clip SR cannot serve says so, and the
+  // autoplay queue is rebuilt from the new selection — exactly as a tap would.
+  function skipNewsFlash(dir) {
+    const cur = state.current;
+    if (!cur) return;
+    const list = flashList();
+    const idx = list.findIndex((n) => n.id === cur.id);
+    if (idx === -1) return;
+    const target = list[idx + dir];
+    if (!target) return;
+    playNews(target);
   }
 
   // The single handoff to the existing player. Both the tap path and the
