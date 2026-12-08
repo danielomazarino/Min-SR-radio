@@ -2175,6 +2175,21 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     return `${d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' })} ${time}`;
   }
 
+  /** Date only, no clock time. WS133: the episode rows dropped the publish
+   *  TIME to save horizontal space (owner, 2026-12-08: "to save space remove
+   *  the podcast publishing time and just keep the date"). The relative
+   *  words stay, because "idag"/"igår" are what a listener reads first. */
+  function formatDay(ms) {
+    if (!Number.isFinite(ms)) return '';
+    const d = new Date(ms);
+    const now = new Date();
+    if (d.toDateString() === now.toDateString()) return 'idag';
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    if (d.toDateString() === yesterday.toDateString()) return 'igår';
+    return d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' });
+  }
+
   function fmtDur(sec) {
     if (!Number.isFinite(sec) || sec <= 0) return '';
     const m = Math.floor(sec / 60);
@@ -12456,7 +12471,7 @@ function seekMeasureRecordText() {
           class: 'news-info', role: 'button', tabindex: '0',
           'aria-label': `Om nyheten: ${item.title}`,
           title: 'Om nyheten',
-          html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M11 7h2v2h-2V7zm0 4h2v6h-2v-6zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>',
+          html: INFO_ICON_SVG,
           onclick: (e) => { e.preventDefault(); e.stopPropagation(); openArticle(item); },
           onkeydown: (e) => {
             if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -14503,6 +14518,10 @@ function seekMeasureRecordText() {
   // outline's stroke on the filled form.
   const BOOKMARK_OUTLINE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>';
   const BOOKMARK_FILLED_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>';
+  // WS133: the ONE discreet info glyph -- the flash card's ⓘ, reused on the
+  // episode rows and (through their button) on the episode card. One constant
+  // so the two surfaces cannot drift into two different-looking icons.
+  const INFO_ICON_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M11 7h2v2h-2V7zm0 4h2v6h-2v-6zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>';
 
   /**
    * WS114: the per-EPISODE bookmark control.
@@ -14548,6 +14567,34 @@ function seekMeasureRecordText() {
       paint();
       showToast(saved ? 'Sparat' : 'Borttaget');
       if (typeof onChange === 'function') onChange(saved);
+    });
+    return btn;
+  }
+
+  /**
+   * WS133 (owner, 2026-12-07): the discreet ⓘ that opens the episode info card
+   * -- "as a complement to longpress introduce the discreet info icon used on
+   * the flashes to the right of the save cards."
+   *
+   * It is a SIBLING of the row's text spans and of the bookmark, inside the row
+   * button, and it calls the row's OWN `openInfo` callback, so the icon and the
+   * long-press can never describe different episodes. Its click stops
+   * propagation for the same reason the bookmark's does: the row is a <button>,
+   * so without it the tap would also play.
+   *
+   * 24px and icon-only, so the row's 44px height and its horizontal rhythm are
+   * unchanged (the row already had a 24px bookmark at this edge).
+   */
+  function buildEpisodeInfoButton(onOpen) {
+    const btn = el('button', {
+      class: 'epi-info-btn', type: 'button',
+      'aria-label': 'Om avsnittet', title: 'Om avsnittet',
+      html: INFO_ICON_SVG,
+    });
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      if (typeof onOpen === 'function') onOpen();
     });
     return btn;
   }
@@ -14943,7 +14990,13 @@ function seekMeasureRecordText() {
   }
 
   function openEpisodeInfoCard(ep, pod, playArgs, maxHeightPx) {
-    const when = formatTime(ep.publishDateUtc) || null;
+    // WS133 (owner, 2026-12-08): "remove the podcast publishing time and just
+    // keep the date". A podcast episode's publish TIME is noise — iTunes stamps
+    // midnight, which reads as "01:00" here — so an episode shows the date
+    // only. The player's PROGRAMME card keeps its clock, because a programme's
+    // start time is information. `ep.url` is what tells them apart: WS95 gives
+    // it to an episode only, and live-channel programmes pass null.
+    const when = (ep.url ? formatDay(ep.publishDateUtc) : formatTime(ep.publishDateUtc)) || null;
     const dur = Number.isFinite(ep.duration) && ep.duration > 0 ? fmtDur(ep.duration) : null;
     const meta = [when, dur].filter(Boolean).join(' · ');
     // WS95: resolved ONCE, before the card is built, so the header button and
@@ -14965,6 +15018,33 @@ function seekMeasureRecordText() {
           const closeBtn = row.querySelector('.sheet-close');
           if (closeBtn) row.insertBefore(buildShareButton(share), closeBtn);
           else row.appendChild(buildShareButton(share));
+        }
+        // ---- WS133 (owner, 2026-12-07): SAVE ON THE EPISODE CARD ----
+        // "also add the save card on the episode card right of the sharing
+        // button and left of the close one." The episode's own id comes from
+        // the track the card would play (playArgs), because the info card's
+        // `ep` is a display snapshot and may not carry it. No id (the player's
+        // programme card) means nothing saveable, so no control at all.
+        const track = typeof playArgs === 'function' ? playArgs() : null;
+        const episodeId = track?.id ?? ep.id ?? null;
+        if (episodeId !== null && episodeId !== undefined) {
+          const provider = track?.provider === 'itunes' || pod?.provider === 'itunes'
+            ? 'itunes' : 'sr';
+          const row = header.querySelector('.sheet-header-row') || header;
+          const closeBtn = row.querySelector('.sheet-close');
+          const saveBtn = buildEpisodeBookmarkButton(provider, episodeId, {
+            title: track?.title || ep.title || pod.name,
+            podcastName: track?.subtitle || pod.name,
+            podcastId: track?.programId ?? pod.id ?? null,
+            audioUrl: track?.audioUrl || ep.audioUrl || null,
+            duration: track?.duration ?? ep.duration ?? null,
+            publishDateUtc: ep.publishDateUtc ?? null,
+            artwork: track?.artwork || ep.artwork || pod.image,
+            description: track?.description || ep.description || null,
+            url: track?.url || ep.url || null,
+          });
+          if (closeBtn) row.insertBefore(saveBtn, closeBtn);
+          else row.appendChild(saveBtn);
         }
         const info = el('div', { class: 'epi-info' });
         const paras = descriptionParagraphs(ep.description);
@@ -15119,7 +15199,7 @@ function seekMeasureRecordText() {
               'aria-label': audioUrl ? `Spela ${ep.title}` : ep.title,
               disabled: !audioUrl,
             });
-            row.appendChild(el('span', { class: 'card-time', text: formatTime(parseSrDate(ep.publishdateutc)) || '' }));
+            row.appendChild(el('span', { class: 'card-time', text: formatDay(parseSrDate(ep.publishdateutc)) || '' }));
             row.appendChild(el('span', { class: 'card-title', text: ep.title || '' }));
             if (duration) row.appendChild(el('span', { class: 'card-state', text: fmtDur(duration) }));
             // WS114: the per-episode bookmark. It is a SIBLING of the row's
@@ -15162,7 +15242,11 @@ function seekMeasureRecordText() {
             }
             // WS84: long-press opens the episode's information card. Tap
             // still plays — addLongPress cancels the hold on touchend.
-            addLongPress(row, () => openEpisodeInfoCard({
+            // WS133 (owner, 2026-12-07): the SAME open is wired to the discreet
+            // ⓘ to the right of the bookmark, so the card is discoverable
+            // without holding the row. One callback, so the two paths cannot
+            // describe different episodes.
+            const openInfo = () => openEpisodeInfoCard({
               title: ep.title || pod.name,
               description: ep.description || null,
               publishDateUtc: parseSrDate(ep.publishdateutc),
@@ -15171,7 +15255,9 @@ function seekMeasureRecordText() {
               // WS95: SR's own episode address, from the same row the tap
               // plays — so the card shares the episode it describes.
               url: ep.url || null,
-            }, pod, playArgs));
+            }, pod, playArgs);
+            addLongPress(row, openInfo);
+            row.appendChild(buildEpisodeInfoButton(openInfo));
             list.appendChild(row);
             // WS96: the filter's haystack is the row's own text plus the
             // description, so a search can match a word that is not in the
@@ -15227,7 +15313,7 @@ function seekMeasureRecordText() {
               'aria-label': `Spela ${ep.title}`,
               disabled: !ep.audioUrl,
             });
-            row.appendChild(el('span', { class: 'card-time', text: formatTime(ep.publishDateUtc) || '' }));
+            row.appendChild(el('span', { class: 'card-time', text: formatDay(ep.publishDateUtc) || '' }));
             row.appendChild(el('span', { class: 'card-title', text: ep.title || '' }));
             if (ep.duration) row.appendChild(el('span', { class: 'card-state', text: fmtDur(ep.duration) }));
             // WS114: the per-episode bookmark, same control and same rule as
@@ -15265,7 +15351,9 @@ function seekMeasureRecordText() {
               };
             }
             // WS84: long-press opens the episode's information card.
-            addLongPress(row, () => openEpisodeInfoCard({
+            // WS133: the same open is on the discreet ⓘ to the right of the
+            // bookmark, identical to the SR card.
+            const openInfo = () => openEpisodeInfoCard({
               title: ep.title || pod.name,
               description: ep.description || null,
               publishDateUtc: ep.publishDateUtc,
@@ -15274,7 +15362,9 @@ function seekMeasureRecordText() {
               // WS95: the episode's own page (Apple Podcasts), mapped from
               // the feed's trackViewUrl in mapExtEpisode().
               url: ep.link || null,
-            }, pod, playArgs));
+            }, pod, playArgs);
+            addLongPress(row, openInfo);
+            row.appendChild(buildEpisodeInfoButton(openInfo));
             list.appendChild(row);
             // WS96: same filter, same haystack rule as the SR card.
             entries.push({
@@ -15444,7 +15534,7 @@ function seekMeasureRecordText() {
     });
     // Publication date and duration, "where available" -- both are optional in
     // the snapshot, and a missing one renders nothing rather than a placeholder.
-    const when = Number.isFinite(e.publishDateUtc) ? formatTime(e.publishDateUtc) : null;
+    const when = Number.isFinite(e.publishDateUtc) ? formatDay(e.publishDateUtc) : null;
     const dur = Number.isFinite(e.duration) && e.duration > 0 ? fmtDur(e.duration) : null;
     row.appendChild(el('span', { class: 'card-time', text: when || '' }));
     const text = el('span', { class: 'saved-text' });

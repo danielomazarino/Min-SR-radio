@@ -398,12 +398,19 @@ test('WS84: the star reads the provider-explicit store, not the other one', () =
 // ---- Feature 1: the episode info card ----------------------------------------
 
 test('WS84: long-press on episode rows opens the info card, in BOTH card variants', () => {
+  // SUPERSEDED by WS133, not weakened. The requirement is unchanged — the row
+  // long-press opens the episode info card — but the callback is now hoisted
+  // into `openInfo` so the discreet info button can share it (one resolver for
+  // both entry points). Asserted at least as strongly: the long-press must be
+  // wired to that SAME openInfo that calls openEpisodeInfoCard.
   const sr = grab('openPodcastCard');
   const ext = grab('openExternalPodcastCard');
-  assert.match(sr, /addLongPress\(row, \(\) => openEpisodeInfoCard\(/,
-    'SR episode rows must open the info card on long-press');
-  assert.match(ext, /addLongPress\(row, \(\) => openEpisodeInfoCard\(/,
-    'iTunes episode rows must open the info card on long-press');
+  for (const [name, fn] of [['SR', sr], ['iTunes', ext]]) {
+    assert.match(fn, /const openInfo = \(\) => openEpisodeInfoCard\(/,
+      `${name} episode rows must define the info callback`);
+    assert.match(fn, /addLongPress\(row, openInfo\)/,
+      `${name} episode rows must open the info card on long-press`);
+  }
   // Tap must still play: the onclick stays on the row.
   assert.match(sr, /row\.onclick = \(\) => \{/, 'SR tap must still play');
   assert.match(ext, /row\.onclick = \(\) => \{/, 'iTunes tap must still play');
@@ -508,6 +515,121 @@ test('WS85: the tablå rows open the episode info card on long-press, tap still 
   // A row without an episode id still opens the card with schedule data.
   assert.match(fn, /if \(ev\.episodeId\) \{/,
     'a non-playable slot must still open the card with what the schedule carries');
+});
+
+test('WS133: the episode rows show the publish DATE only, never a clock time', () => {
+  // OWNER, 2026-12-08: "to save space remove the podcast publishing time and
+  // just keep the date." Driven, not shape-only: the formatter is executed,
+  // so a label that still carries "12:30" fails here.
+  const run = new Function(`${grab('formatDay')}; return formatDay;`)();
+  const today = new Date();
+  today.setHours(9, 30, 0, 0);
+  assert.equal(run(today.getTime()), 'idag', 'today stays the word a listener scans for');
+  const old = new Date(2026, 0, 5, 13, 45).getTime();
+  const label = run(old);
+  assert.doesNotMatch(label, /:/, 'the row date must carry no clock time');
+  assert.match(label, /5/, 'the day of month must still be shown');
+  assert.equal(run(NaN), '', 'a missing date renders nothing, not "Invalid Date"');
+
+  // REACHABILITY: the rows must actually use it, in both card variants and in
+  // the saved view.
+  for (const name of ['openPodcastCard', 'openExternalPodcastCard', 'savedRow']) {
+    const fn = grab(name);
+    assert.match(fn, /text: (formatDay|when)/, `${name} must render a date label`);
+    assert.doesNotMatch(fn, /text: formatTime\(/, `${name} must not print a clock time`);
+    assert.match(fn, /formatDay\(/, `${name} must use the date-only formatter`);
+  }
+});
+
+test('WS133: every episode row carries the discreet info button', () => {
+  // OWNER, 2026-12-07: "as a complement to longpress introduce the discreet
+  // info icon used on the flashes to the right of the save cards." The row's
+  // long-press and the icon share ONE openInfo callback, so they cannot show
+  // different episodes; the icon sits after the bookmark.
+  const sr = grab('openPodcastCard');
+  const ext = grab('openExternalPodcastCard');
+  for (const [name, fn] of [['SR', sr], ['external', ext]]) {
+    assert.match(fn, /addLongPress\(row, openInfo\)/,
+      `${name} rows must keep the long-press on the same openInfo`);
+    assert.match(fn, /row\.appendChild\(buildEpisodeInfoButton\(openInfo\)\)/,
+      `${name} rows must carry the info button after the bookmark`);
+    const bookmarkAt = fn.indexOf('buildEpisodeBookmarkButton(');
+    const infoAt = fn.indexOf('buildEpisodeInfoButton(openInfo)');
+    assert.ok(bookmarkAt !== -1 && infoAt > bookmarkAt,
+      `${name}: the info icon must come after the save bookmark`);
+  }
+});
+
+test('WS133: the discreet info button EXISTS and opens the card without playing', () => {
+  // DRIVEN, because the shape test above passed while the builder did not
+  // exist at all: `buildEpisodeInfoButton(openInfo)` was called from both rows
+  // but never defined, so every podcast card threw and rendered "Avsnitten
+  // kunde inte hämtas." (§7a — a correct-looking call that never runs.)
+  const makeNode = () => {
+    const listeners = {};
+    const classes = new Set();
+    const node = {
+      className: '', innerHTML: '', disabled: false,
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (c) => classes.delete(c),
+        toggle: (c, on) => { on ? classes.add(c) : classes.delete(c); },
+      },
+      _classes: classes,
+      _listeners: listeners,
+      setAttribute(k, v) { node[k] = String(v); },
+      getAttribute(k) { return node[k]; },
+      addEventListener(t, fn) { (listeners[t] ||= []).push(fn); },
+    };
+    return node;
+  };
+  const factory = new Function('deps', `
+    const { makeNode } = deps;
+    const el = (tag, attrs = {}) => {
+      const n = makeNode();
+      n.tag = tag;
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === 'class') { n.className = v; v.split(' ').filter(Boolean).forEach((c) => n.classList.add(c)); }
+        else if (k === 'html') n.innerHTML = v;
+        else n.setAttribute(k, v);
+      }
+      return n;
+    };
+    const INFO_ICON_SVG = ${JSON.stringify(APP.match(/const INFO_ICON_SVG = '([^']*)'/)[1])};
+    ${grab('buildEpisodeInfoButton')}
+    return { buildEpisodeInfoButton, INFO_ICON_SVG };
+  `);
+  const world = factory({ makeNode });
+
+  let opened = 0;
+  const btn = world.buildEpisodeInfoButton(() => { opened++; });
+  assert.equal(btn.tag, 'button', 'it must be a real button');
+  assert.match(btn.className, /epi-info-btn/, 'it must carry its own class for the CSS');
+  assert.equal(btn.innerHTML, world.INFO_ICON_SVG, 'it must show the SAME ⓘ the flash cards use');
+  assert.equal(btn.getAttribute('aria-label'), 'Om avsnittet');
+
+  // One tap opens exactly once, and must NOT reach the row (the row is a
+  // <button>, so an unstopped tap would also play the episode).
+  let stopped = false;
+  const ev = { stopPropagation() { stopped = true; }, preventDefault() {} };
+  for (const fn of btn._listeners.click || []) fn(ev);
+  assert.equal(opened, 1, 'the tap must open the info card once');
+  assert.equal(stopped, true, 'the tap must not bubble to the row and play');
+});
+
+test('WS133: the episode card carries the save bookmark between share and close', () => {
+  // OWNER: "also add the save card on the episode card right of the sharing
+  // button and left of the close one." The save is inserted before the close
+  // AFTER the share was, so the order is [share][save][close].
+  const fn = grab('openEpisodeInfoCard');
+  assert.match(fn, /buildEpisodeBookmarkButton\(provider, episodeId, \{/,
+    'the episode card must carry the save bookmark');
+  assert.match(fn, /row\.insertBefore\(saveBtn, closeBtn\)/,
+    'the save must be inserted before the close, i.e. right of the share');
+  const shareAt = fn.indexOf('buildShareButton(share)');
+  const saveAt = fn.indexOf('buildEpisodeBookmarkButton(provider, episodeId, {');
+  assert.ok(shareAt !== -1 && saveAt > shareAt,
+    'the save must come after the share');
 });
 
 test('WS86: the player opens the episode info card for what the playhead is sitting on', () => {

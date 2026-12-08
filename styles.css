@@ -4676,6 +4676,33 @@ body.player-gesture-lock {
 .epi-bookmark-btn:disabled { opacity: 0.35; cursor: default; }
 .epi-bookmark-btn svg { display: block; width: 18px; height: 18px; }
 
+/* ---- WS133 (owner, 2026-12-07): THE DISCREET ⓘ ON AN EPISODE ROW ----
+ * The SAME control the flash cards use, to the right of the save bookmark.
+ * 24px inside the row's 10px padding keeps the row at its 44px minimum, so it
+ * adds no height; the 8px gap to the bookmark is the flash card's spacing. */
+.epi-info-btn {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 0;
+  /* MEASURED in the 390px rig: at 24px with no vertical margin the flex line
+   * became 24px, so padding + content (44) plus the row's 1px bottom border
+   * made every row 45px instead of 44. The bookmark already solves this with
+   * margin-block: -5px; matching it keeps all 681 rows at 44. */
+  margin-block: -5px;
+  margin-left: -2px;
+}
+.epi-info-btn svg { display: block; width: 16px; height: 16px; }
+.epi-info-btn:active { opacity: 0.6; }
+
 /* The saved-episodes view.
  *
  * The row is a .card-row, so it inherits the app's list metrics. The only new

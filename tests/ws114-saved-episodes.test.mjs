@@ -401,7 +401,7 @@ function makeViewWorld(dump) {
   const played = [];
   const factory = new Function('deps', `
     const { document, localStorage, console, showToast, safeStr, playTrack,
-            formatTime, fmtDur, closeAllCards } = deps;
+            formatTime, formatDay, fmtDur, closeAllCards } = deps;
     // WS132: the store's writes notify the mounted bookmark buttons; this
     // view harness has none.
     const notifySavedButtons = () => {};
@@ -438,6 +438,7 @@ function makeViewWorld(dump) {
     // real stack.
     closeAllCards: () => {},
     formatTime: () => '1 jan',
+    formatDay: () => '1 jan',
     fmtDur: (s) => `${Math.round(s / 60)} min`,
   });
   world._doc = doc;

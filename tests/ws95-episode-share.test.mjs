@@ -116,6 +116,10 @@ function makeWorld({ share = true, shareRejects = null } = {}) {
     ${grab('shareEpisode')}
     ${grab('descriptionParagraphs')}
     const formatTime = () => '12:34';
+    // WS133: the card's date line picks this for an episode (date only) and
+    // formatTime for a live programme. Distinct strings, so the test can tell
+    // which branch ran.
+    const formatDay = () => '1 jan';
     const fmtDur = (s) => String(s) + ' min';
     const playTrack = () => {};
     let card = null;
@@ -240,4 +244,32 @@ test('WS95: a share the platform rejects still leaves the user a copy', async ()
   await world.shareEpisode({ title: 't', text: 't', url: 'https://example.test/e' });
   assert.deepEqual(world.copied, ['https://example.test/e']);
   assert.deepEqual(world.toasts, ['Länk kopierad']);
+});
+
+test('WS133: a podcast episode card shows the DATE only; a live programme keeps its clock', () => {
+  // OWNER, 2026-12-08: "to save space remove the podcast publishing time and
+  // just keep the date". Driven: the card's own meta line is read back, and
+  // the two formatters return DIFFERENT strings in this harness ('1 jan' vs
+  // '12:34'), so the assertion tells which branch actually ran. That the date
+  // formatter itself carries no clock is proven in the WS133 test in
+  // ws84-episode-card-star-sport.test.mjs, which executes the real one.
+  const find = (n, cls, out = []) => {
+    for (const c of n.children || []) {
+      if (typeof c.className === 'string' && c.className.split(/\s+/).includes(cls)) out.push(c);
+      find(c, cls, out);
+    }
+    return out;
+  };
+
+  const episode = openCard(makeWorld(), SR_EP, POD);
+  const epMeta = find(episode.body, 'epi-info-meta')[0];
+  assert.ok(epMeta, 'the card must show a date line');
+  assert.match(epMeta.textContent, /1 jan/, 'an episode must use the date-only label');
+  assert.doesNotMatch(epMeta.textContent, /12:34/, 'an episode must not show a publish time');
+
+  // A live programme passes no url (WS95) and keeps the clock.
+  const programme = openCard(makeWorld(), { ...SR_EP, url: null }, POD);
+  const progMeta = find(programme.body, 'epi-info-meta')[0];
+  assert.ok(progMeta, 'the programme card must show a date line');
+  assert.match(progMeta.textContent, /12:34/, 'a live programme keeps its start time');
 });

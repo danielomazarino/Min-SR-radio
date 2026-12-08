@@ -257,7 +257,8 @@ function makeSrCardWorld({ episodes, onFetch }) {
   const factory = new Function('deps', `
     const { document, apiFetch, openContextCard, addStarToHeader,
             buildFavStarButton, addLongPress, openEpisodeInfoCard, playTrack,
-            buildSavedEpisodesButton, buildEpisodeBookmarkButton } = deps;
+            buildSavedEpisodesButton, buildEpisodeBookmarkButton,
+            buildEpisodeInfoButton } = deps;
     ${grab('el')}
     ${grab('foldForSearch')}
     ${grab('mountEpisodeFilter')}
@@ -265,6 +266,7 @@ function makeSrCardWorld({ episodes, onFetch }) {
     const safeStr = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
     const SR_API = 'https://api.sr.se/api/v2';
     const formatTime = () => '1 jan';
+    const formatDay = () => '1 jan';
     const fmtDur = (s) => String(s) + ' min';
     const parseSrDate = () => Date.parse('2026-01-01T00:00:00Z');
     ${grab('openPodcastCard')}
@@ -286,6 +288,7 @@ function makeSrCardWorld({ episodes, onFetch }) {
     // them to a row and this fake DOM does not skip null children.
     buildSavedEpisodesButton: () => doc.createElement('button'),
     buildEpisodeBookmarkButton: () => doc.createElement('button'),
+    buildEpisodeInfoButton: () => doc.createElement('button'),
     addLongPress: () => {},
     openEpisodeInfoCard: () => {},
     playTrack: () => {},
@@ -420,12 +423,14 @@ test('WS96: the iTunes card mounts the filter over its rows', async () => {
   const factory = new Function('deps', `
     const { document, extEpisodes, openContextCard, addStarToHeader,
             buildFavStarButton, addLongPress, openEpisodeInfoCard, playTrack,
-            buildSavedEpisodesButton, buildEpisodeBookmarkButton } = deps;
+            buildSavedEpisodesButton, buildEpisodeBookmarkButton,
+            buildEpisodeInfoButton } = deps;
     ${grab('el')}
     ${grab('foldForSearch')}
     ${grab('mountEpisodeFilter')}
     const EXT_EPISODE_LIMIT_CARD = 200;
     const formatTime = () => '1 jan';
+    const formatDay = () => '1 jan';
     const fmtDur = (s) => String(s) + ' min';
     ${grab('openExternalPodcastCard')}
     return { openExternalPodcastCard };
@@ -450,6 +455,7 @@ test('WS96: the iTunes card mounts the filter over its rows', async () => {
     // them to a row and this fake DOM does not skip null children.
     buildSavedEpisodesButton: () => doc.createElement('button'),
     buildEpisodeBookmarkButton: () => doc.createElement('button'),
+    buildEpisodeInfoButton: () => doc.createElement('button'),
     addLongPress: () => {},
     openEpisodeInfoCard: () => {},
     playTrack: () => {},
