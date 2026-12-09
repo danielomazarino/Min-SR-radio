@@ -3533,6 +3533,9 @@ body.player-gesture-lock {
   align-items: center;
   justify-content: center;
   padding: 0;
+  /* WS144: 26.8px of air to the next icon, the same as every other pair in a
+     card header (derivation by the header rules further down). */
+  margin-right: 5.3px;
 }
 .playlist-btn svg { display: block; width: 22px; height: 22px; }
 .playlist-btn.active { color: var(--accent); }
@@ -4731,10 +4734,11 @@ body.player-gesture-lock {
   align-items: center;
   justify-content: center;
   padding: 0;
-  /* WS85 (owner, 2026-11-14): the star sits LEFT of the close button with
-     extra space, so an accidental un-favourite is harder. The margin keeps
-     the two controls apart; the header's own gap does the rest. */
-  margin-right: 6px;
+  /* WS85 wanted the star held away from the close so an accidental
+     un-favourite is harder; WS144 keeps that intent as the same 26.8px of air
+     every other pair gets, derived from the rendered glyph edges. */
+  margin-left: -13.5px;
+  margin-right: 5.3px;
 }
 .pod-star-btn.active { color: var(--accent); }
 .pod-star-btn:active { opacity: 0.6; }
@@ -4787,8 +4791,10 @@ body.player-gesture-lock {
   align-items: center;
   justify-content: center;
   padding: 0;
-  /* WS135: -9.6px, not 6px — see the derivation above. */
-  margin-right: -9.6px;
+  /* WS135 measured -9.6px from the THEN-current neighbours; WS144 recalculated
+     the whole row from the rendered glyph edges, and against the close that is
+     4.3px. The derivation is by the header rules below. */
+  margin-right: 4.3px;
 }
 .pod-saved-btn.active { color: var(--accent); }
 .pod-saved-btn:active { opacity: 0.6; }
@@ -4967,32 +4973,46 @@ body.player-gesture-lock {
   align-items: center;
   justify-content: center;
   padding: 0;
-  margin-right: 6px;
+  /* WS144, supersedes the 6px: the left shift is what puts 26.8px of air on
+     BOTH sides (see the header derivation below). */
+  margin-left: -13.5px;
+  margin-right: 0;
 }
 .pod-share-btn:active { opacity: 0.6; }
 .pod-share-btn svg { display: block; width: 22px; height: 22px; }
 
-/* ---- WS137: the air between the header icons is the same everywhere ----
- * OWNER: "the icon positioning left of current icons with the same distance
- * between them if multiple for app design and consistency."
+/* ---- WS144 (owner, 2026-12-09): ONE AIR BETWEEN THE HEADER ICONS ----
+ * OWNER, with the iTunes episode card: "the save button feels very close to the
+ * close button and the distance to the share button is not the same. look at
+ * the other cards and finetune to the same distances as there."
  *
- * Equal BUTTON gaps never give equal AIR, because the glyphs are different
- * widths inside their boxes. MEASURED at 500px, before these rules:
+ * WS137 tried to equalise this but scoped its margins to `.has-playlist`, so a
+ * card WITHOUT a playlist — an iTunes episode, a podcast card — kept the old,
+ * uneven gaps. MEASURED at 390px, air between the GLYPHS (ink, not boxes):
  *
- *   channel card   playlist→star 33.6px   star→close 26.8px
- *   programme card playlist→share 35.5    share→save 39.5    save→close 18.7
+ *   arrow -> artwork            25.0   (every card; WS135's reference)
+ *   iTunes episode card         share -> save 32.0   save -> close 23.0
+ *   SR episode card             playlist -> share 21.3   share -> save 19.3
+ *                               save -> close 31.1
+ *   podcast card                save -> star 20.4   star -> close 33.0
  *
- * 26.8px is the air WS135 established (and the back arrow leaves 26.7px before
- * the artwork), so every pair is brought to it. The shifts are derived from the
- * measured ink insets, not tuned by eye:
- *   star  box 44, ink 18.4  → needs -6.8 left
- *   share box 44, ink 14.6  → needs -8.7 left, -6.7 right
- *   save  box 32, ink 10.5  → needs +8.1 right
- * Scoped to `.has-playlist` because the podcast card shares the star's class and
- * keeps the spacing WS135 measured for it. */
-.sheet-header-row.has-playlist .pod-star-btn { margin-left: -6.8px; }
-.sheet-header-row.has-playlist .pod-share-btn { margin-left: -8.7px; margin-right: -6.7px; }
-.sheet-header-row.has-playlist .epi-bookmark-btn { margin-right: 8.1px; }
+ * Equal BOX gaps never give equal air, and the SVG BOX is not the glyph either.
+ * MEASURED from the rendered PIXELS (columns of ink in a screenshot, at 390px),
+ * the visible widths inside the boxes are: playlist 17, share 17, star 17 in
+ * their 44px boxes; the podcast card's bookmark 15 in 44; the episode card's
+ * bookmark 12 in 32; and the close is a 32px DISC whose edge is the visible
+ * boundary. The row's flex gap is 8px, so each pair obeys
+ *
+ *   8 + margin-right(prev) + margin-left(next) = 26.8 - inset(prev) - inset(next)
+ *
+ * with 26.8px the air WS135 established against the close's circle. Solving
+ * that for every adjacency a card can have gives the five values above. They
+ * are scoped to the classes themselves (and the bookmark's header override),
+ * NOT to `.has-playlist`, so a card that never carries a playlist gets the same
+ * spacing as one that does. Verified by re-measuring the pixels on all four
+ * card types: every pair reads 26.8px, the disc included.
+ */
+.sheet-header-row .epi-bookmark-btn { margin-left: -4.7px; margin-right: 8.8px; }
 
 /* ---------- WS84: episode info card body ---------- */
 .epi-info { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 12px; }

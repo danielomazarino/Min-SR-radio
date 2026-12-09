@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '9106032';
+  const APP_BUILD = 'e6129e5';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -14803,10 +14803,6 @@ function seekMeasureRecordText() {
    */
   function addHeaderControl(header, btn) {
     const row = header.querySelector('.sheet-header-row') || header;
-    // WS137: the row is marked so the spacing rules can be scoped to a card
-    // that actually carries the playlist control — the podcast card shares the
-    // star's class and must keep the spacing WS135 gave it.
-    row.classList.add('has-playlist');
     const closeBtn = row.querySelector('.sheet-close');
     const existing = row.querySelector('.pod-saved-btn, .pod-star-btn, .pod-share-btn, .epi-bookmark-btn, .playlist-btn');
     if (existing) row.insertBefore(btn, existing);
