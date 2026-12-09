@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'eaf4d41';
+  const APP_BUILD = '6b55ed2';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -18407,7 +18407,7 @@ function seekMeasureRecordText() {
    * Resolves to null on ANY failure -- geolocation denied, unavailable, slow,
    * or the network down. The caller renders whatever cache it already has.
    */
-  function locate() {
+  function locate(timeoutMs = 10000) {
     return new Promise((resolve) => {
       if (!navigator.geolocation) return resolve(null);
       let settled = false;
@@ -18417,10 +18417,10 @@ function seekMeasureRecordText() {
       navigator.geolocation.getCurrentPosition(
         (pos) => done({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
         () => done(null),
-        { enableHighAccuracy: false, timeout: 10000, maximumAge: WEATHER_MAX_AGE_MS }
+        { enableHighAccuracy: false, timeout: timeoutMs, maximumAge: WEATHER_MAX_AGE_MS }
       );
       // Never hang the header on a GPS that never answers.
-      setTimeout(() => done(null), 12000);
+      setTimeout(() => done(null), timeoutMs + 2000);
     });
   }
 
@@ -18599,11 +18599,26 @@ function seekMeasureRecordText() {
   }
 
   /** Fetch and paint, subject to all three guards. Returns a status for tests. */
-  async function refreshWeather(pos, { force = false } = {}) {
+  async function refreshWeather(pos, { force = false, moved = false } = {}) {
     if (weatherBusy) return 'busy';
     const now = Date.now();
     if (!force && lastFetched) {
-      if (now - lastFetched.at < WEATHER_MIN_INTERVAL_MS) return 'too-soon';
+      // ---- WS139: the TIME gate is for the periodic refresh, not for a move ----
+      // OWNER: "it should update automatically every five minutes" — and the
+      // place should follow a move.
+      //
+      // MEASURED (port-9222, 5.2-minute run): the 5-minute tick refreshed from
+      // the saved coordinates at 5:00 and re-stamped `lastFetched`; the
+      // watcher's fix for the NEW city arrived 12 s later and was dropped as
+      // "too-soon". Because a watcher only reports when the position CHANGES,
+      // the move was then lost for good — the header kept the old town.
+      //
+      // `moved` (the watcher's call) therefore skips the TIME gate and keeps
+      // the DISTANCE gate, which is the one that matters for a move: a real
+      // 3 km+ change refreshes at once, and a stationary phone's GPS jitter
+      // still spends nothing. The tick keeps both gates, so the anti-storm
+      // property WS45/47 measured is unchanged for it.
+      if (!moved && now - lastFetched.at < WEATHER_MIN_INTERVAL_MS) return 'too-soon';
       // The distance gate can only be applied when the previous position is
       // actually KNOWN. A cache restored from localStorage has a time but no
       // coordinates, and comparing against null would silently disable the
@@ -18634,9 +18649,10 @@ function seekMeasureRecordText() {
       const fallbackPlace = (lastPainted && lastPainted.place) || (readWeatherCache() || {}).place || '';
       if (!place && !fallbackPlace) return 'no-place';
       // `lat`/`lon` are stored so a later open can refresh WITHOUT asking for
-      // location again -- WS47's whole point. WS82 goes further: the smart
-      // rule takes a FRESH position first, so the saved coordinates are the
-      // fallback, not the routine route.
+      // location again -- WS47's whole point. WS130/WS139: a fresh position
+      // arrives from the once-per-launch watcher or a tap, never from the
+      // automatic refresh itself, so these are the routine route, not a
+      // fallback.
       const rec = { temp: w.temp, code: w.code, place: place || fallbackPlace, at: now, lat: pos.lat, lon: pos.lon };
       lastFetched = { lat: pos.lat, lon: pos.lon, at: now, hasPos: true };
       writeWeatherCache(rec);
@@ -18673,7 +18689,9 @@ function seekMeasureRecordText() {
         // left for a rejection to carry. Written as a handler rather than an
         // empty catch so the intent is legible and the WS23 count stays at 3.
         const quiet = () => {};
-        refreshWeather(pos).then(quiet, quiet);
+        // WS139: `moved` — the position CHANGED, so the time gate must not drop
+        // it (see refreshWeather). The distance gate still applies.
+        refreshWeather(pos, { moved: true }).then(quiet, quiet);
       },
       () => { /* denied or unavailable: the cached chip stands */ },
       { enableHighAccuracy: false, maximumAge: WEATHER_POLL_MS, timeout: 30000 }
@@ -18692,25 +18710,26 @@ function seekMeasureRecordText() {
    */
   async function refreshWeatherNow() {
     markAskedForLocation();
-    // WS48, as amended by WS82. A tap is meant to be the CHEAP refresh, so it
-    // must not ask for location when the app already has coordinates saved
-    // AND the reading is still fresh -- asking is exactly what saving them was
-    // for. MEASURED before WS48: with coordinates in the cache, tapping the
-    // pill still made one geolocation call, which on iOS is the difference
-    // between a silent refresh and a system dialog.
+    // ---- WS139 (owner, 2026-12-09): A TAP IS ALWAYS A FRESH POSITION ----
+    // OWNER: "yes fix that first" — after measuring that a tap after a move kept
+    // showing the old town.
     //
-    // WS82 amends this in one way: when the saved reading is STALE (older
-    // than WEATHER_REFRESH_MS), the tap consults a fresh position first. A tap
-    // is a fresh decision, and the owner's report -- a move to another town
-    // that no tap could fix -- is exactly the stale case. The cheap route is
-    // kept for the genuinely current reading, so a tap on a fresh header still
-    // never prompts.
+    // THE DEFECT: WS48's freshness shortcut returned early whenever the saved
+    // reading was under WEATHER_REFRESH_MS old. The 5-minute tick re-stamps that
+    // reading every time it runs, so the reading is almost always "fresh" while
+    // the app is open — and the tap therefore almost never asked for a position.
+    // MEASURED (port-9222, seeded Göteborg): tap after boot -> 0 location calls,
+    // weather requested at the saved coordinates.
+    //
+    // A tap is a deliberate act and the one place the OS prompt belongs, which is
+    // the same argument WS82 already made. So the tap now ALWAYS consults a fresh
+    // position, and falls back to the saved coordinates only when the fix fails.
+    //
+    // The budget is short on purpose: a tap must feel like it did something. A
+    // cold fix usually lands in a second or two; if it has not landed in four,
+    // the saved coordinates refresh the header and the next tap can try again.
     const held = readWeatherCache();
-    if (held && typeof held.lat === 'number' && typeof held.lon === 'number'
-        && Date.now() - held.at < WEATHER_REFRESH_MS) {
-      return refreshWeather({ lat: held.lat, lon: held.lon }, { force: true });
-    }
-    const pos = await locate();
+    const pos = await locate(4000);
     if (pos) return refreshWeather(pos, { force: true });
     // WS82: the position failed but saved coordinates exist. Fall back to
     // them -- a stale header refreshed from the last known fix beats a header
@@ -18778,27 +18797,17 @@ function seekMeasureRecordText() {
    * over the real functions): 0 geolocation calls on every automatic path
    * with coordinates cached.
    *
+   * ---- WS130 CORRECTION, and WS139 confirms it ---- 
+   * This doc block used to say the rule "obtain[s] a FRESH position". It has
+   * not since WS130: a fresh position on an automatic path re-armed the iOS
+   * permission dialog and froze the owner's iPad. What the code does TODAY is
+   * refresh the WEATHER from the SAVED coordinates; the fresh position comes
+   * from the once-per-launch watcher (startWeatherWatch) or from a tap.
+   * Read the body, not this paragraph's history, when the two disagree.
+   *
    * The rule, inside WS46's gate (never reach for location unless the app has
-   * already asked once):
-   *
-   *   When the app already holds a reading, obtain a FRESH position, and
-   *   refresh when EITHER is true:
-   *     1. the position has moved >= WEATHER_MIN_MOVE_KM (3 km) from the last
-   *        fetched position, or
-   *     2. the reading is older than WEATHER_REFRESH_MS (5 min).
-   *
-   * The OR is the whole design. refreshWeather()'s internal gates are an AND
-   * (moved AND 5 min passed) -- right for a continuous watcher, wrong here: a
-   * stationary phone would then never refresh on the owner's stated cadence.
-   * Rule 2 keeps that cadence; rule 1 makes a commute re-fetch and re-geocode
-   * so the chip follows Gothenburg -> Askim. The WS45/47 anti-storm guards
-   * survive inside refreshWeather(): a GPS wobble under 3 km within 5 minutes
-   * still spends nothing.
-   *
-   * Fallbacks, in order of cost: a failed GPS falls back to the saved
-   * coordinates (a stale header refreshed from the last fix beats a frozen
-   * one); no coordinates at all falls back to the saved place NAME (the
-   * WS47c route, unchanged); neither exists -> 'no-coords', as before.
+   * already asked once): refresh the reading from the last known coordinates
+   * when it is older than WEATHER_REFRESH_MS. No geolocation call is made here.
    */
   async function refreshWeatherSmart({ force = false } = {}) {
     if (!hasAskedForLocation()) return 'never-asked';
@@ -18990,10 +18999,28 @@ function seekMeasureRecordText() {
       // open with a 4-hour-old cache made ZERO requests and sat frozen at 16
       // degrees while the real weather was 2.
       //
-      // WS82: and "refreshing" must not mean replaying the SAVED coordinates
-      // forever. The smart rule takes a fresh position first, so an open in a
-      // new town shows the new town -- the owner's report, which the old
-      // shortcut made impossible even after restarting the phone.
+      // ---- WS139 (owner, 2026-12-09): ONE WATCHER PER APP USE ----
+      // OWNER: "the idea is that the user ideally only should have to approve
+      // gps use once at app use and then it should update automatically every
+      // five minutes."
+      //
+      // WS130 made every automatic refresh read the SAVED coordinates, so after
+      // the first launch nothing ever took a new position: the watcher below was
+      // started only on the very first ask, and `refreshWeatherSmart` never
+      // called locate(). MEASURED: a launch after a move kept the old town.
+      //
+      // The fix is ONE subscription per page load, not one call per refresh: a
+      // watcher is a single geolocation call that then delivers fixes by itself,
+      // so a move arrives without re-arming anything. That is the most
+      // "approve once" the platform allows -- one call when the app is opened,
+      // none for the 5-minute tick, none for returning to a card.
+      //
+      // Deliberately NOT restarted on visibilitychange (see the handler below):
+      // WS46 measured that a start on every app-switch re-armed the prompt, and
+      // a PWA relaunch starts a fresh watcher anyway. The cost, stated: if the
+      // app is switched away and back without reloading, position updates wait
+      // for the next launch or a tap.
+      startWeatherWatch();
       refreshWeatherSmart({ force: true });
       return;
     }
