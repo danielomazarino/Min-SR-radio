@@ -194,14 +194,19 @@ test('the playlist control rides at the LEFT of the header icons, evenly spaced'
   const add = grab('addHeaderControl');
   assert.match(add, /row\.insertBefore\(btn, existing\)/,
     'a new control goes before the icons that are already there');
-  assert.match(add, /has-playlist/, 'the row must be marked for the spacing rules');
-  for (const rule of [
-    '.sheet-header-row.has-playlist .pod-star-btn { margin-left: -6.8px; }',
-    '.sheet-header-row.has-playlist .pod-share-btn { margin-left: -8.7px; margin-right: -6.7px; }',
-    '.sheet-header-row.has-playlist .epi-bookmark-btn { margin-right: 8.1px; }',
-  ]) {
-    assert.ok(STYLES.includes(rule), `the even-spacing rule must exist: ${rule}`);
-  }
+  // SUPERSEDED 2026-12-09 (WS144), at least as strongly. WS137 gated its
+  // spacing on a `.has-playlist` marker, so a card WITHOUT a playlist — an
+  // iTunes episode, a podcast card — kept uneven gaps, which the owner then
+  // reported from a screenshot. The spacing is no longer conditional: every
+  // header carries the same 25px air, so there is no marker to set and none to
+  // lose. This test now pins BOTH halves: the rules exist, and no spacing rule
+  // is gated on the playlist.
+  assert.doesNotMatch(add, /has-playlist/,
+    'the spacing must not be gated on the playlist — a card without one needs it too');
+  assert.ok(STYLES.includes('.sheet-header-row .epi-bookmark-btn { margin-left: -4.7px; margin-right: 8.8px; }'),
+    'the header bookmark override must exist (a row keeps its margin-left: auto)');
+  assert.doesNotMatch(STYLES, /\.has-playlist\s+\.(pod-star|pod-share|epi-bookmark|playlist)/,
+    'no header spacing may be scoped to the playlist marker again');
 });
 
 test('a channel without an SR playlist gets no control at all', () => {

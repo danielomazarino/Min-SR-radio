@@ -14803,10 +14803,6 @@ function seekMeasureRecordText() {
    */
   function addHeaderControl(header, btn) {
     const row = header.querySelector('.sheet-header-row') || header;
-    // WS137: the row is marked so the spacing rules can be scoped to a card
-    // that actually carries the playlist control — the podcast card shares the
-    // star's class and must keep the spacing WS135 gave it.
-    row.classList.add('has-playlist');
     const closeBtn = row.querySelector('.sheet-close');
     const existing = row.querySelector('.pod-saved-btn, .pod-star-btn, .pod-share-btn, .epi-bookmark-btn, .playlist-btn');
     if (existing) row.insertBefore(btn, existing);

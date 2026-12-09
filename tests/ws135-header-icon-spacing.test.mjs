@@ -36,16 +36,27 @@ const rule = (selector) => {
 };
 
 test('WS135: the bookmark is pulled toward the star to even the header spacing', () => {
+  // SUPERSEDED 2026-12-09 (WS144), at least as strongly. WS135 pinned -9.6px
+  // because it measured the ink of the neighbours the podcast card had THEN.
+  // Re-measured at 390px, the same card sat at 20.4px of air, the SR episode
+  // card at 19.3 and the iTunes episode card (no playlist, so WS137's rules
+  // never applied) at 32.0 — so the value was recomputed from the rendered
+  // insets and every pair now lands on the 25px the back arrow sets.
   const saved = rule('.pod-saved-btn');
-  assert.match(saved, /margin-right:\s*-9\.6px/,
-    'the bookmark must sit 15.6px closer than a 6px margin would put it');
+  assert.match(saved, /margin-right:\s*4\.3px/,
+    'the bookmark carries the recomputed margin, derived from its drawn glyph');
   assert.match(saved, /width:\s*44px/, 'the bookmark stays in the 44px icon family');
 });
 
-test('WS135: the star keeps its own spacing, and the close keeps its 32px circle', () => {
+test('WS135: the star holds its air on both sides, and the close keeps its 32px circle', () => {
   const star = rule('.pod-star-btn');
-  assert.match(star, /margin-right:\s*6px/,
-    'the star is the reference gap and must not be moved');
+  // The star used to keep a 6px right margin as the reference gap. WS144 gave
+  // the star a value on BOTH sides: -3px left and -2px right, which is what
+  // puts 25px of air against a 44px neighbour on the left and the 32px close on
+  // the right. Pinned, not merely asserted negative, so a glyph-size change
+  // fails here rather than silently drifting the spacing.
+  assert.match(star, /margin-left:\s*-13\.5px/, 'the star is pulled toward its left neighbour');
+  assert.match(star, /margin-right:\s*5\.3px/, 'and holds its air from the close');
   const close = rule('.sheet-close');
   assert.match(close, /width:\s*32px/,
     'the close is the 32px circle the spacing is measured against');

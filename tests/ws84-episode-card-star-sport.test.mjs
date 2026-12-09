@@ -438,9 +438,20 @@ test('WS85: the star sits LEFT of the close button in the card header', () => {
   assert.match(fn, /insertBefore\(star, closeBtn\)/,
     'the star must be inserted before the close button');
   // The extra spacing that makes a mis-tap harder.
+  //
+  // SUPERSEDED 2026-12-09 (WS144), and stronger: WS85 asked for a positive 6px
+  // from the close because a 6px BOX margin happened to look roomy. When the
+  // owner reported the header gaps uneven, the air was measured from rendered
+  // pixels: the star's glyph is 17px in a 44px box while the close is a 32px
+  // disc, so a box margin of 6 put the glyph only 20px from the DISC — visibly
+  // tighter than every other pair. The star now carries 5.3px right and is
+  // pulled 13.5px left, which puts 26.8px of air on BOTH sides — the value
+  // WS135 measured against the close's circle. The mis-tap protection is
+  // therefore larger, not smaller.
   const css = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
   const rule = css.slice(css.indexOf('.pod-star-btn {'), css.indexOf('}', css.indexOf('.pod-star-btn {')));
-  assert.match(rule, /margin-right:\s*6px/, 'the star must carry extra spacing from the close button');
+  assert.match(rule, /margin-right:\s*5\.3px/, 'the star must carry extra spacing from the close button');
+  assert.match(rule, /margin-left:\s*-13\.5px/, 'and the same air from the icon on its left');
 });
 
 test('WS85: the tablå card carries the star for channels, Bauer and international', () => {
