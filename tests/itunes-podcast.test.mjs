@@ -3271,7 +3271,7 @@ test('WS58: the Info page keeps its content, and its diagnostics stay in Tests',
 });
 
 // WS142 (owner, 2026-12-09): one title, and copy that matches the gestures.
-test('WS142: the Info page has ONE title, and its intro names podcasts', () => {
+test('WS142: the Info page has ONE title, and its copy matches the app', () => {
   const help = stripComments(region('function openUserHelp(', 'function openAbout(', APP_JS));
   // OWNER: "it is enough with Om min radio as info card header. remove the
   // first line and move everything up." The sheet header carries the title;
@@ -3285,6 +3285,22 @@ test('WS142: the Info page has ONE title, and its intro names podcasts', () => {
   const intro = region("body.appendChild(el('p', { class: 'about-para',", 'body.appendChild(el(\'h3\'', help);
   assert.match(intro, /poddar/i, 'the introduction must name podcasts');
   assert.match(intro, /nyheter/i, 'and the news');
+  // SUPERSEDED 2026-12-09 (same workstream), by the owner's correction: "all
+  // info about flashes requires the user to click on the external link.
+  // Nyheter is not true either as we now have four flash sources." The card
+  // shows the feed's LEAD only (openArticle: `item.lead`), and the full text
+  // lives on sverigesradio.se, so a claim of reading the article in the app is
+  // false. And `NEWS_FEEDS` has four entries, not the two the page named.
+  assert.doesNotMatch(help, /läses direkt i appen/,
+    'the app does not render the whole article — the card shows the lead');
+  for (const feed of ['Ekot', 'Radiosporten', 'Kulturnytt', 'Vetenskapsradion']) {
+    // Scoped to the CAPABILITY LIST, not the page: the same four names also
+    // appear under "Datakällor", so a page-wide match would stay green with the
+    // feeds gone from the list the reader acts on. (MEASURED: removing them
+    // from the item left a page-wide assertion green.)
+    const itemsBlock = region('const items = [', 'for (const [t, d] of items)', help);
+    assert.match(itemsBlock, new RegExp(feed), `the news copy must name ${feed}`);
+  }
 });
 
 // --- 3. The official brand marks, not letters. -----------------------------

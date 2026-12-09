@@ -12986,9 +12986,10 @@ function seekMeasureRecordText() {
         + 'mellan program.'],
       ['Spela poddar', 'Tryck på en podd så spelas det senaste avsnittet. Du kan '
         + 'pausa, spola och lyssna från början av avsnittet.'],
-      ['Läsa nyheter', 'Ekot eller Radiosporten, nyaste först — du väljer källa i '
-        + 'kugghjulet. Håll inne en nyhet för att läsa den; ett vanligt tryck '
-        + 'spelar upp den.'],
+      ['Läsa nyheter', 'I kugghjulet väljer du flöden: Ekot, Radiosporten, Kulturnytt '
+        + 'och Vetenskapsradion. Ett tryck spelar en flash; håll inne för att '
+        + 'öppna dess kort med inledningen och en länk till hela texten hos '
+        + 'Sveriges Radio.'],
       ['Se dagens program och alla avsnitt', 'Håll inne en kanal så visas tablån '
         + '— gårdagens och dagens program för just den kanalen. Håll inne en podd '
         + 'i stället för att se alla avsnitt, med beskrivning och dela-knapp.'],
@@ -13009,8 +13010,8 @@ function seekMeasureRecordText() {
         + 'Radio Nostalgi finns i kanalsökningen, tillsammans med SR:s kanaler.'],
       ['Lyssna internationellt', 'BBC World Service, FIP (Frankrike) och NPR '
         + 'News (USA) finns också i kanalsökningen — sök på namnet.'],
-      ['Nyheter i följd', 'Repetera-knappen bredvid rubriken spelar nyheterna i '
-        + 'följd. I spelaren hoppar du vidare mellan flasharna med pilarna.'],
+      ['Nyheter i följd', 'Repetera-knappen bredvid rubriken spelar flasharna i '
+        + 'följd. I spelaren hoppar du vidare mellan dem med pilarna.'],
       ['Favoriter i valfri ordning', 'Håll inne och dra för att sortera dina '
         + 'kanaler och poddar — ordningen gäller både i listan och på hemskärmen.'],
     ];
@@ -13025,7 +13026,8 @@ function seekMeasureRecordText() {
       'Lägg till appen på startskärmen (iPhone: Dela → Lägg till på hemskärmen) '
         + 'så startar den som en app, fullskärm och utan adressrad.',
       'Ingen inloggning behövs, och inga kakor eller annonser.',
-      'Nyhetsartiklar läses direkt i appen, utan att du lämnar den.',
+      'Ett nyhetskort visar rubriken och inledningen; hela texten öppnar du '
+        + 'hos Sveriges Radio.',
       'Vädret frågar om platsen en gång; sedan följer det med när du flyttar '
         + 'på dig. Nekar du säger appen det i stället för att tyst visa fel.',
     ];
@@ -13040,7 +13042,7 @@ function seekMeasureRecordText() {
     body.appendChild(el('p', { class: 'about-para',
       text: 'Håll inne en kanal i ungefär en halv sekund, så öppnas tablån med '
         + 'gårdagens och dagens program. På en podd visas i stället alla avsnitt, '
-        + 'och en nyhet håller du inne för att läsa texten i stället för att '
+        + 'och en flash håller du inne för att öppna dess kort i stället för att '
         + 'spela den. Tryck utan att hålla inne för att bara lyssna.' }));
 
     body.appendChild(el('h3', { class: 'about-heading', text: 'Tekniskt (för den nyfikne)' }));
@@ -13066,8 +13068,9 @@ function seekMeasureRecordText() {
 
     body.appendChild(el('h3', { class: 'about-heading', text: 'Datakällor & villkor' }));
     body.appendChild(el('ul', { class: 'about-list' },
-      el('li', {}, 'SR-kanaler, SR-poddar, ljud och nyheter: Sveriges Radios '
-        + 'öppna API v2'),
+      el('li', {}, 'SR-kanaler, SR-poddar och ljud: Sveriges Radios öppna API v2'),
+      el('li', {}, 'Flashar: SR:s RSS-flöden för Ekot, Radiosporten, Kulturnytt '
+        + 'och Vetenskapsradion'),
       el('li', {}, 'Externa poddar: Apples iTunes-sökning, för både podcasten '
         + 'och dess avsnittslista'),
       el('li', {}, 'Kommersiella kanaler: Bauers öppna strömmar (Mix Megapol, '
