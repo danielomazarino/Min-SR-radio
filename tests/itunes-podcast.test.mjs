@@ -1808,47 +1808,63 @@ test('WS45: the cold-start fetch is not force-bypassed', () => {
 // request it had already paid for, were not enough to stop it asking.
 // ---------------------------------------------------------------------------
 
-test('WS46: an already-asked open must never call the geolocation API', () => {
-  // SUPERSEDED as written, restated to the requirement instead of the
-  // mechanism. It used to assert that a literal early return
-  // (`if (cached && age < WEATHER_FRESH_MS)`) sat BEFORE the first geolocation
-  // call. WS47b removed that gate on purpose: it saved one request per launch
-  // and cost the owner a wrong temperature at open, which they measured on a
-  // real phone (showed 14, truth was 13, only a tap corrected it).
+test('WS46: an already-asked open makes ONE geolocation call, the watcher', () => {
+  // SUPERSEDED AGAIN (owner, 2026-12-09), and this is the third statement of one
+  // requirement, so read the history before changing it a fourth time.
   //
-  // The requirement underneath is untouched and is now asserted STRONGER, as an
-  // ABSENCE across the whole already-asked path rather than as the position of
-  // one line. Deleting a `return` cannot weaken an assertion that never relied
-  // on it -- and this one previously COULD be satisfied by deleting the branch
-  // it guarded, which is not the same thing as the prompt being prevented.
+  // WHAT IT SAID: an already-asked open must make NO geolocation call at all.
+  // That was right while the app had no other way to follow a move, and it is
+  // why the position never updated: WS130 removed locate() from every automatic
+  // path, so after the first launch nothing ever took a new position.
+  //
+  // WHAT CHANGED: the owner asked for "approve gps use once at app use and then
+  // it should update automatically every five minutes". A watcher is ONE call
+  // that then delivers fixes by itself, so the launch now starts exactly one --
+  // and still never calls getCurrentPosition, which is the call that used to
+  // re-arm the dialog on every open.
+  //
+  // Asserted at least as strongly: the count is pinned (exactly one), the
+  // cheaper getCurrentPosition is forbidden outright, and the freshness gate
+  // stays removed.
   const init = stripComments(region('async function initWeather', 'async function boot', APP_JS));
   const askedAt = init.indexOf('if (hasAskedForLocation())');
   const firstAsk = init.indexOf('markAskedForLocation()', askedAt);
   assert.ok(askedAt !== -1 && firstAsk > askedAt,
     'the already-asked branch and the first-ask path must both be findable');
-  assert.doesNotMatch(init.slice(askedAt, firstAsk), /startWeatherWatch\(\)|locate\(\)/,
-    'an already-asked open must not touch the geolocation API -- that call IS the prompt the owner complained about');
+  const branch = init.slice(askedAt, firstAsk);
+  assert.equal((branch.match(/startWeatherWatch\(\)/g) || []).length, 1,
+    'exactly one watcher per app use -- not zero (the frozen position) and not two (a prompt per open)');
+  assert.doesNotMatch(branch, /locate\(/,
+    'the already-asked branch must never take a one-off position; that call IS the prompt the owner complained about');
   assert.doesNotMatch(init, /age < WEATHER_FRESH_MS/,
     'the open-time freshness gate was removed deliberately; accuracy beat saving one request per launch');
 });
-test('WS46: after the first ask the app must not ask again on a later open', () => {
+test('WS46: the first ask is recorded BEFORE it is made, and later opens never repeat it', () => {
+  // SUPERSEDED (owner, 2026-12-09): the launch now starts a watcher, so the old
+  // "mark before the first geolocation call anywhere in the function" ordering
+  // no longer describes the code. The PROPERTY it protected is unchanged and is
+  // asserted per path, which is stronger than one global index comparison:
+  //   * the already-asked branch is reached before anything else;
+  //   * the FIRST ask still records the flag before its own locate();
+  //   * the branch returns, so it can never fall through into a second ask.
   const init = stripComments(region('async function initWeather', 'async function boot', APP_JS));
   assert.match(init, /if \(hasAskedForLocation\(\)\)/,
     'a second open must be able to tell that the user has already been asked');
   const askedGate = init.indexOf('if (hasAskedForLocation())');
-  const mark = init.indexOf('markAskedForLocation()');
-  const ask = init.indexOf('startWeatherWatch()');
   assert.ok(askedGate !== -1, 'the already-asked branch is missing entirely');
-  // The flag is recorded BEFORE the call, not after: a denial, a crash or a
-  // thrown exception must not leave the app free to ask again next time.
-  assert.ok(mark < ask,
-    'markAskedForLocation() must run BEFORE the geolocation call, or a crash re-arms the prompt');
-  assert.ok(askedGate < ask,
-    'the already-asked check must precede the geolocation call it exists to prevent');
-  // And the already-asked branch must actually leave, not fall through.
-  const branch = init.slice(askedGate, ask);
-  assert.match(branch, /return/,
+
+  // The branch returns instead of falling through to the first-ask path.
+  const branchEnd = init.indexOf('markAskedForLocation()', askedGate);
+  assert.ok(branchEnd > askedGate, 'the first-ask path must still be findable');
+  assert.match(init.slice(askedGate, branchEnd), /return/,
     'the already-asked branch must return; falling through re-asks the very thing it is avoiding');
+
+  // The FIRST ask records the flag before its own position call.
+  const firstAsk = init.slice(branchEnd);
+  const mark = firstAsk.indexOf('markAskedForLocation()');
+  const ask = firstAsk.indexOf('locate(');
+  assert.ok(mark !== -1 && ask !== -1 && mark < ask,
+    'markAskedForLocation() must run BEFORE the first locate(), or a crash re-arms the prompt');
 });
 
 test('WS46: the flag is set from a localStorage string, never navigator.permissions', () => {
@@ -1997,30 +2013,36 @@ test('WS46: the empty state is announced, not silent', () => {
     'the empty chip must explain what tapping it does');
 });
 
-test('WS46: the app asks at most ONCE across many opens', () => {
-  // The owner's actual complaint, stated as a property rather than a spot
-  // check. Three consecutive already-asked opens must make zero geolocation
-  // calls between them -- including one with a badly stale cache, which is the
-  // case that used to re-arm the prompt.
+test('WS46: ONE geolocation call per app use, and none from a return to the app', () => {
+  // SUPERSEDED (owner, 2026-12-09): "approve gps use once at app use and then it
+  // should update automatically every five minutes". The old statement was
+  // "zero calls on an already-asked open", which is why the position never
+  // followed a move. The property now is a COUNT: exactly one call per launch
+  // (the watcher), and none from anything that happens later in the session.
   const init = stripComments(region('async function initWeather', 'async function boot', APP_JS));
-  // PROBE FIX: slicing to the END of the function swallowed the first-ask path
-  // too, so this asserted that `startWeatherWatch()` must not exist anywhere
-  // after the branch -- including the place where it is REQUIRED. The slice is
-  // now bounded by the branch's own `return`, which is what "this branch" means.
   const branchStart = init.indexOf('if (hasAskedForLocation())');
   const branchEnd = init.indexOf('markAskedForLocation()', branchStart);
   assert.ok(branchStart !== -1 && branchEnd > branchStart,
     'the already-asked branch and the first-ask path must both be findable');
   const askedBranch = init.slice(branchStart, branchEnd);
-  // Nothing in the already-asked branch may touch the geolocation API, in any
-  // form. This is the assertion that would have caught the defect this branch
-  // originally shipped with.
-  assert.doesNotMatch(askedBranch, /startWeatherWatch\(\)/,
-    'the already-asked branch must not start a watcher -- watchPosition re-arms the prompt');
-  assert.doesNotMatch(askedBranch, /locate\(\)/,
-    'the already-asked branch must not take a position');
+  assert.equal((askedBranch.match(/startWeatherWatch\(\)/g) || []).length, 1,
+    'the launch must start exactly one watcher');
+  assert.doesNotMatch(askedBranch, /locate\(/,
+    'and no one-off position call: that is the call that re-armed the dialog');
   assert.doesNotMatch(askedBranch, /refreshWeather\(/,
-    'the already-asked branch must not spend a request either');
+    'the branch must go through the shared smart rule, not spend its own request');
+
+  // Returning to the app must NOT start a second watcher: WS46 measured that a
+  // start on every app-switch re-armed the prompt, and the owner's requirement
+  // is one approval per app use, not one per switch.
+  // There are TWO visibilitychange listeners (the player's and the weather's);
+  // the weather one is the LAST, so slice from its own occurrence.
+  const visStart = APP_JS.lastIndexOf("document.addEventListener('visibilitychange'");
+  const vis = stripComments(APP_JS.slice(visStart, APP_JS.indexOf('setInterval(', visStart)));
+  assert.doesNotMatch(vis, /startWeatherWatch\(\)/,
+    'a return to the app must not start another watcher');
+  assert.match(vis, /refreshWeatherSmart\(\)/,
+    'it must still refresh the reading from the saved coordinates');
 });
 
 test('WS46: a repaint REPLACES the chip, it does not append to it', () => {
@@ -2137,9 +2159,10 @@ test('WS130: the automatic refresh never asks the OS for location', () => {
   // No watcher on this path: watchPosition re-arms the prompt forever.
   assert.doesNotMatch(smart, /startWeatherWatch\(\)|navigator\.geolocation/,
     'the smart refresh must never start a watcher or touch the geolocation object directly');
-  // The TAP is the one place a fresh position belongs.
+  // The TAP is the one place a fresh position belongs. WS139: it now always
+  // asks, with a short budget so the tap cannot feel dead.
   const tap = stripComments(grab('refreshWeatherNow'));
-  assert.match(tap, /await locate\(\)/,
+  assert.match(tap, /await locate\(/,
     'a user tap on the weather chip may ask for a fresh position');
 
   // The by-place helper is the fallback for a cache with no coordinates, which
@@ -2408,20 +2431,28 @@ test('WS47b: the cooldown must GATE the retry, and this test can prove it', () =
 // saving them was for.
 // ---------------------------------------------------------------------------
 
-test('WS48: a tap must not ask for location when coordinates are already saved', () => {
-  // MEASURED before the fix: with lat/lon in the cache, tapping the pill still
-  // made one getCurrentPosition call. On iOS that is the difference between a
-  // silent refresh and a system dialog -- the exact toast the owner reported.
+test('WS48 SUPERSEDED: a tap ALWAYS asks for a position, and falls back to the saved ones', () => {
+  // SUPERSEDED (owner, 2026-12-09): "yes fix that first" -- after measuring that
+  // a tap following a move kept showing the old town.
+  //
+  // WHAT IT SAID: a tap must not ask for location when coordinates are saved,
+  // because on iOS that is a possible dialog. WS48 was right while the automatic
+  // paths still took positions; WS130 then removed those, and the tap became the
+  // ONLY route to a new position -- so the "cheap" shortcut removed the last way
+  // the header could follow a move. MEASURED: tap after boot -> 0 location
+  // calls, weather requested at the saved coordinates.
+  //
+  // The property now, asserted at least as strongly: the tap consults a position
+  // FIRST (not after a cache check), and the saved coordinates remain a real
+  // fallback when that fails, forced past the background gates.
   const now = stripComments(grab('refreshWeatherNow'));
-  const held = now.indexOf('readWeatherCache()');
-  const geo = now.indexOf('await locate()');
-  assert.ok(held !== -1 && geo !== -1, 'both the cache read and the position attempt must be present');
-  assert.ok(held < geo,
-    'the saved coordinates must be checked BEFORE reaching for location, or every tap prompts');
-  assert.match(now, /typeof held\.lat === 'number' && typeof held\.lon === 'number'/,
-    'the tap may only use saved coordinates when both are real numbers');
+  const geo = now.indexOf('await locate(');
+  const fallback = now.indexOf("typeof held.lat === 'number' && typeof held.lon === 'number'");
+  assert.ok(geo !== -1, 'the tap must attempt a position');
+  assert.ok(fallback > geo,
+    'the saved coordinates are the FALLBACK, reached only after the position attempt');
   assert.match(now, /refreshWeather\(\{ lat: held\.lat, lon: held\.lon \}, \{ force: true \}\)/,
-    'and it must force the refresh, or the gates refuse it and the header stays stale');
+    'and the fallback must force the refresh, or the gates refuse it and the header stays stale');
 });
 
 test('WS48: the by-name route must SAVE the coordinates it resolves', () => {
@@ -6009,20 +6040,26 @@ test('WS82 A3: a TAP follows the move when the reading is stale', async () => {
   assert.equal(h.readWeatherCache().place, 'Askim', 'the tap must show the new place');
 });
 
-test('WS82 A3: a TAP on a FRESH reading stays cheap (no geolocation, no prompt)', async () => {
-  // WS48's guarantee, preserved in its scoped form: a tap on a genuinely
-  // current reading must not raise the iOS dialog. This is the cheap route.
-  const h = buildWeatherHarness({ geoResults: [] });
+test('WS82 A3 SUPERSEDED: a TAP on a fresh reading ALSO follows a move', async () => {
+  // SUPERSEDED (owner, 2026-12-09): the mirror of the WS82 A3 test above. It
+  // used to assert that a tap on a one-minute-old reading stayed cheap and did
+  // NOT ask for location -- which is exactly why a tap after a move kept
+  // showing the old town, because the 5-minute tick keeps the reading that
+  // fresh.
+  //
+  // The property now: a tap on a FRESH reading consults the position all the
+  // same, and the header shows the place the phone is actually in.
+  const h = buildWeatherHarness({ geoResults: [ASKIM] });
   h.markAskedForLocation();
   seedCache(h, { ...GOTHENBURG, place: 'Göteborg', ageMs: 60 * 1000 }); // 1 min old
   h.net.weather.push({ temp: 16, code: 3 });
-  h.net.places.push({ city: 'Göteborg' });
+  h.net.places.push({ city: 'Askims kommun' });
 
   const status = await h.refreshWeatherNow();
 
   assert.equal(status, 'ok');
-  assert.equal(h.geo.calls, 0, `CANARY: a tap on a fresh reading must NOT ask for location -- got ${h.geo.calls} calls`);
-  assert.equal(h.readWeatherCache().temp, 16, 'the reading is refreshed from the saved coordinates');
+  assert.ok(h.geo.calls >= 1, `CANARY: a fresh tap must still consult geolocation -- got ${h.geo.calls} calls`);
+  assert.equal(h.readWeatherCache().place, 'Askim', 'the tap must show where the phone is now');
 });
 
 test('WS82 A4: with hasAskedForLocation() FALSE, no automatic path reaches for location', async () => {
