@@ -5197,7 +5197,7 @@ test('WS68: build text uses stable LF bytes before hashing', () => {
 
 test('WS67: SR freshness asks page 2 before calling a feed silent', () => {
   const src = stripComments(APP_JS);
-  const fn = region('async function favouriteLatestUtc', 'function openFreshnessCard', src);
+  const fn = region('async function favouriteLatest', 'function openFreshnessCard', src);
   // MEASURED on the live API: `episodes/index` returns an EMPTY page 1 for many
   // SR programmes (programid 78 needed page 2's logic; ids 2439/8309 return 0 on
   // both). Asking only page 1 would report a daily show as silent -- the exact
@@ -5213,8 +5213,12 @@ test('WS67: SR freshness asks page 2 before calling a feed silent', () => {
   assert.match(fn, /item\.provider === 'itunes'/, 'iTunes favourites must be probed too');
   assert.match(fn, /extEpisodes\(item\.id\)/, 'iTunes dates must come from the existing episode cache');
   // Never throw: this runs once per favourite and one dead feed must not take
-  // the card down.
-  assert.match(fn, /catch\s*\{\s*return null/, 'a failing probe must resolve to null, never reject');
+  // the card down. WS143 restated this: the probe now resolves to
+  // `{ latestUtc, episode }`, so "null" became "nulls" -- the assertion names
+  // the object form rather than a bare null, and still fails if the try/catch
+  // around the network work disappears.
+  assert.match(fn, /catch\s*\{\s*return \{ latestUtc: null, episode: null \}/,
+    'a failing probe must resolve to nulls, never reject');
 });
 
 test('WS67: the card delegates to openContextCard and rows open a playable card', () => {
@@ -5331,6 +5335,28 @@ test('WS67: a freshness row is clickable and opens a playable podcast', () => {
     'provider must be passed through, or iTunes podcasts open an empty SR card');
 });
 
+test('WS143: every freshness row carries the save and info controls', () => {
+  // OWNER, 2026-12-09, on the Podcastuppdatering card: "add the info and save
+  // buttons on this card too." They act on the show's NEWEST episode -- the one
+  // the row's status line is about -- so the probe must hand the episode up and
+  // the row must mount BOTH controls, guarded together.
+  const src = stripComments(APP_JS);
+  const probe = region('async function favouriteLatest', 'function openFreshnessCard', src);
+  assert.match(probe, /episode,/, 'the probe must return the episode, not only its date');
+  const row = region('function buildFreshnessList', 'function openContextCard', src);
+  assert.match(row, /const ep = r\.episode/, 'the row reads the probed episode');
+  assert.match(row, /if \(ep\) \{/,
+    'a row with no readable episode gets NO controls, rather than a dead pair');
+  assert.match(row, /appendChild\(buildEpisodeBookmarkButton/,
+    'the save control must be on the row');
+  assert.match(row, /appendChild\(buildEpisodeInfoButton/,
+    'the ⓘ control must be on the row');
+  // The pair must describe the same episode the row describes: one `ep` feeds
+  // both, so the save and the card cannot drift apart.
+  assert.match(row, /buildEpisodeInfoButton\(\(\) => openEpisodeInfoCard\(\{/,
+    'the ⓘ opens that episode information card');
+});
+
 test('WS67: the SR date goes through parseSrDate, inside this function only', () => {
   // M25 APPLIED and the suite stayed green. Cause: the mutation rewrote ALL
   // THREE `parseSrDate(ep.publishdateutc)` call sites in app.js, so two
@@ -5338,7 +5364,7 @@ test('WS67: the SR date goes through parseSrDate, inside this function only', ()
   // not in the run, masking the failure. A guard is only as good as the mutation
   // that tests it, so this one targets the occurrence INSIDE this function.
   const src = stripComments(APP_JS);
-  const fn = region('async function favouriteLatestUtc', 'function openFreshnessCard', src);
+  const fn = region('async function favouriteLatest', 'function openFreshnessCard', src);
   assert.match(fn, /parseSrDate\(ep\.publishdateutc\)/,
     "the SR date must be parsed by parseSrDate -- the API returns /Date(ms)/, and a raw string is never a finite number");
   // The iTunes branch must NOT use parseSrDate: those dates are already ISO and
@@ -5351,7 +5377,7 @@ test('WS67: the SR date goes through parseSrDate, inside this function only', ()
   // captures the SR half as well, which inverts the assertion. A guard that
   // fails for a reason other than the defect is a guard that will be "fixed" by
   // deleting the defect it was meant to catch.
-  const rawFn = region('async function favouriteLatestUtc', 'function openFreshnessCard', APP_JS);
+  const rawFn = region('async function favouriteLatest', 'function openFreshnessCard', APP_JS);
   const itunesStart = rawFn.indexOf("provider === 'itunes'");
   const srStart = rawFn.indexOf('for (const page of [1, 2])');
   assert.ok(itunesStart !== -1 && srStart > itunesStart,

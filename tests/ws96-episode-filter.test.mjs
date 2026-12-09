@@ -486,10 +486,11 @@ test('WS96: the iTunes card mounts the filter over its rows', async () => {
 // ---------------------------------------------------------------------------
 
 test('WS96: the freshness card keeps its own cheap page loop', () => {
-  // favouriteLatestUtc only needs the newest DATE, so it must not be dragged
-  // onto the full-list fetch. Its `for (const page of [1, 2])` is guarded
-  // elsewhere; this asserts the two did not get merged.
-  const fn = grab('favouriteLatestUtc');
+  // WS143 superseded the NAME (favouriteLatestUtc -> favouriteLatest, because
+  // the card's rows now need the newest EPISODE as well as its date). The
+  // property is unchanged and asserted here: the probe stays a two-page, cheap
+  // walk, NOT the full-list fetch.
+  const fn = grab('favouriteLatest');
   assert.match(fn, /for \(const page of \[1, 2\]\)/,
     'the freshness path must keep its two-page probe');
   assert.doesNotMatch(fn, /pagination=false/,
