@@ -6274,3 +6274,31 @@ test('WS82: the three automatic call sites are WIRED to the smart rule (reachabi
   assert.match(timer, /refreshWeatherSmart\(\)/,
     'the 5-MINUTE TIMER must call the smart rule');
 });
+
+// ---------------------------------------------------------------------------
+// WS145 (owner, 2026-12-09): the settings header carries the card's functions.
+// "on the settings card header also introduce the card functions as the
+// searches and sorting of app home screen icons are far down on the card".
+// ---------------------------------------------------------------------------
+
+test('WS145: the settings header reaches search and the icon sorting', () => {
+  const src = stripComments(APP_JS);
+  const fn = region('function openSheet', 'function buildSelectedGroup', src);
+  assert.match(fn, /class: 'sheet-head-btn'[\s\S]*'aria-label': 'Sök bland favoriter'/,
+    'the header must carry the search control');
+  assert.match(fn, /'aria-label': 'Sortera favoriter'/,
+    'and the sorting control');
+  // JUMP controls, not second implementations: search focuses the ONE box and
+  // sorting scrolls the ONE reorder list. A copy would be a second writer.
+  assert.match(fn, /searchInput\.focus\(/,
+    'search must focus the sheet\'s own search box');
+  assert.match(fn, /selectedSection\.scrollIntoView\(/,
+    'sorting must bring the sheet\'s own favourites list into view');
+  // MEASURED: `block: 'start'` leaves the last-in-sheet section 366px down the
+  // viewport with its rows cut off; `'end'` brings the rows fully on screen.
+  assert.match(fn, /selectedSection\.scrollIntoView\(\{ block: 'end'/,
+    'the sort jump must align to the END, or the rows stay clipped');
+  // The controls own a row; with four of them the title wrapped (MEASURED).
+  assert.match(fn, /class: 'sheet-header sheet-header-stacked'/,
+    'controls on their own row, title beneath');
+});

@@ -607,8 +607,19 @@ test('BUG 1: swipe-to-close on the sheet never covers a scrolling surface', () =
 test('BUG 1: sheet close button is appended to the header', () => {
   // closeBtn was created but never appended (dead code) — the sheet had no
   // visible close button.
-  assert.ok(APP_JS.includes("el('div', { class: 'sheet-header' }, title, closeBtn)"),
-    'closeBtn must be appended to the sheet header');
+  //
+  // SUPERSEDED 2026-12-09 (WS145), at least as strongly. The header gained its
+  // own controls row (search, sort, close), so the exact single-line form no
+  // longer exists. What must still hold — and is what BUG 1 was about — is that
+  // the close button ends up INSIDE the header the sheet appends, not merely
+  // that some line exists. This reads the header's own argument list and
+  // requires closeBtn to be in it.
+  // The settings header is the stacked one (controls row above the title), so
+  // this reads THAT header's argument list. A first-match regex over
+  // `.sheet-header` would land on the player's or a card's header instead.
+  const m = /class: 'sheet-header sheet-header-stacked'[\s\S]{0,400}?\)\);/.exec(APP_JS);
+  assert.ok(m, 'the settings sheet must append its stacked header');
+  assert.match(m[0], /closeBtn/, 'closeBtn must be appended to the sheet header');
 });
 
 test('BUG 1: resize listener is removed on closeSheet (no accumulation)', () => {

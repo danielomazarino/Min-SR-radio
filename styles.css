@@ -4077,6 +4077,47 @@ body.player-gesture-lock {
   padding-top: 0;
 }
 
+/* ---- WS145 (owner, 2026-12-09): the settings header's own controls ----
+ * Search, sort, language and close sit as one group at the right end; the title
+ * keeps the left. 32px boxes match the close circle so the four line up on one
+ * baseline, and the 8px gap is the header row's existing spacing. The language
+ * button is a TEXT pill rather than a glyph: "EN"/"SV" says what it does without
+ * an icon the owner has to learn. */
+.sheet-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: none;
+}
+/* Controls on their own row, title beneath at the card's full width.
+ * Two classes on purpose: `.sheet-header` is declared again later in this file
+ * with `align-items: center`, which centred the actions row (MEASURED: the
+ * group sat at 119..271 instead of at the card's right edge). */
+.sheet-header.sheet-header-stacked {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+.sheet-head-btn {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.sheet-head-btn svg { display: block; width: 20px; height: 20px; }
+.sheet-head-btn:active { opacity: 0.6; }
+
+
 /* ITEM 1, THIRD PASS. The pill is the one element the owner could SEE the two
  * surfaces disagreed on: the settings sheet showed it with a 14px gap under the
  * title, the Info page with none, so the two bands sat at different heights and

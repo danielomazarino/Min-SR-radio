@@ -16819,7 +16819,51 @@ function seekMeasureRecordText() {
     const grab = el('div', { class: 'sheet-grab', 'aria-hidden': 'true' });
     sheet.appendChild(el('div', { class: 'sheet-grab-zone', 'aria-hidden': 'true' },
       el('div', { class: 'sheet-grab', 'aria-hidden': 'true' })));
-    sheet.appendChild(el('div', { class: 'sheet-header' }, title, closeBtn));
+    // ---- WS145 (owner, 2026-12-09): THE CARD'S FUNCTIONS IN THE HEADER ----
+    // OWNER: "on the settings card header also introduce the card functions as
+    // the searches and sorting of app home screen icons are far down on the
+    // card".
+    //
+    // Two JUMP controls, not a second implementation: the sheet has ONE search
+    // box and ONE reorder list further down, and a header copy would be a second
+    // writer of both. Each button scrolls the sheet to the existing control and
+    // focuses it, so reaching search or sort no longer means hunting down a long
+    // sheet. The language button sits immediately left of the close, as asked.
+    const headSearch = el('button', {
+      class: 'sheet-head-btn', type: 'button',
+      'aria-label': 'Sök bland favoriter', title: 'Sök bland favoriter',
+      html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>',
+      onclick: () => {
+        // The box is created later in this function; a click can only happen
+        // after the sheet is on screen, so the binding is always initialised.
+        if (searchInput) {
+          searchInput.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          searchInput.focus({ preventScroll: true });
+        }
+      },
+    });
+    const headSort = el('button', {
+      class: 'sheet-head-btn', type: 'button',
+      'aria-label': 'Sortera favoriter', title: 'Sortera favoriter',
+      html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M7 4h2v9H7zM4 11l4 4 4-4-1.4-1.4L8 12.2 5.4 9.6 4 11zM15 20h2V7h-2zM15.6 4 15 5.4l2.6 2.6L14 11l1.4 1.4L20 8z"/></svg>',
+      onclick: () => {
+        // "the sorting of app home screen icons": the drag-to-reorder list in
+        // "Valda favoriter", at the bottom of the sheet.
+        //
+        // MEASURED: `block: 'start'` cannot work here. The section is the LAST
+        // content, so the sheet's maximum scroll (338px at 390px wide) still
+        // leaves its top 366px down the viewport with the rows cut off. `'end'`
+        // lands at 304px and brings all three rows fully on screen, which is
+        // what the button is for.
+        selectedSection.scrollIntoView({ block: 'end', behavior: 'smooth' });
+      },
+    });
+    // TWO ROWS, not one: with four 32px controls the title had 200px and wrapped
+    // to two lines (MEASURED). Controls above, title below at full width -- the
+    // same two-row header the context cards use since WS121.
+    sheet.appendChild(el('div', { class: 'sheet-header sheet-header-stacked' },
+      el('div', { class: 'sheet-header-actions' }, headSearch, headSort, closeBtn),
+      title));
     sheet.appendChild(el('div', { class: 'sheet-actions' },
       // E4 (2026-10-03): the button now opens the TESTS page, and the label
       // says so. The owner's brief: "the diagnostics part should stay on the
