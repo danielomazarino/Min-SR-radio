@@ -997,7 +997,6 @@ a:focus-visible {
 .sheet-save:disabled { opacity: 0.4; }
 
 /* ---------- in-app about overlay ---------- */
-.about-title { font-size: 22px; font-weight: 800; margin-bottom: 4px; }
 .about-version { font-size: 13.5px; color: var(--text-secondary); margin-bottom: 18px; }
 .about-heading {
   font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em;

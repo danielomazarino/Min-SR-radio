@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '137c416';
+  const APP_BUILD = 'e6ddd72';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -12895,8 +12895,16 @@ function seekMeasureRecordText() {
     article.appendChild(el('div', { class: 'sheet-grab-zone' },
       el('div', { class: 'sheet-grab' })));
     // The SAME header row and the SAME close control as the settings sheet.
+    // ---- WS142 (owner, 2026-12-09): ONE TITLE, NOT TWO ----
+    // OWNER: "it is enough with Om min radio as info card header. remove the
+    // first line and move everything up."
+    //
+    // The sheet header said "Min Radio" and the body then repeated the same
+    // page under an `<h2>` reading "Om Min Radio" -- two titles for one card.
+    // The header keeps the real title (beside the close button, WS134's rule)
+    // and the body's `<h2>` is gone, so the build line starts the content.
     article.appendChild(el('div', { class: 'sheet-header' },
-      el('div', { class: 'sheet-title', text: 'Min Radio' }),
+      el('div', { class: 'sheet-title', text: 'Om Min Radio' }),
       el('button', {
         class: 'sheet-close', type: 'button', 'aria-label': 'Stäng', text: '✕',
         onclick: close,
@@ -12929,7 +12937,6 @@ function seekMeasureRecordText() {
     // `enableSwipeToClose` never calls `preventDefault`, so a tap reaches its
     // control and a drag down reads as the gesture while the sheet still scrolls.
     enableSwipeToClose(overlay, article, close, { axis: 'y', move: article });
-    body.appendChild(el('h2', { class: 'about-title', text: 'Om Min Radio' }));
     // "bygg" removed per the owner, same reasoning as the home-screen line.
     // "Utvecklad av" stays: that is attribution, not a build label.
     body.appendChild(el('p', { class: 'about-version', text: `${APP_BUILD} · Utvecklad av ${APP_DEVELOPER}` }));
@@ -12966,31 +12973,44 @@ function seekMeasureRecordText() {
     // original brief asked for ("håll tekniska detaljer borta från den
     // primära användarförklaringen") and what the old page never did.
     body.appendChild(el('p', { class: 'about-para',
-      text: 'Min Radio är en enkel radio-spelare för Sveriges Radio och '
-        + 'internationella kanaler. Den körs precis som en webbsida, men den '
-        + 'går att lägga till på din phones startskärm och då beter den sig '
-        + 'som en vanlig app.' }));
+      text: 'Min Radio spelar Sveriges Radio, poddar och de senaste nyheterna '
+        + '— direktsänt, eller uppspolat tillbaka i sändningen. Den är gjord '
+        + 'för att vara lätt att använda: få knappar, tydliga ikoner och inget '
+        + 'konto. Appen körs precis som en webbsida, men går att lägga till på '
+        + 'din phones startskärm och beter sig då som en vanlig app.' }));
 
     body.appendChild(el('h3', { class: 'about-heading', text: 'Vad du kan göra' }));
     const items = [
       ['Lyssna på kanaler', 'Tryck på en kanal för att starta, tryck igen för att '
-        + 'stoppa. Spelaren har paus, ±15 sekunder och en tidslinje.'],
+        + 'stoppa. Du kan pausa, backa i sändningen, gå ±15 sekunder och hoppa '
+        + 'mellan program.'],
       ['Spela poddar', 'Tryck på en podd så spelas det senaste avsnittet. Du kan '
         + 'pausa, spola och lyssna från början av avsnittet.'],
-      ['Läsa nyheter', 'Senaste nyheterna från Ekot, nyaste först. Tryck på en '
-        + 'nyhet för att läsa den i appen.'],
-      ['Se dagens program', 'Håll inne en kanal eller podd och tablån visas — '
-        + 'gårdagens och dagens program för just den kanalen.'],
+      ['Läsa nyheter', 'Ekot eller Radiosporten, nyaste först — du väljer källa i '
+        + 'kugghjulet. Håll inne en nyhet för att läsa den; ett vanligt tryck '
+        + 'spelar upp den.'],
+      ['Se dagens program och alla avsnitt', 'Håll inne en kanal så visas tablån '
+        + '— gårdagens och dagens program för just den kanalen. Håll inne en podd '
+        + 'i stället för att se alla avsnitt, med beskrivning och dela-knapp.'],
+      ['Låtlistor och låtsökning', 'I ett kanal- eller programkort sitter '
+        + 'låtlisteikonen högst upp — fylld när det finns låtar att visa. Öppna '
+        + 'den för alla låtar som spelats, och sök varje låt på YouTube eller '
+        + 'Spotify. Spelar du en låt finns samma två sökikoner i den utvikta '
+        + 'spelaren.'],
+      ['Spara avsnitt och fortsätta', 'Bokmärk ett avsnitt för att hitta det '
+        + 'under PODDAR. Appen minns också vad du lyssnade på och erbjuder '
+        + 'Fortsätt när du öppnar den igen.'],
       ['Byta ut favoriter', 'Tryck på kugghjulet. Du kan byta en kanal eller podd '
         + 'när som helst, du behöver aldrig börja om.'],
-      ['Se vädret', 'Temperaturen och platsen visas bredvid namnet. Appen frågar '
-        + 'en gång, och kommer ihåg var du är.'],
+      ['Se vädret', 'Temperaturen och platsen visas bredvid namnet. Godkänner du '
+        + 'platsen följer vädret med när du flyttar på dig — appen frågar inte '
+        + 'varje gång.'],
       ['Lyssna på kommersiella kanaler', 'Mix Megapol, Rockklassiker, NRJ och '
         + 'Radio Nostalgi finns i kanalsökningen, tillsammans med SR:s kanaler.'],
       ['Lyssna internationellt', 'BBC World Service, FIP (Frankrike) och NPR '
         + 'News (USA) finns också i kanalsökningen — sök på namnet.'],
-      ['Nyheter i följd', 'Blinka-ikonen bredvid Nyheter spelar nyheterna i '
-        + 'följd automatiskt. Tryck på den för att slå på eller av.'],
+      ['Nyheter i följd', 'Repetera-knappen bredvid rubriken spelar nyheterna i '
+        + 'följd. I spelaren hoppar du vidare mellan flasharna med pilarna.'],
       ['Favoriter i valfri ordning', 'Håll inne och dra för att sortera dina '
         + 'kanaler och poddar — ordningen gäller både i listan och på hemskärmen.'],
     ];
@@ -13005,9 +13025,9 @@ function seekMeasureRecordText() {
       'Lägg till appen på startskärmen (iPhone: Dela → Lägg till på hemskärmen) '
         + 'så startar den som en app, fullskärm och utan adressrad.',
       'Ingen inloggning behövs, och inga kakor eller annonser.',
-      'Artiklar läses direkt i appen, utan att du lämnar den.',
-      'Vädret behöver platsen bara en gång. Om du nekar tillågelse säger appen '
-        + 'det i stället för att tyst visa fel.',
+      'Nyhetsartiklar läses direkt i appen, utan att du lämnar den.',
+      'Vädret frågar om platsen en gång; sedan följer det med när du flyttar '
+        + 'på dig. Nekar du säger appen det i stället för att tyst visa fel.',
     ];
     body.appendChild(el('ul', { class: 'about-list' },
       ...knows.map((k) => el('li', { text: k }))));
@@ -13018,9 +13038,10 @@ function seekMeasureRecordText() {
     // answer "why does this happen when I scroll it?".
     body.appendChild(el('h3', { class: 'about-heading', text: 'Nyfikenhet: håll inne' }));
     body.appendChild(el('p', { class: 'about-para',
-      text: 'Håll inne en kanal eller podd i ungefär en halv sekund, så öppnas '
-        + 'tablån med gårdagens och dagens program. På en podd visas i stället '
-        + 'avsnittet. Tryck utan att hålla inne för att bara lyssna.' }));
+      text: 'Håll inne en kanal i ungefär en halv sekund, så öppnas tablån med '
+        + 'gårdagens och dagens program. På en podd visas i stället alla avsnitt, '
+        + 'och en nyhet håller du inne för att läsa texten i stället för att '
+        + 'spela den. Tryck utan att hålla inne för att bara lyssna.' }));
 
     body.appendChild(el('h3', { class: 'about-heading', text: 'Tekniskt (för den nyfikne)' }));
     body.appendChild(el('p', { class: 'about-para',
@@ -13028,13 +13049,15 @@ function seekMeasureRecordText() {
         + 'som vilken webbsida som helst — och all logik körs i telefonens '
         + 'webbläsare.' }));
     const tech = [
-      ['Ingen back-end', 'Appen pratar direkt med Sveriges Radios öppna API. '
-        + 'Inget konto krävs, och det är därför appen kan installeras och '
-        + 'fungera utan att någon drifter något.'],
+      ['Ingen back-end', 'Appen hämtar sina kanaler, poddar och nyheter direkt från '
+        + 'Sveriges Radios öppna API, och vädret från en öppen vädertjänst. Inget '
+        + 'konto krävs, och det är därför appen kan installeras och fungera utan '
+        + 'att någon driver en server för den.'],
       ['Dina val stannar i telefonen', 'Favoriter, inställningar och väder '
         + 'sparas i telefonens egen webblagring. De skickas ingenstans.'],
-      ['Jämte den egna appen', 'Ljudet kommer direkt från SR:s servrar. Appen är '
-        + 'en fjärrkontroll — den har ingen egen arkiv eller egna spellistor.'],
+      ['Jämte den egna appen', 'Ljudet kommer direkt från SR:s servrar, och '
+        + 'låtlistorna är SR:s egna. Appen är en fjärrkontroll — den har inget '
+        + 'eget arkiv.'],
     ];
     for (const [t, d] of tech) {
       body.appendChild(el('div', { class: 'about-card' },
@@ -13043,7 +13066,10 @@ function seekMeasureRecordText() {
 
     body.appendChild(el('h3', { class: 'about-heading', text: 'Datakällor & villkor' }));
     body.appendChild(el('ul', { class: 'about-list' },
-      el('li', {}, 'Kanaler, poddar, ljud och nyheter: Sveriges Radios öppna API v2'),
+      el('li', {}, 'SR-kanaler, SR-poddar, ljud och nyheter: Sveriges Radios '
+        + 'öppna API v2'),
+      el('li', {}, 'Externa poddar: Apples iTunes-sökning, för både podcasten '
+        + 'och dess avsnittslista'),
       el('li', {}, 'Kommersiella kanaler: Bauers öppna strömmar (Mix Megapol, '
         + 'Rockklassiker, NRJ, Radio Nostalgi)'),
       el('li', {}, 'Internationellt: BBC World Service, FIP (Radio France), '
