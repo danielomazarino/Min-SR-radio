@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'ceac174';
+  const APP_BUILD = '137c416';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -6483,15 +6483,33 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     // Collapsed news is display:none -- nothing to measure, and the fold will
     // call this again when it expands.
     if (!scroller.getClientRects().length) return;
+    // ---- WS141 (owner, 2026-12-09): THE CAP IS NOT ONLY FOR THE MINI-BAR ----
+    // OWNER: "when scrolling flashes up after playing and closing the player i
+    // can't see the last one. we built earlier so that when the player is
+    // playing the last flash should be seen. but apparently we didn't do the
+    // same when the player is not active."
+    //
+    // MEASURED (500x757, no player): the scroller's CSS cap is 4 rows = 460px,
+    // its content fitted that exactly (clientHeight === scrollHeight === 398),
+    // and its LAST row sat at 775..863 -- below a 757px viewport. The page could
+    // scroll it into view, but a finger INSIDE the list never scrolls the page,
+    // because `.news-scroller` carries `overscroll-behavior: contain`. So the
+    // last flash was unreachable, exactly as the owner says.
+    //
+    // WS118 solved this for the mini-bar by capping the scroller to the space
+    // above the bar. The same rule now applies with no player at all: cap to the
+    // VIEWPORT bottom. The list then always has a real scroll range and its last
+    // row can be brought into view wherever the player is.
     const mini = $player.classList.contains('visible') && $player.classList.contains('minimized');
-    if (!mini) {
-      scroller.style.maxHeight = '';
-      return;
-    }
     const docTop = scroller.getBoundingClientRect().top + window.scrollY;
-    const barTop = window.innerHeight - $player.offsetHeight;
-    const avail = Math.max(106, Math.floor(barTop - docTop - 8));
-    scroller.style.maxHeight = `${avail}px`;
+    // The bar's SETTLED top (offsetHeight ignores the swipe transform), or the
+    // viewport bottom when there is no bar.
+    const bottom = mini ? window.innerHeight - $player.offsetHeight : window.innerHeight;
+    const avail = Math.max(106, Math.floor(bottom - docTop - 8));
+    // Cap ONLY when the list does not fit. An inline value larger than the CSS
+    // 4-row cap would override that ceiling on a tall screen, so a list that
+    // already fits keeps the stylesheet's rule and needs no inline value.
+    scroller.style.maxHeight = avail < scroller.scrollHeight ? `${avail}px` : '';
   }
 
   ['play', 'pause', 'ended'].forEach((ev) => {
