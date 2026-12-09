@@ -3598,6 +3598,53 @@ body.player-gesture-lock {
   align-self: center;
 }
 
+/* ---------- WS140 (owner, 2026-12-09): "Det här är nytt" ----------
+ * A linked card at the top of the Info page, and the card it opens. The link is
+ * a full-width row in the settings sheet's own language (bordered surface,
+ * accent press state), so it reads as part of the page rather than as a button
+ * dropped into prose. The list reuses the playlist card's rhythm: a quiet
+ * month heading, one line per feature. */
+.whats-new-link {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  margin: 12px 0 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.whats-new-link:active { background: var(--accent-soft); }
+.whats-new-link-title { font-size: 15px; font-weight: 700; }
+.whats-new-link-sub { font-size: 12.5px; color: var(--text-secondary); }
+.whats-new-link-chevron {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: 20px;
+  line-height: 1;
+}
+.whats-new-group + .whats-new-group { margin-top: 12px; }
+.whats-new-month {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 10px 0 6px;
+}
+.whats-new-item {
+  display: flex;
+  gap: 8px;
+  padding: 6px 4px;
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.whats-new-dot { flex: none; color: var(--accent); }
+
 /* ---------- WS67: the podcast-freshness card ----------
  *
  * Deliberately built on the SAME measurements as `.card-row` (44px min target,

@@ -225,6 +225,11 @@ function makeCardWorld() {
             buildShareButton } = deps;
     ${grab('el')}
     const cardStack = [];
+    // WS140: openContextCard now pushes and pops through these two, so the
+    // harness must supply them exactly as the app does -- one push site and one
+    // pop site for EVERY surface that joins the stack.
+    ${grab('pushCardEntry')}
+    ${grab('popCardEntry')}
     ${grab('closeAllCards')}
     ${grab('mountTopLevelSurface')}
     ${grab('openContextCard')}

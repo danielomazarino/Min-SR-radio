@@ -144,6 +144,20 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // their existing close controls.
   const cardStack = [];
 
+  // ---- WS140 (owner, 2026-12-09): ONE push, ONE pop, TWO kinds of parent ----
+  // The stack used to be pushed and popped inside openContextCard alone, and the
+  // WS117 guard asserts exactly one site of each. The Info page now joins the
+  // stack as well (so a card opened from it can go BACK to it), and the honest
+  // way to add that is a shared pair rather than a second copy: the invariant
+  // "one push, one pop" still holds, and now it holds for every surface.
+  function pushCardEntry(entry) {
+    cardStack.push(entry);
+  }
+  function popCardEntry(entry) {
+    const at = cardStack.indexOf(entry);
+    if (at !== -1) cardStack.splice(at, 1);
+  }
+
   /**
    * WS117: dismiss EVERY card, not just the top one.
    *
@@ -6389,7 +6403,20 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
     const playing = session && !audioEl.paused;
     if (!session) {
       // No active playback at all → fully expanded (user requirement A/D).
-      newsExpanded = true;
+      //
+      // ---- WS140 (owner, 2026-12-09): A MANUAL FOLD MUST SURVIVE ----
+      // OWNER: "after playing something and closing the player a manual click
+      // on the chevron doesn't fold the flashes away."
+      //
+      // MEASURED: the click set `newsExpanded = false` and this branch put it
+      // straight back to `true` on the very next line, because "no session"
+      // unconditionally meant "fully expanded". So the chevron was dead whenever
+      // the player was closed -- which is most of the time, and exactly the
+      // state the owner tested in.
+      //
+      // The automatic fold is what "playback off → expanded" is for, so only
+      // THAT is undone here. A fold the user made by hand is their choice.
+      if (newsAutoCollapsed) newsExpanded = true;
       newsManualExpanded = false;
       newsAutoCollapsed = false;
     } else if (playing && isNewsBroadcast()) {
@@ -12763,10 +12790,86 @@ function seekMeasureRecordText() {
   // WHAT THIS DOES NOT DO: it does not touch openAbout() (the Tests panel) or
   // the in-app news article reader. Both legitimately keep `.reader`; see the
   // note on the CSS that survives.
+  // ---- WS140 (owner, 2026-12-09): "DET HÄR ÄR NYTT" ----
+  // OWNER: "build a card linked in the top of the info card that group main
+  // features added to the app from October to December."
+  //
+  // Curated from the workstream log, and deliberately only what a reader can SEE
+  // and use. The internal fixes (artwork timing, seek maths, the sheet close)
+  // are not "features" to the person holding the phone, and listing them would
+  // make the card longer without telling them anything they can act on.
+  const WHATS_NEW = [
+    {
+      month: 'December 2026',
+      items: [
+        'Sparade avsnitt: bokmärk ett avsnitt och hitta det igen under PODDAR.',
+        'Låtlistor: se alla låtar som spelats i ett program eller på en kanal, med sökning på YouTube och Spotify.',
+        'Hoppa mellan flashar med de nya knapparna i flashspelaren.',
+        'Appen minns vad du lyssnade på och erbjuder Fortsätt när du öppnar den igen.',
+        'Vädret följer dig när du flyttar på dig, utan att fråga varje gång.',
+      ],
+    },
+    {
+      month: 'November 2026',
+      items: [
+        'Långtryck på ett program eller avsnitt öppnar ett kort med beskrivningen.',
+        'Dela ett avsnitt med telefonens egen delningsmeny.',
+        'Favoritstjärna på alla kort, och välj Ekot eller Radiosporten som nyhetskälla.',
+        'Sök bland poddavsnitt direkt i listan.',
+      ],
+    },
+    {
+      month: 'Oktober 2026',
+      items: [
+        'Internationella kanaler och Bauer-stationerna i kanalraden.',
+        'Nyheter i följd, med en egen knapp ovanför listan.',
+        'Vädret i sidhuvudet.',
+        'Större spelarknappar med tydliga ±15 sekunder och hopp mellan program.',
+      ],
+    },
+  ];
+
+  function openWhatsNewCard() {
+    openContextCard({
+      title: 'Det här är nytt',
+      subtitle: 'Oktober – december 2026',
+      buildBody: (body) => {
+        const list = el('div', { class: 'card-list whats-new-list' });
+        for (const group of WHATS_NEW) {
+          const box = el('div', { class: 'whats-new-group' });
+          box.appendChild(el('div', { class: 'whats-new-month', text: group.month }));
+          for (const line of group.items) {
+            box.appendChild(el('div', { class: 'whats-new-item' },
+              el('span', { class: 'whats-new-dot', 'aria-hidden': 'true', text: '•' }),
+              el('span', { text: line })));
+          }
+          list.appendChild(box);
+        }
+        body.appendChild(list);
+      },
+    });
+  }
+
   function openUserHelp() {
     const overlay = el('div', { class: 'sheet-overlay' });
     const article = el('div', { class: 'sheet info-sheet' });
-    const close = () => { overlay.remove(); document.body.style.overflow = ''; };
+    // ---- WS140 (owner, 2026-12-09): THE INFO PAGE IS A STACK PARENT ----
+    // OWNER: "build a card linked in the top of the info card that group main
+    // features added to the app from October to December. the card should have
+    // the back arrow so users can look and go back to continue the info card
+    // reading."
+    //
+    // A card opened with no parent REPLACES the root (WS117), so its back arrow
+    // would close it and destroy this page. Pushing this page onto the stack
+    // makes the features card a CHILD: the parent is hidden, not removed, and
+    // its back arrow un-hides it -- same scroll position, same text.
+    let entry = null;
+    const close = () => {
+      // Leave the stack, or a later pop would un-hide a dead overlay.
+      if (entry) popCardEntry(entry);
+      overlay.remove();
+      document.body.style.overflow = '';
+    };
     // The SAME band the settings sheet uses, with the SAME `.sheet-grab` pill
     // inside it. Not a `.reader-grab-zone` — that rule is deleted. The band's
     // height (22px) is what puts the two pages' bands at the same y, and it is
@@ -12787,6 +12890,10 @@ function seekMeasureRecordText() {
     // so the three can never stack on top of one another. WS117: and through
     // the shared mount, so the card stack is cleared with the DOM it described.
     mountTopLevelSurface(overlay);
+    // WS140: pushed AFTER the mount, which clears the stack. `remeasure` is a
+    // no-op: this page has no sticky band to re-measure.
+    entry = { overlay, sheet: article, close, remeasure: () => {} };
+    pushCardEntry(entry);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
     document.addEventListener('keydown', function esc(e) {
       if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc); }
@@ -12808,6 +12915,15 @@ function seekMeasureRecordText() {
     // "bygg" removed per the owner, same reasoning as the home-screen line.
     // "Utvecklad av" stays: that is attribution, not a build label.
     body.appendChild(el('p', { class: 'about-version', text: `${APP_BUILD} · Utvecklad av ${APP_DEVELOPER}` }));
+    // WS140: the way into the features card, at the top of the page and above
+    // the long explanation, so a reader can see what changed without scrolling.
+    body.appendChild(el('button', {
+      class: 'whats-new-link', type: 'button',
+      onclick: () => openWhatsNewCard(),
+    },
+      el('span', { class: 'whats-new-link-title', text: 'Det här är nytt' }),
+      el('span', { class: 'whats-new-link-sub', text: 'Oktober – december 2026' }),
+      el('span', { class: 'whats-new-link-chevron', 'aria-hidden': 'true', text: '›' })));
 
     // ---- E4 (2026-10-03): the Info page is REWRITTEN, not patched. ----
     //
@@ -14304,7 +14420,7 @@ function seekMeasureRecordText() {
     // which `publishFixedHeight` is initialised. See the note at the mount
     // above for why pushing it earlier threw and silently left the stack empty.
     entry = { overlay, sheet, close, remeasure: publishFixedHeight };
-    cardStack.push(entry);
+    pushCardEntry(entry);
     // WS89 (owner, 2026-11-15): a card opened FROM THE PLAYER must not rise
     // higher than the expanded player's top edge — "i would like it to stop
     // at the same height as the extended player top if not in need for being
@@ -14354,8 +14470,7 @@ function seekMeasureRecordText() {
       // pop is keyed on identity rather than on "am I the last one": a card
       // closed out of order (a stale handler firing after its parent already
       // went away) must not pop somebody else's entry.
-      const at = cardStack.indexOf(entry);
-      if (at !== -1) cardStack.splice(at, 1);
+      popCardEntry(entry);
       overlay.remove();
       if (parent) {
         parent.overlay.hidden = false;
