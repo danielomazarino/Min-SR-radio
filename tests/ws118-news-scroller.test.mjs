@@ -64,6 +64,10 @@ function run({ mini = true, visible = true, hidden = false, noScroller = false,
   const scroller = {
     getClientRects: () => (hidden ? [] : [{}]),
     getBoundingClientRect: () => ({ top: rectTop }),
+    // MEASURED content height of the four-row list. WS141 made the rule compare
+    // the available space against this, so the stub has to carry it: a list that
+    // already fits keeps the stylesheet's cap and gets no inline value.
+    scrollHeight: 398,
     style,
   };
   const document = {
@@ -99,9 +103,28 @@ test('WS118: the cap uses the scroller DOCUMENT position, not its viewport posit
   assert.notEqual(run({ scrollY: 100, rectTop: 377 }), '316px');
 });
 
-test('WS118: no mini-bar means the CSS 4-row cap is restored', () => {
-  assert.equal(run({ mini: false }), '', 'a restored player must clear the inline cap');
-  assert.equal(run({ visible: false }), '', 'a closed player must clear the inline cap');
+test('WS118/WS141: with no mini-bar the cap follows the VIEWPORT, not the bar', () => {
+  // WS141 SUPERSEDED this assertion (AGENTS.md §7b). It used to require an
+  // EMPTY inline cap with no bar — which left the CSS 4-row cap (460px) in
+  // force on a 757px viewport, and the list's last row sat at 775..863, below
+  // the fold. A finger inside the list never scrolls the page (the scroller has
+  // `overscroll-behavior: contain`), so the last flash was unreachable — the
+  // owner's report. The property is unchanged ("the last flash is reachable");
+  // it is now asserted where it lives: the space used is the viewport bottom.
+  assert.equal(run({ mini: false }), '272px', 'a restored player caps to the viewport bottom');
+  assert.equal(run({ visible: false }), '272px', 'and so does a closed player');
+  // A viewport tall enough for the whole list keeps the stylesheet's own cap.
+  assert.equal(run({ mini: false, innerHeight: 1200 }), '', 'a list that fits needs no inline cap');
+});
+
+test('WS141: with no player the list still gets a REAL scroll range', () => {
+  // The owner's report, stated as the property that failed: with nothing
+  // playing, the last flash sat below the fold and the list could not scroll to
+  // it. A cap smaller than the content is what gives it a scroll range.
+  const cap = parseFloat(run({ visible: false }));
+  assert.ok(Number.isFinite(cap) && cap < 398,
+    `the no-player cap must be smaller than the content -- got ${cap}`);
+  assert.ok(cap > 0);
 });
 
 test('WS118: a very short viewport keeps one row (106px floor)', () => {
