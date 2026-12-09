@@ -16167,7 +16167,7 @@ function seekMeasureRecordText() {
     const picks = { channels: [...favs.channels], podcasts: [...favs.podcasts] };
 
     const overlay = el('div', { class: 'sheet-overlay' });
-    const sheet = el('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Välj favoriter' });
+    const sheet = el('div', { class: 'sheet settings-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Välj favoriter' });
 
     const counter = el('p', { class: 'sheet-counter' });
     const listWrap = el('div', { class: 'pick-list' });
@@ -16830,22 +16830,25 @@ function seekMeasureRecordText() {
     // focuses it, so reaching search or sort no longer means hunting down a long
     // sheet. The language button sits immediately left of the close, as asked.
     const headSearch = el('button', {
-      class: 'sheet-head-btn', type: 'button',
+      class: 'sheet-head-btn head-search-btn', type: 'button',
       'aria-label': 'Sök bland favoriter', title: 'Sök bland favoriter',
       html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>',
       onclick: () => {
-        // The box is created later in this function; a click can only happen
-        // after the sheet is on screen, so the binding is always initialised.
-        if (searchInput) {
-          searchInput.scrollIntoView({ block: 'center', behavior: 'smooth' });
-          searchInput.focus({ preventScroll: true });
-        }
+        // OWNER (2026-12-09): "the new icons should scroll the page up, but
+        // search should not preselect the search box." Scroll only: focusing
+        // raised the keyboard and put the box in its selected state before the
+        // owner had typed anything.
+        if (searchInput) searchInput.scrollIntoView({ block: 'center', behavior: 'smooth' });
       },
     });
+    // OWNER (2026-12-09): "finally make the sorting icon into the star icon for
+    // favorites used in the app instead and let it scroll to the 'Valda
+    // favoriter'". Same STAR_SVG the favourite buttons draw, so the control
+    // reads as "your favourites", and the sheet still has ONE reorder list.
     const headSort = el('button', {
-      class: 'sheet-head-btn', type: 'button',
-      'aria-label': 'Sortera favoriter', title: 'Sortera favoriter',
-      html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M7 4h2v9H7zM4 11l4 4 4-4-1.4-1.4L8 12.2 5.4 9.6 4 11zM15 20h2V7h-2zM15.6 4 15 5.4l2.6 2.6L14 11l1.4 1.4L20 8z"/></svg>',
+      class: 'sheet-head-btn head-star-btn', type: 'button',
+      'aria-label': 'Valda favoriter', title: 'Valda favoriter',
+      html: STAR_SVG,
       onclick: () => {
         // "the sorting of app home screen icons": the drag-to-reorder list in
         // "Valda favoriter", at the bottom of the sheet.
@@ -16864,6 +16867,12 @@ function seekMeasureRecordText() {
     sheet.appendChild(el('div', { class: 'sheet-header sheet-header-stacked' },
       el('div', { class: 'sheet-header-actions' }, headSearch, headSort, closeBtn),
       title));
+    // OWNER (2026-12-09): "i also want a short presentation text introducing
+    // the functionalities in the settings page." Two sentences, naming what the
+    // page does and where the sorting lives, above the controls it introduces.
+    sheet.appendChild(el('p', { class: 'sheet-intro',
+      text: 'Här väljer du vilka kanaler och poddar som visas på hemskärmen, '
+        + 'antal nyheter och nyhetskälla. Ordningen ändrar du i Valda favoriter.' }));
     sheet.appendChild(el('div', { class: 'sheet-actions' },
       // E4 (2026-10-03): the button now opens the TESTS page, and the label
       // says so. The owner's brief: "the diagnostics part should stay on the

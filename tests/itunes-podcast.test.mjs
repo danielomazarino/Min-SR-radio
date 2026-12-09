@@ -3132,7 +3132,11 @@ test('WS58: the Info page is built from the same element as the cog-wheel page',
   assert.match(help, /class: 'sheet-overlay'/, 'the Info page uses the sheet overlay');
   assert.match(help, /class: 'sheet info-sheet'/,
     'the Info page IS a .sheet — that is the whole requirement');
-  assert.match(sheet, /class: 'sheet'/, 'the cog-wheel page is a .sheet');
+  // SUPERSEDED 2026-12-09 (WS146), same property: the settings page is still a
+  // `.sheet`, it now also carries a modifier class (`.settings-sheet`) that the
+  // sticky top bands are scoped to.
+  assert.match(sheet, /class: 'sheet settings-sheet'/,
+    'the cog-wheel page is a .sheet');
   // And it must NOT be a second reader implementation. `.reader` legitimately
   // belongs to the news article reader and the Tests panel — but never to this
   // function, which is what made it "two implementations sharing a class name".
@@ -6284,14 +6288,21 @@ test('WS82: the three automatic call sites are WIRED to the smart rule (reachabi
 test('WS145: the settings header reaches search and the icon sorting', () => {
   const src = stripComments(APP_JS);
   const fn = region('function openSheet', 'function buildSelectedGroup', src);
-  assert.match(fn, /class: 'sheet-head-btn'[\s\S]*'aria-label': 'Sök bland favoriter'/,
+  assert.match(fn, /class: 'sheet-head-btn head-search-btn'[\s\S]*'aria-label': 'Sök bland favoriter'/,
     'the header must carry the search control');
-  assert.match(fn, /'aria-label': 'Sortera favoriter'/,
-    'and the sorting control');
-  // JUMP controls, not second implementations: search focuses the ONE box and
-  // sorting scrolls the ONE reorder list. A copy would be a second writer.
-  assert.match(fn, /searchInput\.focus\(/,
-    'search must focus the sheet\'s own search box');
+  // SUPERSEDED 2026-12-09 (WS146): the owner turned this control into the
+  // app's favourite star and gave it the target's name.
+  assert.match(fn, /'aria-label': 'Valda favoriter'/,
+    'and the favourites control');
+  // JUMP controls, not second implementations: both scroll to the sheet's OWN
+  // box / list. A copy would be a second writer.
+  //
+  // SUPERSEDED 2026-12-09 (WS146): the owner asked that search "should not
+  // preselect the search box", so the control now scrolls WITHOUT focusing.
+  assert.match(fn, /searchInput\.scrollIntoView\(/,
+    'search must scroll to the sheet\'s own search box');
+  assert.doesNotMatch(fn, /searchInput\.focus\(/,
+    'search must not preselect the box');
   assert.match(fn, /selectedSection\.scrollIntoView\(/,
     'sorting must bring the sheet\'s own favourites list into view');
   // MEASURED: `block: 'start'` leaves the last-in-sheet section 366px down the
@@ -6301,4 +6312,39 @@ test('WS145: the settings header reaches search and the icon sorting', () => {
   // The controls own a row; with four of them the title wrapped (MEASURED).
   assert.match(fn, /class: 'sheet-header sheet-header-stacked'/,
     'controls on their own row, title beneath');
+});
+
+// WS146 (owner, 2026-12-09): the settings card's top bands and icon air.
+test('WS146: the settings card matches the cards, and its icons keep the card air', () => {
+  const src = stripComments(APP_JS);
+  const fn = region('function openSheet', 'function buildSelectedGroup', src);
+  // The sheet needs its own class or the sticky rules cannot be scoped to it.
+  assert.match(fn, /class: 'sheet settings-sheet'/,
+    'the settings sheet must carry its own class');
+  // The sort control wears the app's favourite star and names its target.
+  assert.match(fn, /class: 'sheet-head-btn head-star-btn'/,
+    'the favourites control is the star');
+  assert.match(fn, /html: STAR_SVG/, 'it draws the same star the favourite buttons use');
+  assert.match(fn, /'aria-label': 'Valda favoriter'/, 'and says where it goes');
+  // OWNER: "search should not preselect the search box". Focus is the preselect.
+  assert.doesNotMatch(fn, /searchInput\.focus\(/,
+    'the search control must scroll only, never focus the box');
+  // The introduction the owner asked for.
+  assert.match(fn, /class: 'sheet-intro'/, 'the settings page introduces itself');
+
+  const css = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
+  // Same geometry as the cards: no top padding, sticky bands, opaque.
+  assert.match(css, /\.sheet\.settings-sheet\s*\{\s*padding-top:\s*0;\s*\}/,
+    'the band must sit where the cards\' band sits');
+  assert.match(css, /\.sheet\.settings-sheet > \.sheet-grab-zone,[\s\S]{0,200}position:\s*sticky/,
+    'the bands must stay pinned while the sheet scrolls, as on a card');
+  assert.match(css, /\.sheet\.settings-sheet > \.sheet-header \{ top: var\(--card-grab-h/,
+    'the header sticks directly under the band, at the card offset');
+  // WS144's air, not an 8px clamp: equal BOX gaps never give equal AIR.
+  assert.match(css, /\.sheet-header-actions \{[^}]*gap:\s*0;/,
+    'the group must not clamp its icons with a flex gap');
+  assert.match(css, /\.head-search-btn \{ margin-right: 10\.2px; \}/,
+    'the search-to-star air is derived from the drawn glyphs');
+  assert.match(css, /\.head-star-btn \{ margin-right: 19\.1px; \}/,
+    'and so is the star-to-close air');
 });
