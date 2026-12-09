@@ -3270,6 +3270,23 @@ test('WS58: the Info page keeps its content, and its diagnostics stay in Tests',
   assert.match(about, /Visa tidsdiagnostik/, 'the diagnostics switch must remain in Tests');
 });
 
+// WS142 (owner, 2026-12-09): one title, and copy that matches the gestures.
+test('WS142: the Info page has ONE title, and its intro names podcasts', () => {
+  const help = stripComments(region('function openUserHelp(', 'function openAbout(', APP_JS));
+  // OWNER: "it is enough with Om min radio as info card header. remove the
+  // first line and move everything up." The sheet header carries the title;
+  // the body must NOT open with a second one.
+  assert.match(help, /class: 'sheet-title', text: 'Om Min Radio'/,
+    'the card header is the one title');
+  assert.doesNotMatch(help, /class: 'about-title'/,
+    'the body must not re-add a duplicate title above the build line');
+  // The property that failed: the introduction described a radio player only,
+  // while the app also plays podcasts and news.
+  const intro = region("body.appendChild(el('p', { class: 'about-para',", 'body.appendChild(el(\'h3\'', help);
+  assert.match(intro, /poddar/i, 'the introduction must name podcasts');
+  assert.match(intro, /nyheter/i, 'and the news');
+});
+
 // --- 3. The official brand marks, not letters. -----------------------------
 test('WS53: the song links carry the official brand marks as inline SVG', () => {
   // SUPERSEDED 2026-12-08 (WS138), and restated at least as strongly. The two
