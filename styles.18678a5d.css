@@ -4083,13 +4083,25 @@ body.player-gesture-lock {
  * baseline, and the 8px gap is the header row's existing spacing. The language
  * button is a TEXT pill rather than a glyph: "EN"/"SV" says what it does without
  * an icon the owner has to learn. */
+/* ---- WS146: the same 26.8px of AIR the card headers use (WS144) ----
+ * OWNER: "the top icons of course have to follow other card icons between them
+ * spacing as well … now you disrespected that and clammed the together".
+ *
+ * Equal BOX gaps do not give equal air: these are 32px boxes whose glyphs are
+ * 20px (search), ~19px (star) and the close's 32px DISC. With the formula from
+ * WS144 — air = gap + right-inset(prev) + left-inset(next), target 26.8 —
+ * search needs 14.3px before the star and the star 20.3px before the close. The
+ * group therefore has NO flex gap; the margins carry the spacing. */
 .sheet-header-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 0;
   flex: none;
 }
+.sheet-header-actions .sheet-head-btn + .sheet-head-btn { margin-left: 0; }
+.sheet-header-actions .head-search-btn { margin-right: 10.2px; }
+.sheet-header-actions .head-star-btn { margin-right: 19.1px; }
 /* Controls on their own row, title beneath at the card's full width.
  * Two classes on purpose: `.sheet-header` is declared again later in this file
  * with `align-items: center`, which centred the actions row (MEASURED: the
@@ -4099,6 +4111,40 @@ body.player-gesture-lock {
   flex-direction: column;
   align-items: stretch;
   gap: 2px;
+}
+
+/* ---- WS146 (owner, 2026-12-09): THE SETTINGS CARD'S TOP BANDS ARE THE CARDS' ----
+ * OWNER: "the top of the card with the icon is not pixel wise and functionality
+ * wise as developed or aligned with the later built cards in the app. the close
+ * button and other buttons are not rolling in other tall cards with more
+ * information. the band on top sits too far down. so i need you to pixel
+ * measure."
+ *
+ * MEASURED at 390x844, before:
+ *   settings sheet   sheet top 76   pill 120 (+44)   header 154   position static
+ *   context card     sheet top 76   pill  86 (+10)   header 120   position sticky
+ * The settings sheet kept `.sheet`'s 34px top padding and a static header, so its
+ * band sat 34px lower than every card's and its controls scrolled away. These
+ * rules give it the cards' geometry: no top padding, and both bands sticky with
+ * the same offsets and an opaque background. */
+.sheet.settings-sheet {
+  padding-top: 0;
+}
+.sheet.settings-sheet > .sheet-grab-zone,
+.sheet.settings-sheet > .sheet-header {
+  position: sticky;
+  z-index: 3;
+  background: var(--bg);
+}
+.sheet.settings-sheet > .sheet-grab-zone { top: 0; }
+.sheet.settings-sheet > .sheet-header { top: var(--card-grab-h, 33px); }
+
+/* The introduction the owner asked for, under the header. */
+.sheet-intro {
+  margin: 2px 0 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
 }
 .sheet-head-btn {
   width: 32px;
