@@ -51,7 +51,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '340dcb2';
+  const APP_BUILD = '9106032';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -13817,14 +13817,22 @@ function seekMeasureRecordText() {
   }
 
   /**
-   * The newest episode date for ONE favourite, for either provider.
+   * The newest episode for ONE favourite, for either provider, with its date.
    *
    * Never throws and never rejects: this runs once per favourite in a list, and
    * one dead feed must not take the whole card down with it. A failure resolves
-   * to `null`, which the renderer words as "no date" rather than as "stopped".
+   * to nulls, which the renderer words as "no date" rather than as "stopped".
+   *
+   * ---- WS143 (owner, 2026-12-09): THE ROW'S SAVE AND INFO NEED THE EPISODE ----
+   * OWNER: "add the info and save buttons on this card too", on the
+   * Podcastuppdatering card. Both controls act on that show's NEWEST episode —
+   * save it, or read about it — so the probe must hand the episode up, not only
+   * its timestamp. Returning the pair keeps ONE fetch per row: the card's sort
+   * reads `latestUtc`, the row's controls read `episode`, and the two can never
+   * describe different episodes.
    */
-  async function favouriteLatestUtc(item) {
-    if (!item) return null;
+  async function favouriteLatest(item) {
+    if (!item) return { latestUtc: null, episode: null };
     try {
       if (item.provider === 'itunes') {
         const eps = await extEpisodes(item.id);
@@ -13834,25 +13842,35 @@ function seekMeasureRecordText() {
         let best = null;
         for (const ep of eps) {
           const ms = ep?.publishDateUtc;
-          if (Number.isFinite(ms) && (best === null || ms > best)) best = ms;
+          if (Number.isFinite(ms) && (best === null || ms > best.publishDateUtc)) best = ep;
         }
-        return best;
+        // A feed with no usable dates still has a newest row (the sort's
+        // first), and a row the user can save must have an episode to save.
+        const episode = best || eps[0] || null;
+        return {
+          latestUtc: Number.isFinite(episode?.publishDateUtc) ? episode.publishDateUtc : null,
+          episode,
+        };
       }
       // SR: page 1 is EMPTY for many programmes (documented in openPodcastCard),
       // so page 2 must be tried before concluding "no episodes". Asking only for
       // page 1 would report a busy daily show as silent -- the exact false
       // negative this card exists to catch.
+      let firstSeen = null;
       for (const page of [1, 2]) {
         const data = await apiFetch(
           `${SR_API}/episodes/index?format=json&programid=${item.id}&size=1&page=${page}`
         );
         const ep = Array.isArray(data?.episodes) ? data.episodes[0] : null;
-        const ms = ep ? parseSrDate(ep.publishdateutc) : null;
-        if (Number.isFinite(ms)) return ms;
+        if (!ep) continue;
+        if (!firstSeen) firstSeen = ep;
+        const ms = parseSrDate(ep.publishdateutc);
+        if (Number.isFinite(ms)) return { latestUtc: ms, episode: ep };
       }
-      return null;
+      // Undated but real: the row says "datum okänt" and still gets its controls.
+      return { latestUtc: null, episode: firstSeen };
     } catch {
-      return null; // silent: the row says the date is unknown, not that it stopped
+      return { latestUtc: null, episode: null }; // silent: the row says the date is unknown, not that it stopped
     }
   }
 
@@ -13885,9 +13903,10 @@ function seekMeasureRecordText() {
         }
         body.appendChild(el('div', { class: 'card-loading', text: 'Kontrollerar favoriter…' }));
         (async () => {
-          const probed = await Promise.all(rows.map(async (r) => ({
-            ...r, latestUtc: await favouriteLatestUtc(r),
-          })));
+          const probed = await Promise.all(rows.map(async (r) => {
+            const { latestUtc, episode } = await favouriteLatest(r);
+            return { ...r, latestUtc, episode };
+          }));
           const sorted = sortFavouritesByFreshness(probed, Date.now());
           body.textContent = '';
           body.appendChild(buildFreshnessList(sorted, close));
@@ -13945,6 +13964,47 @@ function seekMeasureRecordText() {
         Number.isFinite(r.latestUtc) && !sorted.fresh.some((f) => f.id === r.id)
           ? 'ingen nytt i veckan' : (when ? 'uppdaterad denna vecka' : 'datum okänt')));
       row.appendChild(text);
+      // ---- WS143 (owner, 2026-12-09): SAVE AND INFO ON EVERY ROW ----
+      // OWNER: "add the info and save buttons on this card too." The pair is
+      // the SAME pair the episode lists carry, in the same order (save, then
+      // ⓘ), and it acts on this show's NEWEST episode — the one the status
+      // line is about — so a row can be saved or read without opening the show
+      // first. A row with NO episode gets neither: an empty control would
+      // claim "nothing to save" when the truth is "the feed could not be
+      // read", and the status line already says which.
+      const ep = r.episode;
+      if (ep) {
+        const isItunes = r.provider === 'itunes';
+        const { audioUrl, duration } = isItunes
+          ? { audioUrl: ep.audioUrl || null, duration: ep.duration ?? null }
+          : episodeAudioFields(ep);
+        const publishDateUtc = isItunes ? ep.publishDateUtc : parseSrDate(ep.publishdateutc);
+        const artwork = (isItunes ? ep.artwork : null) || r.image || null;
+        const url = (isItunes ? ep.link : ep.url) || null;
+        const playArgs = audioUrl ? () => ({
+            kind: 'episode', id: ep.id ?? r.id,
+            title: ep.title || r.name,
+            subtitle: r.name,
+            audioUrl, duration, artwork,
+            programId: r.id ?? null,
+            provider: isItunes ? 'itunes' : 'sr',
+            description: ep.description || null,
+            url,
+          }) : null;
+        row.appendChild(buildEpisodeBookmarkButton(isItunes ? 'itunes' : 'sr', ep.id, {
+          title: ep.title || r.name,
+          podcastName: r.name,
+          podcastId: r.id ?? null,
+          audioUrl, duration, publishDateUtc, artwork,
+          description: ep.description || null,
+          url,
+        }));
+        row.appendChild(buildEpisodeInfoButton(() => openEpisodeInfoCard({
+          title: ep.title || r.name,
+          description: ep.description || null,
+          publishDateUtc, duration, artwork, url,
+        }, { id: r.id, name: r.name, image: r.image, provider: r.provider }, playArgs)));
+      }
       // Playback: clicking opens that podcast's own episode card, which is the
       // same card the home row opens -- so the monitored surface and the played
       // surface cannot drift apart.
