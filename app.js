@@ -19024,13 +19024,24 @@ function seekMeasureRecordText() {
       refreshWeatherSmart({ force: true });
       return;
     }
-    // First ask. Both geolocation entry points run, and the flag is set BEFORE
-    // the call so a crash or a denied permission cannot make us ask again on
-    // the next open.
+    // ---- WS139b (owner, 2026-12-09): ONE CALL ON THE FIRST ASK TOO ----
+    // OWNER: "First two times I opened the pwa app from the Home Screen I got
+    // the position consent screen, and the third and forth time not. Why two
+    // first times? Bug?"
+    //
+    // YES, a bug, and this branch was it. The first ask ran TWO geolocation
+    // calls -- the watcher AND a one-off `locate()` -- and iOS asks once per
+    // call while the grant is "Allow Once", so the owner answered two dialogs
+    // on the first open. The second open then asked once more because an
+    // "Allow Once" grant lapses when the app closes; by the third open iOS had
+    // a lasting grant and stayed silent.
+    //
+    // The one-off call is gone: the watcher's FIRST callback already supplies a
+    // position (and every later one), so the first open now makes exactly one
+    // call, like every open after it. The flag is still set BEFORE the call, so
+    // a crash or a denial cannot make us ask again on the next open.
     markAskedForLocation();
     startWeatherWatch();
-    const pos = await locate();
-    if (pos) await refreshWeather(pos);
   }
 
   // WS46. `stopWeatherWatch()` existed with no caller at all -- verified by

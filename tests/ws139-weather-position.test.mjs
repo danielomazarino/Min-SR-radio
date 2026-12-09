@@ -199,6 +199,12 @@ test('one watcher per app use, and none on the 5-minute tick', () => {
   const branch = init.slice(from, to);
   assert.match(branch, /startWeatherWatch\(\);/,
     'a launch that has already asked must still start ONE watcher');
+  // WS139b: the FIRST ask must make one call too, or iOS shows two dialogs.
+  const firstAsk = init.slice(init.indexOf('markAskedForLocation()', to));
+  assert.equal((firstAsk.match(/startWeatherWatch\(\)/g) || []).length, 1,
+    'the first ask starts the same single watcher');
+  assert.doesNotMatch(firstAsk, /locate\(/,
+    'and makes no second geolocation call');
   const smart = grab('refreshWeatherSmart');
   assert.ok(!/locate\(/.test(smart),
     'the automatic refresh must never make a location call (the iPad freeze)');

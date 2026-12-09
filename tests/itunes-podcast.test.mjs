@@ -1789,11 +1789,19 @@ test('WS45: the cold-start fetch is not force-bypassed', () => {
   // `force: true` skipped both gates. On a fresh cache it spent a call the
   // gates exist to avoid, and it also reset lastFetched, which is what made
   // the leak above hard to see.
+  //
+  // WS139b RESTATED: the cold start no longer refreshes directly at all -- it
+  // starts the one watcher and lets that watcher's fix drive the fetch, so the
+  // old `/refreshWeather\(pos\)/` locator has nothing left to match. The
+  // property is unchanged and asserted where the fetch now happens: no
+  // force-bypass anywhere on the first-run path, and the watcher's own call is
+  // the distance-gated `moved` form.
   const init = stripComments(region('async function initWeather', 'async function boot', APP_JS));
   assert.doesNotMatch(init, /refreshWeather\(pos, \{ force: true \}\)/,
     'the cold-start refresh must go through the gates, not force past them');
-  assert.match(init, /refreshWeather\(pos\)/,
-    'the cold-start refresh must use the gated path');
+  const watch = stripComments(grab('startWeatherWatch'));
+  assert.match(watch, /refreshWeather\(pos, \{ moved: true \}\)/,
+    'the watcher must use the distance-gated path, never force');
 });
 
 // ---------------------------------------------------------------------------
@@ -1859,12 +1867,18 @@ test('WS46: the first ask is recorded BEFORE it is made, and later opens never r
   assert.match(init.slice(askedGate, branchEnd), /return/,
     'the already-asked branch must return; falling through re-asks the very thing it is avoiding');
 
-  // The FIRST ask records the flag before its own position call.
+  // The FIRST ask records the flag before its own call, and makes exactly ONE
+  // call (WS139b: it used to make two -- a watcher plus a one-off fix -- which
+  // is the two consent dialogs the owner saw on the first open).
   const firstAsk = init.slice(branchEnd);
   const mark = firstAsk.indexOf('markAskedForLocation()');
-  const ask = firstAsk.indexOf('locate(');
+  const ask = firstAsk.indexOf('startWeatherWatch()');
   assert.ok(mark !== -1 && ask !== -1 && mark < ask,
-    'markAskedForLocation() must run BEFORE the first locate(), or a crash re-arms the prompt');
+    'markAskedForLocation() must run BEFORE the first geolocation call, or a crash re-arms the prompt');
+  assert.equal((firstAsk.match(/startWeatherWatch\(\)/g) || []).length, 1,
+    'the first ask makes exactly one call');
+  assert.doesNotMatch(firstAsk, /locate\(/,
+    'and no second one-off call: that is what produced two dialogs on the first open');
 });
 
 test('WS46: the flag is set from a localStorage string, never navigator.permissions', () => {
@@ -1956,17 +1970,27 @@ test('WS46: the watcher must actually be stopped (it had no caller at all)', () 
     'the watch must be tied to visibility, or a hidden PWA keeps streaming positions');
 });
 
-test('WS46: the first-run path is not dead code', () => {
+test('WS46: the first-run path is not dead code, and asks exactly once', () => {
   // The guard that could have failed silently: an early return that fires on
-  // every real install would mean a NEW user never sees weather at all. The
-  // fix must still ask exactly once for someone who has never been asked.
+  // every real install would mean a NEW user never sees weather at all.
+  //
+  // WS139b RESTATED: a never-asked install now gets its position from the ONE
+  // watcher instead of a watcher plus a one-off `locate()`. The owner saw the
+  // consent dialog TWICE on the first open because of that second call (iOS
+  // asks per call while the grant is "Allow Once"). The property is unchanged
+  // and asserted stronger: the first run still takes a position and still
+  // fetches, through exactly one geolocation call.
   const init = stripComments(region('async function initWeather', 'async function boot', APP_JS));
-  assert.match(init, /await locate\(\)/,
-    'a never-asked install must still take a position');
-  assert.match(init, /await refreshWeather\(pos\)/,
-    'and must still fetch, or first-run weather is broken by this change');
-  assert.match(init, /startWeatherWatch\(\)/,
-    'the watcher is what makes the header follow a train; it must survive');
+  // The LAST markAskedForLocation() is the first-ask path; the earlier one
+  // belongs to the no-cache retry above it.
+  const firstAsk = init.slice(init.lastIndexOf('markAskedForLocation()'));
+  assert.equal((firstAsk.match(/startWeatherWatch\(\)/g) || []).length, 1,
+    'a never-asked install must start the one watcher');
+  assert.doesNotMatch(firstAsk, /locate\(/,
+    'and make no second call -- that is the two-dialog defect');
+  const watch = stripComments(grab('startWeatherWatch'));
+  assert.match(watch, /refreshWeather\(pos, \{ moved: true \}\)/,
+    'the watcher must still fetch, or first-run weather is broken');
 });
 
 // ---------------------------------------------------------------------------
