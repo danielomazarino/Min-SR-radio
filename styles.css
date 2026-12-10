@@ -4102,6 +4102,23 @@ body.player-gesture-lock {
 .sheet-header-actions .sheet-head-btn + .sheet-head-btn { margin-left: 0; }
 .sheet-header-actions .head-search-btn { margin-right: 10.2px; }
 .sheet-header-actions .head-star-btn { margin-right: 19.1px; }
+/* The language pill is 32px wide with ~12px of ink, so its own margins follow
+   the same 26.8px air. Measured after the switch was added. */
+.sheet-head-btn.lang-btn {
+  /* Two classes: `.sheet-head-btn` sets `background: none`, and with equal
+     specificity the later rule won — the pill rendered with no fill at all
+     (MEASURED in the rig, not by eye). */
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  /* The pill is a FILLED circle, so its box edge is its visible edge — unlike
+     the icon glyphs, its margin IS the air. MEASURED twice: 0 (flush) then
+     19.8 (still short); it now carries 26.8 like every other pair. */
+  margin-right: 26.8px;
+}
 /* Controls on their own row, title beneath at the card's full width.
  * Two classes on purpose: `.sheet-header` is declared again later in this file
  * with `align-items: center`, which centred the actions row (MEASURED: the

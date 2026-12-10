@@ -43,7 +43,11 @@ const COPY_SLOTS = [
   /title: '((?:[^'\\]|\\.)*)'/g,
   /placeholder: '((?:[^'\\]|\\.)*)'/g,
   /showToast\('((?:[^'\\]|\\.)*)'/g,
-  /textContent = '((?:[^'\\]|\\.)*)'/g,
+  /textContent = (?:tr\()?'((?:[^'\\]|\\.)*)'/g,
+  // WS149: copy that is explicitly translated at its call site — the ternary
+  // hints and the placeholder assignments — is copy the extractor must see, or
+  // the guard would call its entry dead while the screen shows the English.
+  /tr\('((?:[^'\\]|\\.)*)'\)/g,
 ];
 
 /**

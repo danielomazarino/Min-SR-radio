@@ -38,6 +38,8 @@ function buildCopyFn(stubs) {
 }
 
 const REFUSING_ENV = {
+  // WS149: the panel's labels go through tr(); a sandbox without it throws.
+  tr: (sv) => sv,
   // A clipboard that refuses: the branch under test.
   navigator: { clipboard: null },
   Date: { now: () => 1790886304000 },

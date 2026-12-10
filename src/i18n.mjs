@@ -296,13 +296,29 @@ export const COPY_EN = {
   'Tryck på en knapp först. Resultaten hamnar nedanför, och du kan kopiera allt med Kopiera all diagnostik.':
     'Tap a button first. The results appear below, and you can copy everything with '
       + 'Copy all diagnostics.',
+  'Kanaler från Sveriges Radio': 'Channels from Sveriges Radio',
+  'Min Radio': 'Min Radio',
+  'Sök på två tecken eller färre.': 'Type two characters or more.',
+  'Sök på två tecken för Sveriges Radio, tre eller fler för att även söka iTunes.':
+    'Two characters search Sveriges Radio; three or more also search iTunes.',
+  'Sök radiokanal': 'Search radio channels',
 };
 
 /** Translate one Swedish string. Unknown text is returned unchanged. */
+const TR_PATTERNS = [
+  [/^Kanaler \((\d+) valda\)$/, (m) => `Channels (${m[1]} chosen)`],
+  [/^Poddar \((\d+) valda\)$/, (m) => `Podcasts (${m[1]} chosen)`],
+];
+
 export function tr(sv) {
   if (lang() !== 'en') return sv;
   if (typeof sv !== 'string') return sv;
-  return COPY_EN[sv] !== undefined ? COPY_EN[sv] : sv;
+  if (COPY_EN[sv] !== undefined) return COPY_EN[sv];
+  for (const [re, fn] of TR_PATTERNS) {
+    const m = re.exec(sv);
+    if (m) return fn(m);
+  }
+  return sv;
 }
 
 /** The table's keys, for the guard that keeps it in step with the app. */
