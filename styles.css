@@ -4128,17 +4128,28 @@ body.player-gesture-lock {
  * band sat 34px lower than every card's and its controls scrolled away. These
  * rules give it the cards' geometry: no top padding, and both bands sticky with
  * the same offsets and an opaque background. */
-.sheet.settings-sheet {
+/* WS156 (owner, 2026-12-10): "the info card header is not the same as on
+ * settings still." The rules below were scoped to the settings sheet only, so
+ * the Info card kept `.sheet`'s 34px top padding and a static header — and with
+ * the new stacked header its title was pushed up under the card's edge while the
+ * grab pill floated in the middle of the body. Both surfaces now share ONE set
+ * of band rules. */
+.sheet.settings-sheet,
+.sheet.info-sheet {
   padding-top: 0;
 }
 .sheet.settings-sheet > .sheet-grab-zone,
-.sheet.settings-sheet > .sheet-header {
+.sheet.settings-sheet > .sheet-header,
+.sheet.info-sheet > .sheet-grab-zone,
+.sheet.info-sheet > .sheet-header {
   position: sticky;
   z-index: 3;
   background: var(--bg);
 }
-.sheet.settings-sheet > .sheet-grab-zone { top: 0; }
-.sheet.settings-sheet > .sheet-header { top: var(--card-grab-h, 33px); }
+.sheet.settings-sheet > .sheet-grab-zone,
+.sheet.info-sheet > .sheet-grab-zone { top: 0; }
+.sheet.settings-sheet > .sheet-header,
+.sheet.info-sheet > .sheet-header { top: var(--card-grab-h, 33px); }
 
 /* The introduction the owner asked for, under the header. */
 .sheet-intro {

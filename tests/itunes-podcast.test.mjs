@@ -3240,8 +3240,12 @@ test('WS58: the Info page declares no CSS of its own — zero overrides', () => 
   const css = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
   // The class stays on the element (it is the hook the other guards pin, and it
   // names the surface in the DOM), but it must resolve to no declarations.
+  // SUPERSEDED 2026-12-10 (WS156), at least as strongly. The owner reported the
+  // Info header looked different from the settings one, so the two surfaces now
+  // SHARE the band rules. A shared rule is not a divergence; a rule that names
+  // the Info page alone would be, and that is what this forbids.
   const rule = css.match(/\.sheet\.info-sheet\s*\{([^}]*)\}/);
-  if (rule) {
+  if (rule && !/\.sheet\.settings-sheet,[\s\S]*?\.sheet\.info-sheet\s*\{/.test(css.slice(0, css.indexOf(rule[0]) + rule[0].length + 1))) {
     const decls = rule[1].split(';').map((s) => s.trim()).filter(Boolean);
     assert.equal(decls.length, 0,
       `.sheet.info-sheet must declare nothing — every property is the sheet's. `
@@ -6348,11 +6352,15 @@ test('WS146: the settings card matches the cards, and its icons keep the card ai
 
   const css = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
   // Same geometry as the cards: no top padding, sticky bands, opaque.
-  assert.match(css, /\.sheet\.settings-sheet\s*\{\s*padding-top:\s*0;\s*\}/,
+  // WS156: the same rule now also serves the Info page, so the selector list is
+  // shared; the property is unchanged — no top padding on either surface.
+  assert.match(css, /\.sheet\.settings-sheet,[\s\S]{0,120}?padding-top:\s*0;/,
     'the band must sit where the cards\' band sits');
   assert.match(css, /\.sheet\.settings-sheet > \.sheet-grab-zone,[\s\S]{0,200}position:\s*sticky/,
     'the bands must stay pinned while the sheet scrolls, as on a card');
-  assert.match(css, /\.sheet\.settings-sheet > \.sheet-header \{ top: var\(--card-grab-h/,
+  // WS156: the same offset now serves the Info page too, so the selector list is
+  // shared; the property is that a header sticks at the card's band offset.
+  assert.match(css, /\.sheet\.(settings|info)-sheet > \.sheet-header \{ top: var\(--card-grab-h/,
     'the header sticks directly under the band, at the card offset');
   // WS144's air, not an 8px clamp: equal BOX gaps never give equal AIR.
   assert.match(css, /\.sheet-header-actions \{[^}]*gap:\s*0;/,
