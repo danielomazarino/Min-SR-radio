@@ -54,7 +54,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'a79f534';
+  const APP_BUILD = '83daf72';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -560,6 +560,19 @@ import {
 
   function saveLastPlayback(track) {
     if (!track || (track.kind !== 'live' && track.kind !== 'episode')) return;
+    // ---- WS167 (owner, 2026-12-10): a live session must not resurrect an old
+    // episode ----
+    // OWNER: "i listened to live radio P1, closed the app to test the bug fix and
+    // then the attached pod popped up" — an Ekot flash from earlier. The live
+    // snapshot carries no DVR state at play time (see below), so if nothing
+    // overwrote the previous EPISODE entry, the next launch offered that stale
+    // episode. Starting live now clears any other snapshot first: the worst case
+    // is "nothing to continue", never "continue what you were not listening to".
+    const startingLive = track.kind === 'live';
+    if (startingLive) {
+      const prev = loadLastPlayback();
+      if (prev && (prev.kind !== 'live' || prev.id !== track.id)) clearLastPlayback();
+    }
     // A live track has no DVR state yet at play time; the save points below
     // write it once the stream's seekable range is known.
     writeLastPlayback(track, null);
