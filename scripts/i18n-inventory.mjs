@@ -54,6 +54,8 @@ const COPY_SLOTS = [
   /\[\s*'((?:[^'\\]|\\.)*)'\s*,\s*'((?:[^'\\]|\\.)*)'\s*\]/g,
   // a list of single-line array items (the Info page's "good to know" bullets)
   /^\s*'((?:[^'\\]|\\.)*)',\s*$/gm,
+  // the What's-new card's month labels, which now go through the table
+  /month: '((?:[^'\\]|\\.)*)'/g,
 ];
 
 /**

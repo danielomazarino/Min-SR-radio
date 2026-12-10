@@ -435,3 +435,12 @@ Object.assign(COPY_EN, {
   'Inställningskortet har korten funktioner i sidhuvudet: sök, dina favoriter och språk, och en kort introduktion.':
     'The settings card now carries the card\'s functions in its header — search, your favourites and language — plus a short introduction.',
 });
+
+// ---- WS160 (owner, 2026-12-10): the artwork line, and the month labels ----
+Object.assign(COPY_EN, {
+  'Tryck på bilden i spelaren för att visa den i fullskärm — det gäller även en flash med bild.':
+    'Tap the artwork in the player to view it full screen — this works for a flash with a picture too.',
+  'December 2026': 'December 2026',
+  'November 2026': 'November 2026',
+  'Oktober 2026': 'October 2026',
+});
