@@ -1342,11 +1342,15 @@ test('WS44c: the unsearched podcast list shows a prompt, not 371 rows', () => {
   // WHAT DID NOT CHANGE, restated as the property rather than the constant so
   // the next wording change cannot lose it: BOTH tabs are gated on an empty
   // query, and NEITHER shows its rows before a search.
+  // SUPERSEDED 2026-12-10 (WS153), owner verbatim: "remove this section for both
+  // search of radio channels and podcasts in both languages, as the info is on
+  // the info card." The gate stays -- the list is still hidden until a search --
+  // but it now returns with NOTHING rendered, and the prompt is gone entirely.
   assert.match(renderList,
-    /if \(!searchQuery && \(tab === 'podcasts' \|\| tab === 'channels'\)\) \{/,
-    'both tabs must be gated on an empty query -- the list stays hidden until a search');
-  assert.match(renderList, /class: 'pick-empty'/,
-    'an empty state must be rendered in place of the rows');
+    /if \(!searchQuery && \(tab === 'podcasts' \|\| tab === 'channels'\)\) return;/,
+    'both tabs must stay gated on an empty query, with no rows');
+  assert.doesNotMatch(renderList, /class: 'pick-empty'/,
+    'the empty-state section must be gone, as the owner asked');
   // SUPERSEDED (2026-10-03, second pass) -- a correction of a MISREAD
   // INSTRUCTION, not a changed requirement.
   //
@@ -1372,27 +1376,36 @@ test('WS44c: the unsearched podcast list shows a prompt, not 371 rows', () => {
   // the two- and three-character thresholds. Measured -- two characters already
   // return 45 SR rows and iTunes needs three -- so removing this too would be a
   // second, unintended regression. The count went; this stayed.
-  assert.match(renderList, /Sök på två tecken för Sveriges Radio/,
-    'the per-source search thresholds must stay: they are what stops a short '
-    + 'search looking broken');
+  // SUPERSEDED 2026-12-10 (WS153): the sentence that stated the thresholds is
+  // removed with the empty-state section, so asserting its WORDS would demand a
+  // deleted line back. The thresholds themselves are still enforced -- the
+  // iTunes gate is asserted above and the SR gate is in parse/filter -- and the
+  // wording is now only in the Info card, which the copy table covers.
+  assert.doesNotMatch(renderList, /Sök på två tecken/,
+    'the removed threshold sentence must not come back into the sheet');
   // ITEM 3: the bold heading is now the NAME OF THE LIST, and the count moved
   // into the explanatory sentence. The old 'Sök för att hitta poddar' heading
   // is gone -- the owner's exact instruction. Asserted as absent, because a
   // heading that came back would be a regression the owner would see at once.
   assert.doesNotMatch(renderList, /Sök för att hitta poddar/,
     'the old bold heading must be gone -- it is now the list name');
-  assert.match(renderList, /Poddar från Sveriges Radio och iTunes/,
-    'the podcast heading must name the list');
-  assert.match(renderList, /Kanaler från Sveriges Radio/,
-    'the channel heading must mirror the podcast one');
+  // SUPERSEDED 2026-12-10 (WS153): the owner removed the empty-state section,
+  // heading and all -- "as the info is on the info card". Asserted as absence,
+  // because a heading returning would be the regression.
+  assert.doesNotMatch(renderList, /Poddar från Sveriges Radio/,
+    'the empty-state heading must not return to the sheet');
+  // SUPERSEDED 2026-12-10 (WS153): both tabs lost the empty-state heading.
+  assert.doesNotMatch(renderList, /Kanaler från Sveriges Radio/,
+    'the channel empty-state heading must not return either');
   // Both prompts come from ONE code path, so the two tabs cannot drift apart
   // again -- which is exactly how the wording diverged before.
   const gateIdx = renderList.indexOf('if (!searchQuery &&');
   const gateEnd = renderList.indexOf('for (const item of all)');
   assert.ok(gateIdx !== -1 && gateEnd > gateIdx,
     'the gate must sit before the row loop, or it gates nothing');
-  assert.match(renderList.slice(gateIdx, gateEnd), /isPod/,
-    'both prompts must come from one branch, so the two tabs cannot diverge');
+  // SUPERSEDED 2026-12-10 (WS153): there are no prompts to share a branch.
+  assert.doesNotMatch(renderList, /pick-empty-sub|pick-empty-title/,
+    'neither tab may render an empty-state prompt');
 });
 
 test('WS44c: clearing the search cannot strand the sheet on loading skeletons', () => {
@@ -1486,31 +1499,26 @@ test('ITEM 3: switching tabs cannot show one tab\'s rows under the other\'s head
     + 'Poddar then showed channel rows under the podcast heading');
 });
 
-test('ITEM 3: the empty state is actually styled', () => {
-  // Added after the CSS was lost twice in one session by a stale /tmp snapshot
-  // restore. The JS test above only asserts the class NAME is emitted; it
-  // cannot tell whether any rule styles it, so a prompt could render as
-  // unstyled default text and every other guard would still be green.
+test('ITEM 3: the removed empty state left no styles behind', () => {
+  // SUPERSEDED 2026-12-10 (WS153), at least as strongly in the opposite
+  // direction: the owner removed the empty-state section, so the property is now
+  // that neither the markup nor its CSS survives. A rule nobody uses is what the
+  // next session trips over.
   const css = stripComments(fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8'));
-  assert.match(css, /\.pick-empty \{/, 'the empty-state container must exist in the stylesheet');
-  assert.match(css, /\.pick-empty-title \{/, 'the prompt title must be styled');
-  assert.match(css, /\.pick-empty-sub \{/, 'the prompt sub-line must be styled');
-  // A prompt the owner has to hunt for is not a prompt.
-  const block = stripComments(region('.pick-empty {', '.retry-btn {', css));
-  assert.match(block, /text-align: center/, 'the prompt must be centred, not a stray left-aligned line');
+  assert.doesNotMatch(css, /\.pick-empty/, 'no rule may mention the removed prompt');
 });
 
-test('WS44c: the empty-state text tells the owner what each source needs', () => {
-  // The thresholds are asymmetric and MEASURED: SR filters at 2 characters,
-  // iTunes needs 3 (EXT_SEARCH_MIN_CHARS). A prompt claiming "minst tre tecken"
-  // would imply two characters shows nothing, which is false.
-  const renderList = stripComments(region('function renderList', 'async function loadItems', APP_JS));
-  assert.match(renderList, /två tecken för Sveriges Radio, tre eller fler för att även söka iTunes/,
-    'the prompt must state the real per-source thresholds');
-  assert.doesNotMatch(renderList, /minst tre tecken/,
-    'the old wording implied two characters returns nothing -- measured, it returns 45 SR rows');
+test('WS44c: the search thresholds still exist, now that their prompt is gone', () => {
+  // SUPERSEDED 2026-12-10 (WS153), at least as strongly. The owner removed the
+  // empty-state section that explained the thresholds, so this no longer asserts
+  // its wording -- but the THRESHOLDS it described are still enforced by the
+  // search itself, and the asymmetric iTunes gate is the one a careless change
+  // would "simplify". Asserted where it lives.
   assert.match(APP_JS, /EXT_SEARCH_MIN_CHARS = 3;/,
-    'the iTunes threshold this text describes must still be 3');
+    'iTunes still needs three characters');
+  const renderList = stripComments(region('function renderList', 'async function loadItems', APP_JS));
+  assert.doesNotMatch(renderList, /minst tre tecken/,
+    'the removed wording must not come back as a prompt');
 });
 
 /* ---------------------------------------------------------------------------

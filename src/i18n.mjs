@@ -296,15 +296,11 @@ export const COPY_EN = {
   'Tryck på en knapp först. Resultaten hamnar nedanför, och du kan kopiera allt med Kopiera all diagnostik.':
     'Tap a button first. The results appear below, and you can copy everything with '
       + 'Copy all diagnostics.',
-  'Kanaler från Sveriges Radio': 'Channels from Sveriges Radio',
   'Igår': 'Yesterday',
   'Idag': 'Today',
   'Inga sparade avsnitt': 'No saved episodes',
   'Inga sparade avsnitt för den här podden': 'No saved episodes for this podcast',
   'Min Radio': 'Min Radio',
-  'Sök på två tecken eller färre.': 'Type two characters or more.',
-  'Sök på två tecken för Sveriges Radio, tre eller fler för att även söka iTunes.':
-    'Two characters search Sveriges Radio; three or more also search iTunes.',
   'Sök radiokanal': 'Search radio channels',
 };
 
