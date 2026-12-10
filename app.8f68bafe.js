@@ -54,7 +54,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '9d8b24d';
+  const APP_BUILD = 'df85515';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -15003,8 +15003,8 @@ function seekMeasureRecordText() {
           // Yesterday first (oldest at top), then today — scrolling down
           // moves forward in time; yesterday's rows are reachable by
           // scrolling up from the ongoing programme.
-          addDay(yesterday, 'Igår');
-          addDay(today, 'Idag');
+          addDay(yesterday, tr('Igår'));
+          addDay(today, tr('Idag'));
           body.appendChild(list);
           // Start scrolled to the ongoing programme (or top of today) so
           // yesterday is one flick away, not hidden below the fold.
@@ -16037,8 +16037,8 @@ function seekMeasureRecordText() {
           body.textContent = '';
           body.appendChild(el('div', { class: 'state-msg saved-empty' },
             el('div', { class: 'saved-empty-title', text: pod
-              ? 'Inga sparade avsnitt för den här podden'
-              : 'Inga sparade avsnitt' }),
+              ? tr('Inga sparade avsnitt för den här podden')
+              : tr('Inga sparade avsnitt') }),
             el('div', { class: 'saved-empty-hint', text: 'Tryck på bokmärket vid ett avsnitt för att spara det här.' })));
         };
         if (!saved.length) { empty(); return; }
