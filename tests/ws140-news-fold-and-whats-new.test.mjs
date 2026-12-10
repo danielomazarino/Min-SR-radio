@@ -180,10 +180,15 @@ test('the features card is a child card with a back arrow, grouped by month', ()
   for (const month of ["month: 'December 2026'", "month: 'November 2026'", "month: 'Oktober 2026'"]) {
     assert.ok(data.includes(month), `${month} must be listed`);
   }
-  // The link sits ABOVE the long explanation, at the top of the Info body.
+  // SUPERSEDED 2026-12-10 (WS155), owner verbatim: "move the info text directly
+  // under the card header". The link used to sit above the explanation; the
+  // property that survives is that BOTH are at the top of the Info body, before
+  // the capability list -- and the introduction now comes first, so a reader is
+  // told what the app is before meeting a feature shortcut.
   const help = grab('openUserHelp');
-  const linkAt = help.indexOf("class: 'whats-new-link'");
-  const paraAt = help.indexOf("class: 'about-para'");
-  assert.ok(linkAt !== -1, 'the link must exist');
-  assert.ok(linkAt < paraAt, 'the link must sit at the TOP of the page, before the explanation');
+  const topOfPage = help.slice(help.indexOf("class: 'sheet-header"), help.indexOf("class: 'about-heading"));
+  assert.ok(topOfPage.includes("class: 'about-para'"), 'the introduction must be at the top');
+  assert.ok(topOfPage.includes("class: 'whats-new-link'"), 'so must the link');
+  assert.ok(topOfPage.indexOf("class: 'about-para'") < topOfPage.indexOf("class: 'whats-new-link'"),
+    'the introduction comes before the link, as the owner asked');
 });
