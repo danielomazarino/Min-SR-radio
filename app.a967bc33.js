@@ -54,7 +54,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '77725d6';
+  const APP_BUILD = '64be4f6';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -12823,6 +12823,7 @@ function seekMeasureRecordText() {
         // WS159 (owner, 2026-12-10): the English workstream was the big change of
         // the day before and was missing from this card. Newest first.
         'Engelska: appens texter, datum och knappar finns nu på engelska — byt språk med EN/SV-knappen i kugghjulet.',
+        'Tryck på bilden i spelaren för att visa den i fullskärm — det gäller även en flash med bild.',
         'Inställningskortet har korten funktioner i sidhuvudet: sök, dina favoriter och språk, och en kort introduktion.',
         'Sparade avsnitt: bokmärk ett avsnitt och hitta det igen under PODDAR.',
         'Låtlistor: se alla låtar som spelats i ett program eller på en kanal, med sökning på YouTube och Spotify.',
@@ -12854,12 +12855,14 @@ function seekMeasureRecordText() {
   function openWhatsNewCard() {
     openContextCard({
       title: 'Det här är nytt',
-      subtitle: 'Oktober – december 2026',
+      subtitle: tr('Oktober – december 2026'),
       buildBody: (body) => {
         const list = el('div', { class: 'card-list whats-new-list' });
         for (const group of WHATS_NEW) {
           const box = el('div', { class: 'whats-new-group' });
-          box.appendChild(el('div', { class: 'whats-new-month', text: group.month }));
+          // WS160: the month labels are copy like any other, so they go through
+          // the table instead of being read straight out of the data.
+          box.appendChild(el('div', { class: 'whats-new-month', text: tr(group.month) }));
           for (const line of group.items) {
             box.appendChild(el('div', { class: 'whats-new-item' },
               el('span', { class: 'whats-new-dot', 'aria-hidden': 'true', text: '•' }),
