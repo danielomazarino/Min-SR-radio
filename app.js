@@ -12890,6 +12890,7 @@ function seekMeasureRecordText() {
         // the day before and was missing from this card. Newest first.
         'Engelska: appens texter, datum och knappar finns nu på engelska — byt språk med EN/SV-knappen i kugghjulet.',
         'Uppspelningshastighet för poddar och inspelade program: 0,8 till 1,2 — knappen bredvid viloläget.',
+        'Rättat: hastighetsknappen har samma runda form som viloläget, och ett tryck på en podd startar igen även när en flash spelar.',
         'Tryck på bilden i spelaren för att visa den i fullskärm — det gäller även en flash med bild.',
         'Inställningskortet har korten funktioner i sidhuvudet: sök, dina favoriter och språk, och en kort introduktion.',
         'Sparade avsnitt: bokmärk ett avsnitt och hitta det igen under PODDAR.',
