@@ -54,7 +54,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '79c2d00';
+  const APP_BUILD = '967b434';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -12947,6 +12947,13 @@ function seekMeasureRecordText() {
     body.appendChild(el('p', { class: 'about-version', text: `${APP_BUILD} · Utvecklad av ${APP_DEVELOPER}` }));
     // WS140: the way into the features card, at the top of the page and above
     // the long explanation, so a reader can see what changed without scrolling.
+    // ---- WS155 (owner, 2026-12-10): the introduction comes FIRST ----
+    // OWNER, with a screenshot: "move the info text directly under the card
+    // header". It sat below the What's-new link, so a reader met a feature
+    // shortcut before being told what the app is. The link keeps its place
+    // after the introduction, still above the capability list.
+    body.appendChild(el('p', { class: 'about-para',
+      text: 'Min Radio spelar Sveriges Radio, poddar och de senaste nyheterna — direktsänt, eller uppspolat tillbaka i sändningen. Den är gjord för att vara lätt att använda: få knappar, tydliga ikoner och inget konto. Appen körs precis som en webbsida, men går att lägga till på din phones startskärm och beter sig då som en vanlig app.' }));
     body.appendChild(el('button', {
       class: 'whats-new-link', type: 'button',
       onclick: () => openWhatsNewCard(),
@@ -12977,8 +12984,6 @@ function seekMeasureRecordText() {
     // "Tekniskt" section that a curious reader can reach, which is what the
     // original brief asked for ("håll tekniska detaljer borta från den
     // primära användarförklaringen") and what the old page never did.
-    body.appendChild(el('p', { class: 'about-para',
-      text: 'Min Radio spelar Sveriges Radio, poddar och de senaste nyheterna — direktsänt, eller uppspolat tillbaka i sändningen. Den är gjord för att vara lätt att använda: få knappar, tydliga ikoner och inget konto. Appen körs precis som en webbsida, men går att lägga till på din phones startskärm och beter sig då som en vanlig app.' }));
 
     body.appendChild(el('h3', { class: 'about-heading', text: 'Vad du kan göra' }));
     const items = [
