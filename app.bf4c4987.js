@@ -6000,6 +6000,19 @@ import {
         track.audioUrl = cand;
       }
     }
+    // ---- WS168 (owner, 2026-12-10): every manual selection starts at 1x ----
+    // OWNER: "make a change so that the speed selection resets to x1 for any
+    // manual selection not only radio channels but as well podcasts and flashes."
+    // A speed is a property of what you are listening to NOW: choosing another
+    // channel, podcast or flash starts it at normal speed, and the owner can
+    // slow it down again if they want. Reset HERE, at the one place a new track
+    // starts, so no selection path can forget it.
+    playbackSpeed = 1;
+    saveSpeed(1);
+    // The element itself keeps the old rate until an event re-applies it, and a
+    // headless run never fires `play` (no audio device). Force it here too, so
+    // "the new selection starts at 1x" does not depend on an event arriving.
+    applyPlaybackSpeed();
     // WS119: remember WHICH track this is, so a later launch can offer it.
     // Written here -- after the candidate resolution, so the snapshot carries
     // the URL that actually plays -- and nowhere else (one writer).
