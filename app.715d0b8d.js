@@ -18,6 +18,9 @@
  */
 
 import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
+import {
+  lang, setLang, loadLang, dayLabel, timeLabel, dateWithYear,
+} from './src/i18n.mjs';
 
 (() => {
   'use strict';
@@ -51,7 +54,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '1087513';
+  const APP_BUILD = '0271b05';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -640,13 +643,9 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
    * (the card rows) and two would drift.
    */
   function extDateLabel(ms) {
-    const d = new Date(ms);
-    if (Number.isNaN(d.getTime())) return null;
-    const months = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun',
-      'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
-    const thisYear = new Date().getFullYear();
-    const label = `${d.getDate()} ${months[d.getMonth()]}`;
-    return d.getFullYear() === thisYear ? label : `${label} ${d.getFullYear()}`;
+    // WS147: the month names and the year rule live in `src/i18n.mjs`, so the
+    // freshness card's dates follow the app's language like every other date.
+    return dateWithYear(ms, lang());
   }
 
   function episodeAudioFields(ep) {
@@ -2274,16 +2273,10 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
   }
 
   function formatTime(ms) {
-    if (!Number.isFinite(ms)) return '';
-    const d = new Date(ms);
-    const now = new Date();
-    const sameDay = d.toDateString() === now.toDateString();
-    const time = d.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
-    if (sameDay) return `idag ${time}`;
-    const yesterday = new Date(now);
-    yesterday.setDate(now.getDate() - 1);
-    if (d.toDateString() === yesterday.toDateString()) return `igår ${time}`;
-    return `${d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' })} ${time}`;
+    // WS147: "idag"/"igår", the clock and the short date all come from the
+    // language module. Same strings in Swedish, and English once the language
+    // switch ships.
+    return timeLabel(ms, lang());
   }
 
   /** Date only, no clock time. WS133: the episode rows dropped the publish
@@ -2291,14 +2284,7 @@ import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
    *  the podcast publishing time and just keep the date"). The relative
    *  words stay, because "idag"/"igår" are what a listener reads first. */
   function formatDay(ms) {
-    if (!Number.isFinite(ms)) return '';
-    const d = new Date(ms);
-    const now = new Date();
-    if (d.toDateString() === now.toDateString()) return 'idag';
-    const yesterday = new Date(now);
-    yesterday.setDate(now.getDate() - 1);
-    if (d.toDateString() === yesterday.toDateString()) return 'igår';
-    return d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' });
+    return dayLabel(ms, lang());
   }
 
   function fmtDur(sec) {
@@ -19350,6 +19336,10 @@ function seekMeasureRecordText() {
   }, WEATHER_REFRESH_MS);
 
   async function boot() {
+    // WS147: the saved language drives every date the app formats. The visible
+    // switch arrives with the copy table; until then this can only ever be
+    // Swedish, which is the default.
+    setLang(loadLang());
     renderSkeletons();
     // Fire-and-forget: the header must never wait on a GPS fix. It paints the
     // cached reading synchronously via renderWeatherChip and updates later.
