@@ -19,7 +19,7 @@
 
 import { installEpisodeSeekPointerHandlers } from './src/episode-seek.mjs';
 import {
-  lang, setLang, loadLang, dayLabel, timeLabel, dateWithYear,
+  lang, setLang, loadLang, saveLang, dayLabel, timeLabel, dateWithYear, tr, LANGS,
 } from './src/i18n.mjs';
 
 (() => {
@@ -54,7 +54,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '48d51f1';
+  const APP_BUILD = '9d8b24d';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -220,19 +220,33 @@ import {
     document.body.style.overflow = 'hidden';
   }
 
+  // ---- WS149 (owner, 2026-12-09): THE ONE PLACE COPY IS TRANSLATED ----
+  // Every user-visible string is written inline and reaches the DOM through
+  // `el()`'s `text` / `aria-label` / `title` / `placeholder` or its string
+  // children, plus `showToast()`. Translating HERE means a screen cannot
+  // half-switch because one call site was forgotten; `src/i18n.mjs` holds the
+  // table and `tests/ws148-copy-table.test.mjs` fails on a missing entry.
+  //
+  // `typeof tr` rather than a bare call: this suite extracts `el` by brace
+  // matching and runs it in a sandbox that has no module imports, and an
+  // undeclared identifier inside an extracted body is a ReferenceError. When no
+  // table is present the function must still BUILD the node, so it passes copy
+  // through untouched — which is exactly Swedish, the default language.
   function el(tag, attrs = {}, ...children) {
     const node = document.createElement(tag);
+    const t = (v) => (typeof tr === 'function' && typeof v === 'string' ? tr(v) : v);
     for (const [k, v] of Object.entries(attrs)) {
       if (v === undefined || v === null || v === false) continue; // false must NOT become setAttribute('disabled','false') — that DISABLES the element
       if (k === 'class') node.className = v;
-      else if (k === 'text') node.textContent = v;
+      else if (k === 'text') node.textContent = t(v);
+      else if ((k === 'aria-label' || k === 'title' || k === 'placeholder') && typeof v === 'string') node.setAttribute(k, t(v));
       else if (k === 'html') node.innerHTML = v; // only trusted inline SVG
       else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
       else node.setAttribute(k, v);
     }
     for (const child of children) {
       if (child === null || child === undefined) continue;
-      node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+      node.appendChild(typeof child === 'string' ? document.createTextNode(t(child)) : child);
     }
     return node;
   }
@@ -8660,8 +8674,8 @@ import {
     if (ok) {
       showToast('Diagnostik kopierad', 1500);
       if (button && labelNode) {
-        labelNode.textContent = 'Diagnostik kopierad';
-        setTimeout(() => { labelNode.textContent = 'Kopiera all diagnostik'; }, 1500);
+        labelNode.textContent = tr('Diagnostik kopierad');
+        setTimeout(() => { labelNode.textContent = tr('Kopiera all diagnostik'); }, 1500);
       }
       return { ok: true, text };
     }
@@ -16137,6 +16151,28 @@ function seekMeasureRecordText() {
     }
   }
 
+  // ---- WS149: switching language WITHOUT stopping the audio ----
+  // A reload would drop the track (state is in memory) and the switch sits in a
+  // sheet people open mid-listen, so the surfaces that carry copy are re-rendered.
+  function translateStaticChrome() {
+    document.title = tr('Min Radio');
+    const infoBtn = document.getElementById('info-btn');
+    if (infoBtn) {
+      infoBtn.setAttribute('aria-label', tr('Om Min Radio'));
+      infoBtn.setAttribute('title', tr('Om Min Radio'));
+    }
+    const editBtn = document.getElementById('edit-btn');
+    if (editBtn) editBtn.setAttribute('aria-label', tr('Info och anpassningar'));
+  }
+
+  function switchLanguage(next) {
+    setLang(saveLang(next));
+    translateStaticChrome();
+    closeAllCards();
+    renderHome();
+    if (state.current) renderPlayer();
+  }
+
   function openSheet({ initialTab, onDone }) {
     let tab = initialTab || 'channels';
     const favs = loadFavorites();
@@ -16171,8 +16207,8 @@ function seekMeasureRecordText() {
         + (tab === 'channels' ? loadBauerFavorites().length : 0)
         + (tab === 'channels' ? loadIntlFavorites().length : 0);
       counter.textContent = tab === 'channels'
-        ? `Kanaler (${n} valda)`
-        : `Poddar (${n} valda)`;
+        ? tr(`Kanaler (${n} valda)`)
+        : tr(`Poddar (${n} valda)`);
     }
 
     function doneBtnState() {
@@ -16184,7 +16220,7 @@ function seekMeasureRecordText() {
         + loadBauerFavorites().length
         + loadIntlFavorites().length;
       doneBtn.disabled = total === 0;
-      doneBtn.textContent = 'Spara';
+      doneBtn.textContent = tr('Spara');
       doneBtn.title = total === 0 ? 'Välj minst en kanal eller podd först' : '';
     }
 
@@ -16321,7 +16357,7 @@ function seekMeasureRecordText() {
         listWrap.appendChild(el('div', { class: 'pick-empty' },
           el('p', { class: 'pick-empty-title', text: isPod
             ? 'Poddar från Sveriges Radio och iTunes'
-            : 'Kanaler från Sveriges Radio' }),
+            : tr('Kanaler från Sveriges Radio') }),
           // The wording is exact on purpose. TWO characters already search
           // Sveriges Radio (measured: "ek" -> 45 rows), but iTunes needs THREE
           // (EXT_SEARCH_MIN_CHARS). Saying "minst tre tecken" would imply two
@@ -16344,8 +16380,8 @@ function seekMeasureRecordText() {
           // Losing that would be a real regression, so it stays and the count
           // goes.
           el('p', { class: 'pick-empty-sub', text: isPod
-            ? 'Sök på två tecken för Sveriges Radio, tre eller fler för att även söka iTunes.'
-            : 'Sök på två tecken eller färre.' })));
+            ? tr('Sök på två tecken för Sveriges Radio, tre eller fler för att även söka iTunes.')
+            : tr('Sök på två tecken eller färre.') })));
         return;
       }
       if (!all.length) {
@@ -16566,7 +16602,7 @@ function seekMeasureRecordText() {
     // from DOM). Users could only close via swipe or overlay tap.
 
     function setTitle() {
-      title.textContent = 'Info och anpassningar';
+      title.textContent = tr('Info och anpassningar');
     }
 
     const tabChannels = el('button', { class: 'tab', type: 'button', text: 'Kanaler',
@@ -16631,7 +16667,7 @@ function seekMeasureRecordText() {
     });
     const setSearchTab = (t) => {
       const pod = t === 'podcasts';
-      searchInput.placeholder = pod ? 'Sök podd…' : 'Sök radiokanal';
+      searchInput.placeholder = pod ? tr('Sök podd…') : tr('Sök radiokanal');
       searchInput.setAttribute('aria-label', pod ? 'Sök podd' : 'Sök radiokanal');
       searchInput.dataset.tab = t;
     };
@@ -16840,8 +16876,19 @@ function seekMeasureRecordText() {
     // TWO ROWS, not one: with four 32px controls the title had 200px and wrapped
     // to two lines (MEASURED). Controls above, title below at full width -- the
     // same two-row header the context cards use since WS121.
+    // OWNER: "left of the close icon's new position add a language toggle that
+    // switches the app texts to english". The pill shows the language it
+    // SWITCHES TO, so the label is the offer, not the state.
+    const nextLang = lang() === 'sv' ? 'en' : 'sv';
+    const langBtn = el('button', {
+      class: 'sheet-head-btn lang-btn', type: 'button',
+      'aria-label': nextLang === 'en' ? 'Byt till engelska' : 'Switch to Swedish',
+      title: nextLang === 'en' ? 'Byt till engelska' : 'Switch to Swedish',
+      text: nextLang === 'en' ? 'EN' : 'SV',
+      onclick: () => { closeSheet(); switchLanguage(nextLang); },
+    });
     sheet.appendChild(el('div', { class: 'sheet-header sheet-header-stacked' },
-      el('div', { class: 'sheet-header-actions' }, headSearch, headSort, closeBtn),
+      el('div', { class: 'sheet-header-actions' }, headSearch, headSort, langBtn, closeBtn),
       title));
     // OWNER (2026-12-09): "i also want a short presentation text introducing
     // the functionalities in the settings page." Two sentences, naming what the
@@ -19028,7 +19075,7 @@ function seekMeasureRecordText() {
     chip.setAttribute('aria-label', label);
     chip.setAttribute('title', label);
     const place = chip.querySelector('.weather-place');
-    if (place) place.textContent = 'Tryck igen';
+    if (place) place.textContent = tr('Tryck igen');
   }
 
   /**
@@ -19325,10 +19372,9 @@ function seekMeasureRecordText() {
   }, WEATHER_REFRESH_MS);
 
   async function boot() {
-    // WS147: the saved language drives every date the app formats. The visible
-    // switch arrives with the copy table; until then this can only ever be
-    // Swedish, which is the default.
+    // WS147/WS149: the saved language drives the dates AND the copy.
     setLang(loadLang());
+    translateStaticChrome();
     renderSkeletons();
     // Fire-and-forget: the header must never wait on a GPS fix. It paints the
     // cached reading synchronously via renderWeatherChip and updates later.
