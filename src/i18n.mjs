@@ -148,7 +148,7 @@ export function dateWithYear(ms, language, nowMs = Date.now()) {
  */
 export const COPY_EN = {
   'Alla källor': 'All sources',
-  'Antal nyheter': 'News items',
+  'Antal flashar': 'Number of flashes',
   'Antal nyheter att visa': 'News items to show',
   'Av': 'Off',
   'Avsnitt': 'Episodes',
@@ -212,7 +212,7 @@ export const COPY_EN = {
   'Mätvärden': 'Measurements',
   'Nyfikenhet: håll inne': 'Curiosity: press and hold',
   'Nyheter': 'News',
-  'Nyhetskälla': 'News source',
+  'Flashkällor': 'Flash sources',
   'Nyhetssändning — ingen avsnittslista.': 'News broadcast — no episode list.',
   'Nästa flash': 'Next flash',
   'Oktober – december 2026': 'October – December 2026',

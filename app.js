@@ -16736,7 +16736,7 @@ function seekMeasureRecordText() {
       syncBubble();
     });
     const newsSetting = el('div', { class: 'setting-section' },
-      el('h3', { class: 'section-title', text: 'Antal nyheter' }),
+      el('h3', { class: 'section-title', text: 'Antal flashar' }),
       el('div', { class: 'setting-row' },
         el('span', { class: 'setting-minmax', text: '4' }),
         el('div', { class: 'setting-slider-wrap' }, newsRange, thumbBubble),
@@ -16819,7 +16819,7 @@ function seekMeasureRecordText() {
     syncFeedControls();
 
     const feedSection = el('div', { class: 'setting-section' },
-      el('h3', { class: 'section-title', text: 'Nyhetskälla' }),
+      el('h3', { class: 'section-title', text: 'Flashkällor' }),
       el('div', { class: 'setting-row news-feed-row' },
         feedBtns.ekot, feedBtns.sport, multiBtn),
       feedPanel);
@@ -16927,9 +16927,13 @@ function seekMeasureRecordText() {
     // settings for both languages". The two flash settings (how many, and which
     // sources) started straight at their own sub-headings, so nothing named the
     // group. One heading, translated like every other, above both.
+    // WS154 (owner, 2026-12-10): "both sections under the same group logically
+    // for flashes and not as two different", and "the number of flashes shown
+    // should be put under the selections". One group; sources first, then how
+    // many are shown.
     sheet.appendChild(el('h3', { class: 'section-title', text: 'Flashar' }));
-    sheet.appendChild(newsSetting);
     sheet.appendChild(feedSection);
+    sheet.appendChild(newsSetting);
 
     // Selected favorites with custom sorting — order here = order on the
     // home screen (first = leftmost). Placed ABOVE the selection list so the

@@ -209,7 +209,13 @@ test('WS84/WS116: the home section title follows the selection', () => {
 
 test('the settings heading spells Nyhetskälla and offers the Flashar dropdown', () => {
   const src = APP;
-  assert.match(src, /text: 'Nyhetskälla'/, 'the settings heading must use Swedish spelling');
+  // SUPERSEDED 2026-12-10 (WS154): the owner renames these settings out of
+  // "news" — "the flashes part should not be titled news any more" — so the
+  // heading is now Flashkällor. The property that survives is the SPELLING
+  // guard: the old misspelling must never come back.
+  assert.match(src, /text: 'Flashkällor'/, 'the sources heading is now about flashes');
+  assert.doesNotMatch(src, /text: 'Nyhetskälla'/,
+    'the news-titled heading the owner removed must not return');
   assert.ok(!src.includes('Nyhedskälla'), 'the old misspelling must be gone');
   // WS116: the "Flashar" single button became a multi-select dropdown; the
   // two single choices (Ekot, Sport) stay as buttons.
