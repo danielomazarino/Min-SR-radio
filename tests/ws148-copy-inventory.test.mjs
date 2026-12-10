@@ -45,7 +45,10 @@ test('WS148: the real app yields a corpus, and the gate is honest about fragment
   // CANARY: an empty corpus would make every later check vacuous.
   assert.ok(complete.length > 50, `expected a real corpus, got ${complete.length}`);
   assert.ok(complete.includes('Bakåt 15 sekunder'), 'a known string must be in it');
-  // The switch may only ship when this is zero; until then the tool exits 1.
-  assert.ok(fragments.length > 0,
-    'fragments remain — the table cannot cover them until they are one literal each');
+  // SUPERSEDED later the same workstream: the five chains were normalised, so
+  // the gate the tool reports on is now CLOSED. Asserting "there are fragments"
+  // would have turned this test into a demand for the defect; it now demands the
+  // fixed state, which is what the table needs.
+  assert.deepEqual(fragments, [],
+    'every sentence must be one literal, or the copy table cannot key it');
 });

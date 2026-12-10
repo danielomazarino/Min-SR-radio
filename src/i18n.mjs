@@ -135,3 +135,177 @@ export function dateWithYear(ms, language, nowMs = Date.now()) {
   const thisYear = new Date(nowMs).getFullYear();
   return d.getFullYear() === thisYear ? label : `${label} ${d.getFullYear()}`;
 }
+/**
+ * ---- WS148 (owner, 2026-12-09): THE COPY TABLE ----
+ *
+ * Keyed by the Swedish string exactly as the app writes it. Generated against
+ * `scripts/i18n-inventory.mjs`, which lists the corpus, and guarded by
+ * `tests/ws148-copy-table.test.mjs`: a string in the app with no entry here
+ * fails the suite, and an entry here that the app no longer uses fails it too.
+ *
+ * Swedish words for SR's own material stay as SR publishes them — programme
+ * names, episode titles and the news headlines are not ours to translate.
+ */
+export const COPY_EN = {
+  'Alla källor': 'All sources',
+  'Antal nyheter': 'News items',
+  'Antal nyheter att visa': 'News items to show',
+  'Av': 'Off',
+  'Avsnitt': 'Episodes',
+  'Avsnitten kunde inte hämtas.': 'The episodes could not be fetched.',
+  'Bakåt 15 sekunder': 'Back 15 seconds',
+  'Borttaget': 'Removed',
+  'Bra att veta': 'Good to know',
+  'Börja om': 'Start over',
+  'Datakällor & villkor': 'Data sources & terms',
+  'Dela avsnitt': 'Share episode',
+  'Det här är nytt': "What's new",
+  'Diagnostik kopierad': 'Diagnostics copied',
+  'Direkt': 'Live',
+  'Du kan inte välja fler. Ta bort en först.': 'You cannot pick more. Remove one first.',
+  'Filtrera avsnitt': 'Filter episodes',
+  'Filtrera avsnitt…': 'Filter episodes…',
+  'Flashar': 'Flashes',
+  'Fortsätt spela': 'Keep playing',
+  'Framåt 15 sekunder': 'Forward 15 seconds',
+  'Föregående flash': 'Previous flash',
+  'Försök igen': 'Try again',
+  'Hämtar avsnitt…': 'Fetching episodes…',
+  'Hämtar senaste avsnittet…': 'Fetching the latest episode…',
+  'Hämtar tablå…': 'Fetching the schedule…',
+  'Info och anpassningar': 'Info and settings',
+  'Inga avsnitt hittades.': 'No episodes found.',
+  'Inga avsnitt matchar filtret.': 'No episodes match the filter.',
+  'Inga nyheter just nu.': 'No news right now.',
+  'Inga poddar valda ännu. Lägg till en podd för att se dess senaste avsnitt.':
+    'No podcasts chosen yet. Add one to see its latest episode.',
+  'Inga träffar.': 'No matches.',
+  'Inga valda ännu.': 'None chosen yet.',
+  'Ingen avsnittslista hittades för det här programmet.':
+    'No episode list was found for this programme.',
+  'Ingen låtlista finns för det här programmet.': 'No playlist for this programme.',
+  'Ingen programinformation hittades just nu.': 'No programme information found right now.',
+  'Ingen tablå hittades för den här kanalen.': 'No schedule was found for this channel.',
+  'Inget avsnitt med ljud hittades.': 'No episode with audio was found.',
+  'Inget ljud för detta avsnitt.': 'No audio for this episode.',
+  'Inte nu': 'Not now',
+  'Kanaler': 'Channels',
+  'Klicka här för val av program i listan som följer':
+    'Tap here to choose programmes in the list below',
+  'Klippet är inte tillgängligt.': 'The clip is not available.',
+  'Kom igång': 'Get started',
+  'Kontrollerar favoriter…': 'Checking favourites…',
+  'Kopiera all diagnostik': 'Copy all diagnostics',
+  'Kopiering misslyckades': 'Copy failed',
+  'Kopiering misslyckades – texten visas och är markerad':
+    'Copy failed – the text is shown and selected',
+  'Kunde inte dela länken.': 'Could not share the link.',
+  'Kunde inte hämta allt innehåll just nu.': 'Could not fetch all content right now.',
+  'Kunde inte hämta avsnittet.': 'Could not fetch the episode.',
+  'Kunde inte kontrollera poddarna just nu.': 'Could not check the podcasts right now.',
+  'Kunde inte spela klippet.': 'Could not play the clip.',
+  'Listan är full.': 'The list is full.',
+  'Länk kopierad': 'Link copied',
+  'Låtlista': 'Playlist',
+  'Låtlista — igår + idag': 'Playlist — yesterday + today',
+  'Mät tidsförskjutning': 'Measure time offset',
+  'Mätvärden': 'Measurements',
+  'Nyfikenhet: håll inne': 'Curiosity: press and hold',
+  'Nyheter': 'News',
+  'Nyhetskälla': 'News source',
+  'Nyhetssändning — ingen avsnittslista.': 'News broadcast — no episode list.',
+  'Nästa flash': 'Next flash',
+  'Oktober – december 2026': 'October – December 2026',
+  'Om Min Radio': 'About Min Radio',
+  'Om avsnittet': 'About the episode',
+  'Om nyheten': 'About the news item',
+  'Podcastuppdatering': 'Podcast updates',
+  'Poddar': 'Podcasts',
+  'Programinformation': 'Programme information',
+  'Programmet ligger utanför spolbart område (3 timmar).':
+    'The programme is outside the seekable window (3 hours).',
+  'Spara': 'Save',
+  'Sparade avsnitt': 'Saved episodes',
+  'Spela': 'Play',
+  'Spelare': 'Player',
+  'Spelas just nu': 'Playing now',
+  'Spola i avsnittet': 'Seek in the episode',
+  'Spola i direktinspelningen': 'Seek in the live recording',
+  'Spolningen ligger utanför det spolbara området.':
+    'The seek is outside the seekable window.',
+  'Stäng': 'Close',
+  'Stäng av viloläget': 'Turn off the sleep timer',
+  'Stäng spelaren': 'Close the player',
+  'Sveriges Radio': 'Sveriges Radio',
+  'Sök bland favoriter': 'Search favourites',
+  'Sök efter originalartikeln på sverigesradio.se →':
+    'Find the original article on sverigesradio.se →',
+  'Sök podd': 'Search podcasts',
+  'Sök podd…': 'Search podcasts…',
+  'Söker ljud…': 'Looking for audio…',
+  'Ta bort från sparade': 'Remove from saved',
+  'Tablå — igår + idag': 'Schedule — yesterday + today',
+  'Tablån kunde inte hämtas just nu.': 'The schedule could not be fetched right now.',
+  'Tablån kunde inte hämtas.': 'The schedule could not be fetched.',
+  'Tekniskt (för den nyfikne)': 'Technical (for the curious)',
+  'Test av tidsförskjutning': 'Time offset test',
+  'Test och felsökning': 'Test and troubleshooting',
+  'Testa nuvarande tidsberäkning': 'Test the current time calculation',
+  'Testa ny tidsberäkning': 'Test the new time calculation',
+  'Tester och tidsdiagnostik': 'Tests and time diagnostics',
+  'Tests': 'Tests',
+  'Till föregående programs start': 'To the start of the previous programme',
+  'Till nästa programs start': 'To the start of the next programme',
+  'Tillbaka': 'Back',
+  'Tryck igen': 'Tap again',
+  'Tryck på bokmärket vid ett avsnitt för att spara det här.':
+    'Tap the bookmark on an episode to save it here.',
+  'Vad du kan göra': 'What you can do',
+  'Valda favoriter': 'Chosen favourites',
+  'Viloläge': 'Sleep timer',
+  'Visa programinformation': 'Show programme information',
+  'Visa stor bild': 'Show large artwork',
+  'Visa tidsdiagnostik': 'Show time diagnostics',
+  'Väder': 'Weather',
+  'Välj favoriter': 'Choose favourites',
+  'Välj nyhetskällor': 'Choose news sources',
+  'Välkommen! Välj dina favoritkanaler och poddar för att komma igång.':
+    'Welcome! Choose your favourite channels and podcasts to get started.',
+  'hoppar enligt den föreslagna formeln': 'seeks using the proposed formula',
+  'hoppar enligt formeln som används idag': 'seeks using the formula in use today',
+  'läser bara — påverkar inte uppspelningen': 'read-only — does not affect playback',
+  'Ångra': 'Undo',
+
+  // the five sentences that were multi-part chains until WS148
+  'Appen har ingen egen server. Den är bara filer på GitHub Pages — som vilken webbsida som helst — och all logik körs i telefonens webbläsare.':
+    'The app has no server of its own. It is just files on GitHub Pages — like any '
+      + 'web page — and all the logic runs in your phone\'s browser.',
+  'Här väljer du vilka kanaler och poddar som visas på hemskärmen, antal nyheter och nyhetskälla. Ordningen ändrar du i Valda favoriter.':
+    'Here you choose which channels and podcasts appear on the home screen, how '
+      + 'many news items and which news sources. You change the order in Chosen favourites.',
+  'Håll inne en kanal i ungefär en halv sekund, så öppnas tablån med gårdagens och dagens program. På en podd visas i stället alla avsnitt, och en flash håller du inne för att öppna dess kort i stället för att spela den. Tryck utan att hålla inne för att bara lyssna.':
+    'Press and hold a channel for about half a second and the schedule opens, with '
+      + 'yesterday\'s and today\'s programmes. On a podcast you get all its episodes '
+      + 'instead, and holding a news item opens its card rather than playing it. Tap '
+      + 'without holding to just listen.',
+  'Min Radio spelar Sveriges Radio, poddar och de senaste nyheterna — direktsänt, eller uppspolat tillbaka i sändningen. Den är gjord för att vara lätt att använda: få knappar, tydliga ikoner och inget konto. Appen körs precis som en webbsida, men går att lägga till på din phones startskärm och beter sig då som en vanlig app.':
+    'Min Radio plays Sveriges Radio, podcasts and the latest news — live, or wound '
+      + 'back into the broadcast. It is built to be easy to use: few buttons, clear '
+      + 'icons and no account. The app runs like a web page, but can be added to your '
+      + 'phone\'s home screen and then behaves like a normal app.',
+  'Tryck på en knapp först. Resultaten hamnar nedanför, och du kan kopiera allt med Kopiera all diagnostik.':
+    'Tap a button first. The results appear below, and you can copy everything with '
+      + 'Copy all diagnostics.',
+};
+
+/** Translate one Swedish string. Unknown text is returned unchanged. */
+export function tr(sv) {
+  if (lang() !== 'en') return sv;
+  if (typeof sv !== 'string') return sv;
+  return COPY_EN[sv] !== undefined ? COPY_EN[sv] : sv;
+}
+
+/** The table's keys, for the guard that keeps it in step with the app. */
+export function copyKeys() {
+  return Object.keys(COPY_EN);
+}
