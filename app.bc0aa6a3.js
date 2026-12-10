@@ -54,7 +54,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '967b434';
+  const APP_BUILD = '09bd998';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -16897,7 +16897,16 @@ function seekMeasureRecordText() {
       'aria-label': nextLang === 'en' ? 'Byt till engelska' : 'Switch to Swedish',
       title: nextLang === 'en' ? 'Byt till engelska' : 'Switch to Swedish',
       text: nextLang === 'en' ? 'EN' : 'SV',
-      onclick: () => { closeSheet(); switchLanguage(nextLang); },
+      // WS156 (owner, 2026-12-10): "on settings the card closes when language is
+      // changed instead of just updating the language staying on the card." The
+      // switch rebuilds the copy, so the sheet cannot update in place -- but it
+      // is reopened at once on the same tab, so the card stays put for the owner
+      // and arrives in the new language.
+      onclick: () => {
+        const sameTab = tab;
+        switchLanguage(nextLang);
+        openSheet({ initialTab: sameTab });
+      },
     });
     sheet.appendChild(el('div', { class: 'sheet-header sheet-header-stacked' },
       el('div', { class: 'sheet-header-actions' }, headSearch, headSort, langBtn, closeBtn),
