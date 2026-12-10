@@ -427,3 +427,11 @@ Object.assign(COPY_EN, {
     'The weather follows you when you move, without asking every time.',
   'Vädret i sidhuvudet.': 'The weather in the header.',
 });
+
+// ---- WS159 (owner, 2026-12-10): the English change reaches the What's-new card ----
+Object.assign(COPY_EN, {
+  'Engelska: appens texter, datum och knappar finns nu på engelska — byt språk med EN/SV-knappen i kugghjulet.':
+    'English: the app\'s text, dates and buttons are now available in English — switch language with the EN/SV button in the settings.',
+  'Inställningskortet har korten funktioner i sidhuvudet: sök, dina favoriter och språk, och en kort introduktion.':
+    'The settings card now carries the card\'s functions in its header — search, your favourites and language — plus a short introduction.',
+});

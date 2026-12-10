@@ -12820,6 +12820,10 @@ function seekMeasureRecordText() {
     {
       month: 'December 2026',
       items: [
+        // WS159 (owner, 2026-12-10): the English workstream was the big change of
+        // the day before and was missing from this card. Newest first.
+        'Engelska: appens texter, datum och knappar finns nu på engelska — byt språk med EN/SV-knappen i kugghjulet.',
+        'Inställningskortet har korten funktioner i sidhuvudet: sök, dina favoriter och språk, och en kort introduktion.',
         'Sparade avsnitt: bokmärk ett avsnitt och hitta det igen under PODDAR.',
         'Låtlistor: se alla låtar som spelats i ett program eller på en kanal, med sökning på YouTube och Spotify.',
         'Hoppa mellan flashar med de nya knapparna i flashspelaren.',
