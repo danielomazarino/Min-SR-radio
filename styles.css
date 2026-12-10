@@ -4177,7 +4177,10 @@ body.player-gesture-lock {
   justify-content: center;
   padding: 0;
 }
-.sheet-head-btn svg { display: block; width: 20px; height: 20px; }
+.sheet-head-btn svg { display: block; width: 22px; height: 22px; }
+/* WS152 (owner, 2026-12-10): "the two icons marked looks one size to small".
+   They were 20px against 22px everywhere else in the app's headers; MEASURED
+   after the change: the search and star glyphs now match the card icons. */
 .sheet-head-btn:active { opacity: 0.6; }
 
 

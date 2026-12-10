@@ -6302,16 +6302,19 @@ test('WS145: the settings header reaches search and the icon sorting', () => {
   //
   // SUPERSEDED 2026-12-09 (WS146): the owner asked that search "should not
   // preselect the search box", so the control now scrolls WITHOUT focusing.
-  assert.match(fn, /searchInput\.scrollIntoView\(/,
-    'search must scroll to the sheet\'s own search box');
+  // SUPERSEDED 2026-12-10 (WS152), at least as strongly. `scrollIntoView` was
+  // measured NOT to land where the owner asked: the sticky header covers the
+  // target, and a section at the end of the sheet silently clamps. Both jumps
+  // now go through `scrollSheetTo`, which subtracts the band and clamps to the
+  // real scroll range; the star targets the section's HEADING.
+  assert.match(fn, /scrollSheetTo\(searchInput, 'center'\)/,
+    'search must scroll the sheet to its own box');
   assert.doesNotMatch(fn, /searchInput\.focus\(/,
     'search must not preselect the box');
-  assert.match(fn, /selectedSection\.scrollIntoView\(/,
-    'sorting must bring the sheet\'s own favourites list into view');
-  // MEASURED: `block: 'start'` leaves the last-in-sheet section 366px down the
-  // viewport with its rows cut off; `'end'` brings the rows fully on screen.
-  assert.match(fn, /selectedSection\.scrollIntoView\(\{ block: 'end'/,
-    'the sort jump must align to the END, or the rows stay clipped');
+  assert.match(fn, /scrollSheetTo\(heading, 'top'\)/,
+    'the favourites jump must put the heading under the band');
+  assert.doesNotMatch(fn, /scrollIntoView\(/,
+    'no jump may fall back to scrollIntoView, which the owner measured as wrong');
   // The controls own a row; with four of them the title wrapped (MEASURED).
   assert.match(fn, /class: 'sheet-header sheet-header-stacked'/,
     'controls on their own row, title beneath');
