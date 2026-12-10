@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectCopy } from '../scripts/i18n-inventory.mjs';
-import { COPY_EN, copyKeys, tr, setLang } from '../src/i18n.mjs';
+import { COPY_EN, copyKeys, tr, setLang, coveredByRule, trPatterns } from '../src/i18n.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
@@ -52,6 +52,25 @@ test('WS148: translations are actually different text', () => {
   // other check here, and it is the most likely mistake when adding an entry.
   const same = copyKeys().filter((k) => COPY_EN[k] === k && /[åäöÅÄÖ]/.test(k));
   assert.deepEqual(same, [], `untranslated entries: ${JSON.stringify(same)}`);
+});
+
+test('WS149: every sentence with a value inside it has a rule that covers it', () => {
+  // A template is not a table key, so it is translated by rule. Without this,
+  // a new `` `Kanaler (${n} valda)` `` would render half Swedish in English and
+  // nothing above would notice — the table checks only see literals.
+  const templates = [...APP.matchAll(/text: `([^`]*)`/g)]
+    .map((m) => m[1])
+    .filter((t) => /\$\{/.test(t))
+    // A pure composition (`${title}${program}`, ` — ${artist}`) holds no words of
+    // its own, so there is nothing to translate and nothing to rule over.
+    .filter((t) => /[A-Za-zÅÄÖåäö]/.test(t.replace(/\$\{[^}]*\}/g, '')));
+  assert.ok(templates.length > 0, 'the probe must find the templates, or it proves nothing');
+  const uncovered = templates.filter((t) => !coveredByRule(t));
+  assert.deepEqual(uncovered, [], `no rule for: ${JSON.stringify(uncovered)}`);
+  // CANARY: the probe's substitution must be able to answer both ways.
+  assert.equal(coveredByRule('Kanaler (${n} valda)'), true);
+  assert.equal(coveredByRule('En mening utan regel (${n})'), false);
+  assert.ok(trPatterns().length >= 2);
 });
 
 test('WS148: tr() answers in the right language, and passes unknown text through', () => {

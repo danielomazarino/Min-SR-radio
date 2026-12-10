@@ -1,4 +1,7 @@
 import { test } from 'node:test';
+// WS150: card copy is translated through tr(); `new Function` sandboxes have no
+// module scope, so the extracted code resolves it on the global object.
+globalThis.tr = (sv) => sv;
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

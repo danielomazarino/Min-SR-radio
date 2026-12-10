@@ -297,6 +297,10 @@ export const COPY_EN = {
     'Tap a button first. The results appear below, and you can copy everything with '
       + 'Copy all diagnostics.',
   'Kanaler från Sveriges Radio': 'Channels from Sveriges Radio',
+  'Igår': 'Yesterday',
+  'Idag': 'Today',
+  'Inga sparade avsnitt': 'No saved episodes',
+  'Inga sparade avsnitt för den här podden': 'No saved episodes for this podcast',
   'Min Radio': 'Min Radio',
   'Sök på två tecken eller färre.': 'Type two characters or more.',
   'Sök på två tecken för Sveriges Radio, tre eller fler för att även söka iTunes.':
@@ -308,7 +312,30 @@ export const COPY_EN = {
 const TR_PATTERNS = [
   [/^Kanaler \((\d+) valda\)$/, (m) => `Channels (${m[1]} chosen)`],
   [/^Poddar \((\d+) valda\)$/, (m) => `Podcasts (${m[1]} chosen)`],
+  // WS149: the sentences the guard found while closing the template gap.
+  [/^Fortsätt från (.+)$/, (m) => `Continue from ${m[1]}`],
+  [/^(.+) — du stannade vid (.+)\.$/, (m) => `${m[1]} — you stopped at ${m[2]}.`],
+  [/^Aktivt: spelaren stängs om ca (.+) min\.$/, (m) => `Active: the player closes in about ${m[1]} min.`],
+  [/^(.+) minuter$/, (m) => `${m[1]} minutes`],
+  [/^(.+) · Utvecklad av (.+)$/, (m) => `${m[1]} · Developed by ${m[2]}`],
 ];
+
+/**
+ * The sentences with a value inside them, and the probe the guard uses.
+ *
+ * A template like `Kanaler (${n} valda)` cannot be a table key — the table has
+ * no `n`. It is translated by a RULE instead, so the guard has to be able to ask
+ * "is there a rule for this sentence?". It substitutes 1 for every `${…}` and
+ * runs the rule's regex, which is exactly how `tr()` will see the rendered text.
+ */
+export function trPatterns() {
+  return TR_PATTERNS.map(([re]) => re);
+}
+
+export function coveredByRule(template) {
+  const probe = String(template).replace(/\$\{[^}]*\}/g, '1');
+  return TR_PATTERNS.some(([re]) => re.test(probe));
+}
 
 export function tr(sv) {
   if (lang() !== 'en') return sv;
