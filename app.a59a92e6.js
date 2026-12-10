@@ -54,7 +54,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '1774437';
+  const APP_BUILD = 'a25506d';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -16382,38 +16382,13 @@ function seekMeasureRecordText() {
       // re-showing the long list. The gate below is back to BOTH tabs: no
       // rows before a search, on channels or podcasts. The Bauer stations
       // remain reachable through the search box, which searches everything.
-      if (!searchQuery && (tab === 'podcasts' || tab === 'channels')) {
-        const isPod = tab === 'podcasts';
-        listWrap.appendChild(el('div', { class: 'pick-empty' },
-          el('p', { class: 'pick-empty-title', text: isPod
-            ? 'Poddar från Sveriges Radio och iTunes'
-            : tr('Kanaler från Sveriges Radio') }),
-          // The wording is exact on purpose. TWO characters already search
-          // Sveriges Radio (measured: "ek" -> 45 rows), but iTunes needs THREE
-          // (EXT_SEARCH_MIN_CHARS). Saying "minst tre tecken" would imply two
-          // shows nothing, which is false -- so the threshold is stated as what
-          // it is: what each source needs.
-          // OWNER, SECOND PASS 2026-10-03: "you have not done the changes of
-          // text i wanted under poddar". Checked against the original brief
-          // rather than my memory of it, and the brief said: Remove the text
-          // "371 poddar från Sveriges Radio och iTunes". The COUNT was the thing
-          // to remove -- my first pass moved the number into this sentence and
-          // called the instruction satisfied, which is not what it asked.
-          //
-          // The sentence now says only what the owner has to DO. There is no
-          // number anywhere in the empty state, on either tab: the list name is
-          // the heading, and the sub-line is the instruction.
-          //
-          // The two-tabe / three-character thresholds are KEPT, because they are
-          // the part that prevents a mis-typed search looking broken (measured:
-          // two characters already return 45 SR rows, and iTunes needs three).
-          // Losing that would be a real regression, so it stays and the count
-          // goes.
-          el('p', { class: 'pick-empty-sub', text: isPod
-            ? tr('Sök på två tecken för Sveriges Radio, tre eller fler för att även söka iTunes.')
-            : tr('Sök på två tecken eller färre.') })));
-        return;
-      }
+      // ---- WS153 (owner, 2026-12-10): NO EMPTY-STATE TEXT ----
+      // OWNER: "remove this section for both search of radio channels and
+      // podcasts in both languages, as the info is on the info card."
+      // Before a search the list is simply empty: no heading, no hint. The
+      // explanation now lives only on the Info page, so the sheet keeps one
+      // writer for it and cannot drift from that page.
+      if (!searchQuery && (tab === 'podcasts' || tab === 'channels')) return;
       if (!all.length) {
         listWrap.appendChild(el('div', { class: 'state-msg', text: 'Inga träffar.' }));
         return;
@@ -16948,6 +16923,11 @@ function seekMeasureRecordText() {
         text: 'Tests',
       }),
       doneBtn));
+    // ---- WS153 (owner, 2026-12-10): "add the missing header to flashes
+    // settings for both languages". The two flash settings (how many, and which
+    // sources) started straight at their own sub-headings, so nothing named the
+    // group. One heading, translated like every other, above both.
+    sheet.appendChild(el('h3', { class: 'section-title', text: 'Flashar' }));
     sheet.appendChild(newsSetting);
     sheet.appendChild(feedSection);
 
