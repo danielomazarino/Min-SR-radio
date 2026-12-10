@@ -16707,7 +16707,7 @@ function seekMeasureRecordText() {
       syncBubble();
     });
     const newsSetting = el('div', { class: 'setting-section' },
-      el('h3', { class: 'section-title', text: 'Antal flashar' }),
+      el('h3', { class: 'section-title sub-heading', text: 'Antal flashar' }),
       el('div', { class: 'setting-row' },
         el('span', { class: 'setting-minmax', text: '4' }),
         el('div', { class: 'setting-slider-wrap' }, newsRange, thumbBubble),
@@ -16790,7 +16790,7 @@ function seekMeasureRecordText() {
     syncFeedControls();
 
     const feedSection = el('div', { class: 'setting-section' },
-      el('h3', { class: 'section-title', text: 'Flashkällor' }),
+      el('h3', { class: 'section-title sub-heading', text: 'Flashkällor' }),
       el('div', { class: 'setting-row news-feed-row' },
         feedBtns.ekot, feedBtns.sport, multiBtn),
       feedPanel);

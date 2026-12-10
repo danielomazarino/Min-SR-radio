@@ -4152,6 +4152,15 @@ body.player-gesture-lock {
 .sheet.info-sheet > .sheet-header { top: var(--card-grab-h, 33px); }
 
 /* The introduction the owner asked for, under the header. */
+.section-title.sub-heading {
+  /* WS158 (owner, 2026-12-10): "the two sub headers are not to have capital
+     letters under the new group for flashes". The group heading keeps the
+     app's uppercase label style; its two children are SUB-headings and now read
+     as sentences. Same size and colour, so they still read as headings — only
+     the shouting is gone, and both languages follow without a word of copy. */
+  text-transform: none;
+  letter-spacing: 0.01em;
+}
 .sheet-intro {
   margin: 2px 0 14px;
   font-size: 13px;
