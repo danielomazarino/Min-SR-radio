@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { dayLabel } from '../src/i18n.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -530,17 +531,24 @@ test('WS85: the tablå rows open the episode info card on long-press, tap still 
 
 test('WS133: the episode rows show the publish DATE only, never a clock time', () => {
   // OWNER, 2026-12-08: "to save space remove the podcast publishing time and
-  // just keep the date." Driven, not shape-only: the formatter is executed,
-  // so a label that still carries "12:30" fails here.
-  const run = new Function(`${grab('formatDay')}; return formatDay;`)();
+  // just keep the date."
+  //
+  // SUPERSEDED 2026-12-09 (WS147), at least as strongly: the formatter now lives
+  // in `src/i18n.mjs` so a row date can follow the app's language. Driving the
+  // old extracted body would have been testing code that no longer decides the
+  // output. This drives the real `dayLabel` and then pins that `formatDay`
+  // delegates to it, so the row still cannot print a clock.
   const today = new Date();
   today.setHours(9, 30, 0, 0);
-  assert.equal(run(today.getTime()), 'idag', 'today stays the word a listener scans for');
+  assert.equal(dayLabel(today.getTime(), 'sv', Date.now()), 'idag',
+    'today stays the word a listener scans for');
   const old = new Date(2026, 0, 5, 13, 45).getTime();
-  const label = run(old);
+  const label = dayLabel(old, 'sv', Date.now());
   assert.doesNotMatch(label, /:/, 'the row date must carry no clock time');
   assert.match(label, /5/, 'the day of month must still be shown');
-  assert.equal(run(NaN), '', 'a missing date renders nothing, not "Invalid Date"');
+  assert.equal(dayLabel(NaN, 'sv'), '', 'a missing date renders nothing');
+  assert.match(grab('formatDay'), /return dayLabel\(ms, lang\(\)\)/,
+    'the app function must delegate to the language-aware formatter');
 
   // REACHABILITY: the rows must actually use it, in both card variants and in
   // the saved view.

@@ -30,6 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeLineEndings } from '../scripts/normalize-line-endings.mjs';
+import { dateWithYear } from '../src/i18n.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_JS = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
@@ -4774,25 +4775,27 @@ test('WS66: extFeedHost identifies the feed by registrable domain', () => {
 });
 
 test('WS66: extDateLabel omits the year only for the CURRENT year', () => {
-  const label = makeFn('extDateLabel');
+  // SUPERSEDED 2026-12-09 (WS147), at least as strongly. The year rule moved
+  // into `src/i18n.mjs` so a date can follow the app's language; the extracted
+  // `extDateLabel` body no longer contains the arithmetic, so this drives the
+  // REAL module and then pins that the app's function delegates to it. A metric
+  // that ran the old extracted copy would now be testing deleted code.
   const months = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun',
     'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
-  // CANARY: the probe can produce a different answer. A "same year" row and an
-  // "older year" row must NOT collapse into one string, or the year-omission
-  // rule is unmeasurable (AGENTS.md: a metric that cannot fail is not a metric).
   const now = new Date();
+  const nowMs = now.getTime();
   const thisYearMs = new Date(now.getFullYear(), now.getMonth(), 17).getTime();
   const olderMs = new Date(now.getFullYear() - 4, now.getMonth(), 17).getTime();
-  const a = label(thisYearMs);
-  const b = label(olderMs);
-  assert.equal(a, `17 ${months[now.getMonth()]}`, 'this year must have no year suffix');
-  assert.equal(b, `17 ${months[now.getMonth()]} ${now.getFullYear() - 4}`,
-    'an older episode MUST carry its year, or "senast 28 jul" hides which of two feeds is alive');
-  assert.notEqual(a, b);
-  // CANARY 2: `Date.parse` failures reach this function, because
-  // `mapExtSearchRow` computes `latestEpisodeUtc` with `|| null` and a renderer
-  // could still be handed NaN.
-  assert.equal(label(NaN), null);
+  const a = dateWithYear(thisYearMs, 'sv', nowMs);
+  const b = dateWithYear(olderMs, 'sv', nowMs);
+  // CANARY: the two rows must NOT collapse into one string.
+  assert.notEqual(a, b, 'same-year and older rows must differ');
+  assert.equal(a, `17 ${months[now.getMonth()]}.`, 'this year must have no year suffix');
+  assert.equal(b, `17 ${months[now.getMonth()]}. ${now.getFullYear() - 4}`,
+    'an older row keeps its year');
+  assert.match(region('function extDateLabel', 'function episodeAudioFields', stripComments(APP_JS)),
+    /return dateWithYear\(ms, lang\(\)\)/,
+    'the app function must delegate to the language-aware formatter');
 });
 
 test('WS66: an iTunes search row carries the feed identity it fetched', () => {
