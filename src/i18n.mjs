@@ -452,9 +452,3 @@ Object.assign(COPY_EN, {
     'Playback speed for podcasts and recorded programmes: 0,8 to 1,2 — the button beside the sleep timer.',
   'Gäller poddar och inspelade program': 'Applies to podcasts and recorded programmes',
 });
-
-// ---- WS163 (owner, 2026-12-10): the speed button's fix, in What's new ----
-Object.assign(COPY_EN, {
-  'Rättat: hastighetsknappen har samma runda form som viloläget, och ett tryck på en podd startar igen även när en flash spelar.':
-    'Fixed: the speed button now has the same round shape as the sleep timer, and tapping a podcast starts it again even while a flash is playing.',
-});
