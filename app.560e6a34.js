@@ -54,7 +54,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'a8aea0e';
+  const APP_BUILD = 'dba00bd';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -9650,16 +9650,37 @@ function seekMeasureRecordText() {
   let playbackSpeed = loadSpeed();
   /** Live audio has no speed: a broadcast at 1.1x is not a rebroadcast. */
   function applyPlaybackSpeed() {
-    // WS162: never throw from here. This runs inside the player's `play`
-    // listener, and an exception there is thrown while the app is starting a
-    // track — the owner reported that tapping a podcast then did nothing. A
-    // speed is a nicety; starting the audio is not.
+    // WS165 (owner, 2026-12-10): "changing speed does not change speed."
+    // Two reasons a single assignment was not enough:
+    //   * `defaultPlaybackRate` is what the element falls back to when a new
+    //     source is loaded, and only `playbackRate` was set;
+    //   * `audioEl.src` is empty while a source is being swapped in, so the
+    //     early return skipped the very moment the rate is lost.
+    // Never throws: this runs inside the player's listeners, and a speed is a
+    // nicety while starting the audio is not.
     try {
-      if (!audioEl || !audioEl.src) return;
-      audioEl.playbackRate = state.current && state.current.kind === 'live' ? 1 : playbackSpeed;
+      if (!audioEl) return;
+      const want = state.current && state.current.kind === 'live' ? 1 : playbackSpeed;
+      audioEl.defaultPlaybackRate = want;
+      audioEl.playbackRate = want;
     } catch { /* speed is optional; playback is not */ }
   }
   const speedLabel = (v) => `${String(v).replace('.', ',')}×`;
+
+  // The rig can read what the element actually holds; without it "it does not
+  // change speed" is unfalsifiable from outside.
+  window.__srSpeed = () => ({
+    want: playbackSpeed,
+    rate: audioEl ? audioEl.playbackRate : null,
+    defaultRate: audioEl ? audioEl.defaultPlaybackRate : null,
+    kind: state.current ? state.current.kind : null,
+  });
+
+  // A source load resets the rate on some browsers, so it is re-applied there
+  // too. Registered ONCE at module scope, and counted like every other site —
+  // the suite requires each one to carry its own metaDiagCountAdd.
+  metaDiagCountAdd('loadedmetadata');
+  audioEl.addEventListener('loadedmetadata', applyPlaybackSpeed);
 
   function openSpeedSheet() {
     openContextCard({
