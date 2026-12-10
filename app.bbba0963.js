@@ -54,7 +54,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '0271b05';
+  const APP_BUILD = '48d51f1';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -12959,11 +12959,7 @@ function seekMeasureRecordText() {
     // original brief asked for ("håll tekniska detaljer borta från den
     // primära användarförklaringen") and what the old page never did.
     body.appendChild(el('p', { class: 'about-para',
-      text: 'Min Radio spelar Sveriges Radio, poddar och de senaste nyheterna '
-        + '— direktsänt, eller uppspolat tillbaka i sändningen. Den är gjord '
-        + 'för att vara lätt att använda: få knappar, tydliga ikoner och inget '
-        + 'konto. Appen körs precis som en webbsida, men går att lägga till på '
-        + 'din phones startskärm och beter sig då som en vanlig app.' }));
+      text: 'Min Radio spelar Sveriges Radio, poddar och de senaste nyheterna — direktsänt, eller uppspolat tillbaka i sändningen. Den är gjord för att vara lätt att använda: få knappar, tydliga ikoner och inget konto. Appen körs precis som en webbsida, men går att lägga till på din phones startskärm och beter sig då som en vanlig app.' }));
 
     body.appendChild(el('h3', { class: 'about-heading', text: 'Vad du kan göra' }));
     const items = [
@@ -13026,16 +13022,11 @@ function seekMeasureRecordText() {
     // answer "why does this happen when I scroll it?".
     body.appendChild(el('h3', { class: 'about-heading', text: 'Nyfikenhet: håll inne' }));
     body.appendChild(el('p', { class: 'about-para',
-      text: 'Håll inne en kanal i ungefär en halv sekund, så öppnas tablån med '
-        + 'gårdagens och dagens program. På en podd visas i stället alla avsnitt, '
-        + 'och en flash håller du inne för att öppna dess kort i stället för att '
-        + 'spela den. Tryck utan att hålla inne för att bara lyssna.' }));
+      text: 'Håll inne en kanal i ungefär en halv sekund, så öppnas tablån med gårdagens och dagens program. På en podd visas i stället alla avsnitt, och en flash håller du inne för att öppna dess kort i stället för att spela den. Tryck utan att hålla inne för att bara lyssna.' }));
 
     body.appendChild(el('h3', { class: 'about-heading', text: 'Tekniskt (för den nyfikne)' }));
     body.appendChild(el('p', { class: 'about-para',
-      text: 'Appen har ingen egen server. Den är bara filer på GitHub Pages — '
-        + 'som vilken webbsida som helst — och all logik körs i telefonens '
-        + 'webbläsare.' }));
+      text: 'Appen har ingen egen server. Den är bara filer på GitHub Pages — som vilken webbsida som helst — och all logik körs i telefonens webbläsare.' }));
     const tech = [
       ['Ingen back-end', 'Appen hämtar sina kanaler, poddar och nyheter direkt från '
         + 'Sveriges Radios öppna API, och vädret från en öppen vädertjänst. Inget '
@@ -13551,8 +13542,7 @@ function seekMeasureRecordText() {
     const ws40Section = el('div', { class: 'about-diag' },
       el('h3', { class: 'about-heading', text: 'Test av tidsförskjutning' }),
       el('p', { class: 'about-para',
-        text: 'Tryck på en knapp först. Resultaten hamnar nedanför, '
-          + 'och du kan kopiera allt med Kopiera all diagnostik.' }),
+        text: 'Tryck på en knapp först. Resultaten hamnar nedanför, och du kan kopiera allt med Kopiera all diagnostik.' }),
       ws40Buttons,
       ws40Results);
 
@@ -16857,8 +16847,7 @@ function seekMeasureRecordText() {
     // the functionalities in the settings page." Two sentences, naming what the
     // page does and where the sorting lives, above the controls it introduces.
     sheet.appendChild(el('p', { class: 'sheet-intro',
-      text: 'Här väljer du vilka kanaler och poddar som visas på hemskärmen, '
-        + 'antal nyheter och nyhetskälla. Ordningen ändrar du i Valda favoriter.' }));
+      text: 'Här väljer du vilka kanaler och poddar som visas på hemskärmen, antal nyheter och nyhetskälla. Ordningen ändrar du i Valda favoriter.' }));
     sheet.appendChild(el('div', { class: 'sheet-actions' },
       // E4 (2026-10-03): the button now opens the TESTS page, and the label
       // says so. The owner's brief: "the diagnostics part should stay on the
