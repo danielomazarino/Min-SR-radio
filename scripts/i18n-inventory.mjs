@@ -48,6 +48,12 @@ const COPY_SLOTS = [
   // hints and the placeholder assignments — is copy the extractor must see, or
   // the guard would call its entry dead while the screen shows the English.
   /tr\('((?:[^'\\]|\\.)*)'\)/g,
+  // WS157: the Info page's lists are arrays of [title, description] pairs and of
+  // single lines, and their copy reaches the screen through a loop variable, so
+  // no `text:` slot sees it. Without these the guard was blind to that page.
+  /\[\s*'((?:[^'\\]|\\.)*)'\s*,\s*'((?:[^'\\]|\\.)*)'\s*\]/g,
+  // a list of single-line array items (the Info page's "good to know" bullets)
+  /^\s*'((?:[^'\\]|\\.)*)',\s*$/gm,
 ];
 
 /**
@@ -64,7 +70,10 @@ export function collectCopy(source) {
   for (const re of COPY_SLOTS) {
     let m;
     while ((m = re.exec(s)) !== null) {
-      const value = m[1];
+      // A slot may capture more than one string (the [title, description] pairs);
+      // taking only group 1 was how the descriptions stayed invisible.
+      for (const value of m.slice(1)) {
+      if (typeof value !== 'string') continue;
       if (!value.trim()) continue;
       if (!/[A-Za-zÅÄÖåäö]/.test(value)) continue;  // "20", "4" — numbers, not copy
       // A bare lower-case token with no space is a STATE value ('ekot', 'today',
@@ -74,6 +83,7 @@ export function collectCopy(source) {
       const rest = s.slice(m.index + m[0].length);
       const glued = /^\s*\+/.test(rest);
       (glued ? fragments : complete).add(value);
+      }
     }
   }
   return { complete: [...complete].sort(), fragments: [...fragments].sort() };

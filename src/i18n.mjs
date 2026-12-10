@@ -349,3 +349,81 @@ export function copyKeys() {
   return Object.keys(COPY_EN);
 }
 
+
+// ---- WS157 (owner, 2026-12-10): the Info page's whole list, in both languages ----
+Object.assign(COPY_EN, {
+  'Lyssna på kanaler': 'Listen to channels',
+  'Tryck på en kanal för att starta, tryck igen för att stoppa. Du kan pausa, backa i sändningen, gå ±15 sekunder och hoppa mellan program.': 'Tap a channel to start, tap again to stop. You can pause, go back in the broadcast, move ±15 seconds and skip between programmes.',
+  'Spela poddar': 'Playing podcasts',
+  'Tryck på en podd så spelas det senaste avsnittet. Du kan pausa, spola och lyssna från början av avsnittet.': 'Tap a podcast and its latest episode plays. You can pause, seek and listen from the start of the episode.',
+  'Läsa nyheter': 'Reading the news',
+  'I kugghjulet väljer du flöden: Ekot, Radiosporten, Kulturnytt och Vetenskapsradion. Ett tryck spelar en flash; håll inne för att öppna dess kort med inledningen och en länk till hela texten hos Sveriges Radio.': 'In settings you choose the feeds: Ekot, Radiosporten, Kulturnytt and Vetenskapsradion. A tap plays a flash; press and hold to open its card with the lead and a link to the full text at Sveriges Radio.',
+  'Se dagens program och alla avsnitt': 'Today\'s programmes and every episode',
+  'Håll inne en kanal så visas tablån — gårdagens och dagens program för just den kanalen. Håll inne en podd i stället för att se alla avsnitt, med beskrivning och dela-knapp.': 'Press and hold a channel to see the schedule — yesterday\'s and today\'s programmes for that channel. Press and hold a podcast instead to see all its episodes, with the description and a share button.',
+  'Låtlistor och låtsökning': 'Playlists and song search',
+  'I ett kanal- eller programkort sitter låtlisteikonen högst upp — fylld när det finns låtar att visa. Öppna den för alla låtar som spelats, och sök varje låt på YouTube eller Spotify. Spelar du en låt finns samma två sökikoner i den utvikta spelaren.': 'In a channel or programme card the playlist icon sits at the top — filled when there are songs to show. Open it for every song played, and search each one on YouTube or Spotify. While a song is playing, the same two search icons are in the expanded player.',
+  'Spara avsnitt och fortsätta': 'Saving episodes and continuing',
+  'Bokmärk ett avsnitt för att hitta det under PODDAR. Appen minns också vad du lyssnade på och erbjuder Fortsätt när du öppnar den igen.': 'Bookmark an episode to find it under PODCASTS. The app also remembers what you were listening to and offers Continue when you open it again.',
+  'Byta ut favoriter': 'Changing your favourites',
+  'Tryck på kugghjulet. Du kan byta en kanal eller podd när som helst, du behöver aldrig börja om.': 'Tap the cog wheel. You can change a channel or podcast at any time; you never have to start over.',
+  'Se vädret': 'The weather',
+  'Temperaturen och platsen visas bredvid namnet. Godkänner du platsen följer vädret med när du flyttar på dig — appen frågar inte varje gång.': 'The temperature and the place sit beside the name. If you allow your location the weather follows you when you move — the app does not ask every time.',
+  'Lyssna på kommersiella kanaler': 'Commercial channels',
+  'Mix Megapol, Rockklassiker, NRJ och Radio Nostalgi finns i kanalsökningen, tillsammans med SR:s kanaler.': 'Mix Megapol, Rockklassiker, NRJ and Radio Nostalgi are in the channel search, along with SR\'s channels.',
+  'Lyssna internationellt': 'Listening internationally',
+  'BBC World Service, FIP (Frankrike) och NPR News (USA) finns också i kanalsökningen — sök på namnet.': 'BBC World Service, FIP (France) and NPR News (USA) are also in the channel search — search by name.',
+  'Nyheter i följd': 'News in sequence',
+  'Repetera-knappen bredvid rubriken spelar flasharna i följd. I spelaren hoppar du vidare mellan dem med pilarna.': 'The repeat button beside the heading plays the flashes in sequence. In the player you move between them with the arrows.',
+  'Favoriter i valfri ordning': 'Favourites in any order',
+  'Håll inne och dra för att sortera dina kanaler och poddar — ordningen gäller både i listan och på hemskärmen.': 'Press and hold and drag to sort your channels and podcasts — the order applies to the list and to the home screen.',
+  'Ingen back-end': 'No back-end',
+  'Appen hämtar sina kanaler, poddar och nyheter direkt från Sveriges Radios öppna API, och vädret från en öppen vädertjänst. Inget konto krävs, och det är därför appen kan installeras och fungera utan att någon driver en server för den.': 'The app fetches its channels, podcasts and news straight from Sveriges Radio\'s open API, and the weather from an open weather service. No account is needed, which is why the app can be installed and work without anyone running a server for it.',
+  'Dina val stannar i telefonen': 'Your choices stay in the phone',
+  'Favoriter, inställningar och väder sparas i telefonens egen webblagring. De skickas ingenstans.': 'Favourites, settings and weather are stored in the phone\'s own web storage. They are never sent anywhere.',
+  'Jämte den egna appen': 'Alongside the official app',
+  'Ljudet kommer direkt från SR:s servrar, och låtlistorna är SR:s egna. Appen är en fjärrkontroll — den har inget eget arkiv.': 'The audio comes straight from SR\'s servers, and the playlists are SR\'s own. The app is a remote control — it has no archive of its own.',
+  'Allt du väljer sparas i telefonen och finns kvar nästa gång du öppnar appen.': 'Everything you choose is saved in the phone and is still there next time you open the app.',
+  'Lägg till appen på startskärmen (iPhone: Dela → Lägg till på hemskärmen) så startar den som en app, fullskärm och utan adressrad.': 'Add the app to the home screen (iPhone: Share → Add to Home Screen) and it starts like an app, full screen and without an address bar.',
+  'Ingen inloggning behövs, och inga kakor eller annonser.': 'No sign-in needed, and no cookies or ads.',
+  'Ett nyhetskort visar rubriken och inledningen; hela texten öppnar du hos Sveriges Radio.': 'A news card shows the heading and the lead; the full text opens at Sveriges Radio.',
+  'Vädret frågar om platsen en gång; sedan följer det med när du flyttar på dig. Nekar du säger appen det i stället för att tyst visa fel.': 'The weather asks for your location once; after that it follows you when you move. If you decline, the app says so instead of quietly showing the wrong place.',
+});
+
+// ---- WS157: the diagnostics strings the pair/list slots surfaced ----
+Object.assign(COPY_EN, {
+  'Kunde inte läsa strömmens klocka': "Could not read the stream's clock",
+  'Läser strömmens egen klocka.': "Reading the stream's own clock.",
+  'Mäter…': 'Measuring…',
+  'Startar mätning…': 'Starting measurement…',
+  'Ingen mätning — det här är inte noll.': 'No measurement — this is not zero.',
+  'Öppna panelen igen för att mäta.': 'Open the panel again to measure.',
+});
+
+// ---- WS157: the What's-new bullets, surfaced by the single-item list slot ----
+Object.assign(COPY_EN, {
+  'Appen minns vad du lyssnade på och erbjuder Fortsätt när du öppnar den igen.':
+    'The app remembers what you were listening to and offers Continue when you open it again.',
+  'Dela ett avsnitt med telefonens egen delningsmeny.':
+    "Share an episode with the phone's own share sheet.",
+  'Favoritstjärna på alla kort, och välj Ekot eller Radiosporten som nyhetskälla.':
+    'A favourite star on every card, and choose Ekot or Radiosporten as your news source.',
+  'Hoppa mellan flashar med de nya knapparna i flashspelaren.':
+    'Skip between flashes with the new buttons in the flash player.',
+  'Internationella kanaler och Bauer-stationerna i kanalraden.':
+    'International channels and the Bauer stations in the channel row.',
+  'Långtryck på ett program eller avsnitt öppnar ett kort med beskrivningen.':
+    'Press and hold a programme or episode to open a card with its description.',
+  'Låtlistor: se alla låtar som spelats i ett program eller på en kanal, med sökning på YouTube och Spotify.':
+    'Playlists: see every song played in a programme or channel, with YouTube and Spotify search.',
+  'Nyheter i följd, med en egen knapp ovanför listan.':
+    'News in sequence, with its own button above the list.',
+  'Sparade avsnitt: bokmärk ett avsnitt och hitta det igen under PODDAR.':
+    'Saved episodes: bookmark an episode and find it again under PODCASTS.',
+  'Större spelarknappar med tydliga ±15 sekunder och hopp mellan program.':
+    'Larger player buttons with clear ±15 seconds and jumps between programmes.',
+  'Sök bland poddavsnitt direkt i listan.':
+    'Search podcast episodes directly in the list.',
+  'Vädret följer dig när du flyttar på dig, utan att fråga varje gång.':
+    'The weather follows you when you move, without asking every time.',
+  'Vädret i sidhuvudet.': 'The weather in the header.',
+});
