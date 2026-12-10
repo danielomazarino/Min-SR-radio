@@ -4,6 +4,7 @@ scripts/*
 !scripts/
 !scripts/build-pages.mjs
 !scripts/normalize-line-endings.mjs
+!scripts/i18n-inventory.mjs
 public/
 node_modules/
 dist/
