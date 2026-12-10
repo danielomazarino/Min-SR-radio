@@ -5220,10 +5220,26 @@ body.player-gesture-lock {
 /* ---- WS161 (owner, 2026-12-10): the playback-speed button and its sheet ----
  * Same round family as the sleep button beside it, sized for a two-character
  * label ("1×"), so the two read as one row of controls. */
-.player-speed-btn {
+/* WS162 (owner, 2026-12-10): "the new button is not round with the look and
+ * feel of the left one." The sleep button's circle comes from ITS rule
+ * (`.player-header .player-sleep-btn`: 32px, `background: var(--border)`), not
+ * from `.player-btn`, so a button with only the generic class rendered as bare
+ * text. These declarations are the same circle, and the label is sized to sit
+ * inside it. */
+.player-header .player-speed-btn {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  color: var(--text);
+  background: var(--border);
   font: inherit;
   font-size: 12px;
   font-weight: 700;
+  line-height: 1;
+}
+.player-header .player-speed-btn.active {
+  background: var(--accent);
+  color: #fff;
 }
 .speed-list { display: flex; flex-direction: column; gap: 8px; }
 .speed-option {
