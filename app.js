@@ -12903,12 +12903,17 @@ function seekMeasureRecordText() {
     // page under an `<h2>` reading "Om Min Radio" -- two titles for one card.
     // The header keeps the real title (beside the close button, WS134's rule)
     // and the body's `<h2>` is gone, so the build line starts the content.
-    article.appendChild(el('div', { class: 'sheet-header' },
-      el('div', { class: 'sheet-title', text: 'Om Min Radio' }),
-      el('button', {
-        class: 'sheet-close', type: 'button', 'aria-label': 'Stäng', text: '✕',
-        onclick: close,
-      })));
+    // ---- WS151 (owner, 2026-12-10): THE INFO CARD GETS THE SETTINGS HEADER ----
+    // OWNER: "the info card header part needs the remake to the modern standard
+    // we gave the settings card too." Same two rows: controls at the top, the
+    // title beneath at the full card width, close at the card's 20px inset.
+    article.appendChild(el('div', { class: 'sheet-header sheet-header-stacked' },
+      el('div', { class: 'sheet-header-actions' },
+        el('button', {
+          class: 'sheet-close', type: 'button', 'aria-label': 'Stäng', text: '✕',
+          onclick: close,
+        })),
+      el('div', { class: 'sheet-title', text: 'Om Min Radio' })));
     const body = el('div', { class: 'card-body' });
     article.appendChild(body);
     overlay.appendChild(article);

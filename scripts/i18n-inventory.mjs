@@ -67,6 +67,10 @@ export function collectCopy(source) {
       const value = m[1];
       if (!value.trim()) continue;
       if (!/[A-Za-zÅÄÖåäö]/.test(value)) continue;  // "20", "4" — numbers, not copy
+      // A bare lower-case token with no space is a STATE value ('ekot', 'today',
+      // 'waiting'), not copy the reader sees — the broad line slot finds those
+      // inside arrays too.
+      if (/^[a-z]+$/.test(value)) continue;
       const rest = s.slice(m.index + m[0].length);
       const glued = /^\s*\+/.test(rest);
       (glued ? fragments : complete).add(value);
