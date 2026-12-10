@@ -503,7 +503,10 @@ test('snapshot: listener accounting is present, per type, add and remove', () =>
   // scope, counted with its own metaDiagCountAdd call. RESTATED per §7b: the
   // requirement (every audioEl add site is counted) is unchanged; the count
   // moves 9 → 10 because a new site legitimately exists.
-  assert.equal(addSites, 10, 'expected 10 audioEl.addEventListener source sites');
+  // WS165: one deliberate addition — re-applying the playback rate when a
+  // source loads. The check's job is that the count is EXACT, so a stray
+  // listener still cannot hide; a new one must be counted here on purpose.
+  assert.equal(addSites, 11, 'expected 11 audioEl.addEventListener source sites');
   assert.ok(countCalls >= addSites,
     'every audioEl.addEventListener site must have a matching metaDiagCountAdd call');
   // The surplus must be exactly the $player gesture registrations (one call

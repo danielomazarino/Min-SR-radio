@@ -9650,16 +9650,37 @@ function seekMeasureRecordText() {
   let playbackSpeed = loadSpeed();
   /** Live audio has no speed: a broadcast at 1.1x is not a rebroadcast. */
   function applyPlaybackSpeed() {
-    // WS162: never throw from here. This runs inside the player's `play`
-    // listener, and an exception there is thrown while the app is starting a
-    // track — the owner reported that tapping a podcast then did nothing. A
-    // speed is a nicety; starting the audio is not.
+    // WS165 (owner, 2026-12-10): "changing speed does not change speed."
+    // Two reasons a single assignment was not enough:
+    //   * `defaultPlaybackRate` is what the element falls back to when a new
+    //     source is loaded, and only `playbackRate` was set;
+    //   * `audioEl.src` is empty while a source is being swapped in, so the
+    //     early return skipped the very moment the rate is lost.
+    // Never throws: this runs inside the player's listeners, and a speed is a
+    // nicety while starting the audio is not.
     try {
-      if (!audioEl || !audioEl.src) return;
-      audioEl.playbackRate = state.current && state.current.kind === 'live' ? 1 : playbackSpeed;
+      if (!audioEl) return;
+      const want = state.current && state.current.kind === 'live' ? 1 : playbackSpeed;
+      audioEl.defaultPlaybackRate = want;
+      audioEl.playbackRate = want;
     } catch { /* speed is optional; playback is not */ }
   }
   const speedLabel = (v) => `${String(v).replace('.', ',')}×`;
+
+  // The rig can read what the element actually holds; without it "it does not
+  // change speed" is unfalsifiable from outside.
+  window.__srSpeed = () => ({
+    want: playbackSpeed,
+    rate: audioEl ? audioEl.playbackRate : null,
+    defaultRate: audioEl ? audioEl.defaultPlaybackRate : null,
+    kind: state.current ? state.current.kind : null,
+  });
+
+  // A source load resets the rate on some browsers, so it is re-applied there
+  // too. Registered ONCE at module scope, and counted like every other site —
+  // the suite requires each one to carry its own metaDiagCountAdd.
+  metaDiagCountAdd('loadedmetadata');
+  audioEl.addEventListener('loadedmetadata', applyPlaybackSpeed);
 
   function openSpeedSheet() {
     openContextCard({
