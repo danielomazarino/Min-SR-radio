@@ -9667,6 +9667,22 @@ function seekMeasureRecordText() {
   }
   const speedLabel = (v) => `${String(v).replace('.', ',')}×`;
 
+  /**
+   * WS166 (owner, 2026-12-10): "the button update to the new speed doesn't
+   * work." The label is written when the player is built, and choosing a rate
+   * did not rebuild it — so the audio changed and the button kept saying 1x.
+   * This repaints the ONE node instead of re-rendering the player, which would
+   * close the expanded panel and interrupt what is on screen.
+   */
+  function paintSpeedButton() {
+    const btn = document.querySelector('.player-speed-btn');
+    if (!btn) return;
+    const label = speedLabel(playbackSpeed);
+    btn.textContent = label;
+    btn.setAttribute('aria-label', `Uppspelningshastighet: ${label}`);
+    btn.classList.toggle('active', playbackSpeed !== 1);
+  }
+
   // The rig can read what the element actually holds; without it "it does not
   // change speed" is unfalsifiable from outside.
   window.__srSpeed = () => ({
@@ -9699,6 +9715,7 @@ function seekMeasureRecordText() {
               playbackSpeed = rate;
               saveSpeed(rate);
               applyPlaybackSpeed();
+              paintSpeedButton();
               close();
             },
           }));
