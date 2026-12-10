@@ -54,7 +54,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '36e0627';
+  const APP_BUILD = '1774437';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -16178,6 +16178,31 @@ function seekMeasureRecordText() {
     if (state.current) renderPlayer();
   }
 
+  /**
+   * WS152: scroll the SETTINGS SHEET so `node` sits at the top (under the sticky
+   * bands) or in the middle.
+   *
+   * `scrollIntoView` was used first and the owner reported it did not go where
+   * asked. Cause: the header is sticky, so scrolling the node into view can park
+   * it UNDERNEATH the band; and a section at the end of the sheet cannot reach
+   * the top at all, so the request silently clamps. Doing the arithmetic here
+   * makes both facts explicit: subtract the band, then clamp to what the sheet
+   * can actually scroll.
+   */
+  function scrollSheetTo(node, where) {
+    if (!node) return;
+    const sheet = node.closest('.sheet');
+    if (!sheet) return;
+    const header = sheet.querySelector('.sheet-header');
+    const bandH = header ? header.getBoundingClientRect().height : 0;
+    const top = node.getBoundingClientRect().top - sheet.getBoundingClientRect().top + sheet.scrollTop;
+    const max = sheet.scrollHeight - sheet.clientHeight;
+    const target = where === 'top'
+      ? Math.min(Math.max(0, top - bandH), max)
+      : Math.min(Math.max(0, top - (sheet.clientHeight - node.getBoundingClientRect().height) / 2), max);
+    sheet.scrollTo({ top: target, behavior: 'smooth' });
+  }
+
   function openSheet({ initialTab, onDone }) {
     let tab = initialTab || 'channels';
     const favs = loadFavorites();
@@ -16851,11 +16876,12 @@ function seekMeasureRecordText() {
       'aria-label': 'Sök bland favoriter', title: 'Sök bland favoriter',
       html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>',
       onclick: () => {
-        // OWNER (2026-12-09): "the new icons should scroll the page up, but
-        // search should not preselect the search box." Scroll only: focusing
-        // raised the keyboard and put the box in its selected state before the
-        // owner had typed anything.
-        if (searchInput) searchInput.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        // OWNER (2026-12-10): "both doesn't scroll to the positions i asked
+        // for." `scrollIntoView` on a child of the sheet was unreliable once the
+        // header became STICKY — the browser scrolls the box into view, then the
+        // sticky band covers it again. This scrolls the sheet itself and parks
+        // the box BELOW the band, by the band's measured height.
+        scrollSheetTo(searchInput, 'center');
       },
     });
     // OWNER (2026-12-09): "finally make the sorting icon into the star icon for
@@ -16867,15 +16893,16 @@ function seekMeasureRecordText() {
       'aria-label': 'Valda favoriter', title: 'Valda favoriter',
       html: STAR_SVG,
       onclick: () => {
-        // "the sorting of app home screen icons": the drag-to-reorder list in
-        // "Valda favoriter", at the bottom of the sheet.
-        //
-        // MEASURED: `block: 'start'` cannot work here. The section is the LAST
-        // content, so the sheet's maximum scroll (338px at 390px wide) still
-        // leaves its top 366px down the viewport with the rows cut off. `'end'`
-        // lands at 304px and brings all three rows fully on screen, which is
-        // what the button is for.
-        selectedSection.scrollIntoView({ block: 'end', behavior: 'smooth' });
+        // OWNER (2026-12-10): "especially the star needs a change so valda
+        // favoriter is seen." The target is the section's HEADING: `'end'` put
+        // the rows on screen with the heading above the viewport, and `'start'`
+        // cannot reach it because the section is the last content. This parks
+        // the heading just under the sticky band, clamped to the sheet's maximum
+        // scroll, so "Valda favoriter" is always the first thing read.
+        const heading = selectedSection.querySelector('.section-title')
+          || selectedSection.querySelector('.card-title-block')
+          || selectedSection;
+        scrollSheetTo(heading, 'top');
       },
     });
     // TWO ROWS, not one: with four 32px controls the title had 200px and wrapped
