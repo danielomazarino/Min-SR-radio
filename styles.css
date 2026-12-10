@@ -1461,6 +1461,7 @@ body.player-gesture-lock {
    side keeps the alignment while leaving every other pair of items spaced by
    the shared token -- no pixel literal is introduced. */
 .player-header .player-header-spacer { margin-right: calc(-1 * var(--player-gap)); }
+
 /* ---- WS14: chevron + close return to the header, RIGHT-grouped ----
    The owner (2026-09-27) asked for the minimised bar's arrangement: both
    buttons on the same line as the channel and programme title, after the
@@ -5215,3 +5216,30 @@ body.player-gesture-lock {
   height: var(--card-min-h, auto);
   min-height: var(--card-min-h, 0px);
 }
+
+/* ---- WS161 (owner, 2026-12-10): the playback-speed button and its sheet ----
+ * Same round family as the sleep button beside it, sized for a two-character
+ * label ("1×"), so the two read as one row of controls. */
+.player-speed-btn {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+.speed-list { display: flex; flex-direction: column; gap: 8px; }
+.speed-option {
+  min-height: 44px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.speed-option.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.speed-option:active { opacity: 0.7; }

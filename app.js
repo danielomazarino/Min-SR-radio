@@ -6518,6 +6518,10 @@ import {
       diagLog(`audio-${ev} src=${(audioEl.currentSrc || audioEl.src || 'none').slice(-50)} t=${audioEl.currentTime?.toFixed(1)}`);
       if (ev === 'play') {
         armPlaybackWatchdog();
+        // WS161: the rate lives on the audio element and the element is reused
+        // across tracks, so it is re-applied on every start — through the
+        // listener that already exists, so no new one is registered.
+        applyPlaybackSpeed();
       } else if (ev === 'pause' || ev === 'ended') {
         clearPlaybackWatchdog();
       }
@@ -9631,6 +9635,52 @@ function seekMeasureRecordText() {
   metaDiagCountAdd('seeked');
   audioEl.addEventListener('seeked', audioEl._srSeekedUpd);
 
+  // ---- WS161 (owner, 2026-12-10): playback speed for non-live audio ----
+  // "for non-live playing add a round button that makes a playing speed selector
+  // pop up. 0,8 to 1,2 i 0,1 intervals."
+  const SPEED_RATES = [0.8, 0.9, 1, 1.1, 1.2];
+  const SPEED_KEY = 'minradio.speed.v1';
+  function loadSpeed() {
+    const v = Number(localStorage.getItem(SPEED_KEY));
+    return SPEED_RATES.includes(v) ? v : 1;
+  }
+  function saveSpeed(v) {
+    try { localStorage.setItem(SPEED_KEY, String(v)); } catch { /* private mode */ }
+  }
+  let playbackSpeed = loadSpeed();
+  /** Live audio has no speed: a broadcast at 1.1x is not a rebroadcast. */
+  function applyPlaybackSpeed() {
+    if (!audioEl || !audioEl.src) return;
+    audioEl.playbackRate = state.current && state.current.kind === 'live' ? 1 : playbackSpeed;
+  }
+  const speedLabel = (v) => `${String(v).replace('.', ',')}×`;
+
+  function openSpeedSheet() {
+    openContextCard({
+      title: 'Uppspelningshastighet',
+      subtitle: 'Gäller poddar och inspelade program',
+      compact: true,
+      buildBody: (body, close) => {
+        const list = el('div', { class: 'speed-list' });
+        for (const rate of SPEED_RATES) {
+          list.appendChild(el('button', {
+            class: `speed-option${rate === playbackSpeed ? ' active' : ''}`,
+            type: 'button',
+            'aria-pressed': String(rate === playbackSpeed),
+            text: speedLabel(rate),
+            onclick: () => {
+              playbackSpeed = rate;
+              saveSpeed(rate);
+              applyPlaybackSpeed();
+              close();
+            },
+          }));
+        }
+        body.appendChild(list);
+      },
+    });
+  }
+
   function renderPlayer() {
     const cur = state.current;
     if (!cur) return;
@@ -11079,6 +11129,15 @@ function seekMeasureRecordText() {
     // silently stops programme titles and song lines painting — with green
     // tests. Keep them as two separate elements: merging the title and
     // programme into one text node would break paintProgramTitle entirely.
+    const speedBtn = live ? null : el('button', {
+      class: 'player-btn player-speed-btn',
+      type: 'button',
+      'aria-label': `Uppspelningshastighet: ${speedLabel(playbackSpeed)}`,
+      title: 'Uppspelningshastighet',
+      text: speedLabel(playbackSpeed),
+      onclick: () => openSpeedSheet(),
+    });
+
     const headerSpacer = el('div', { class: 'player-header-spacer', 'aria-hidden': 'true' });
     // ---- WS14: chevron + close, right-grouped, on the header row ----
     // Order is the minimised bar's: text, then chevron, then close. The
@@ -11261,6 +11320,7 @@ function seekMeasureRecordText() {
 
     const headerLine = el('div', { class: 'player-header' },
       sleepBtn,
+      speedBtn,
       headerSpacer,
       titleBtn,
       quality,
@@ -12823,6 +12883,7 @@ function seekMeasureRecordText() {
         // WS159 (owner, 2026-12-10): the English workstream was the big change of
         // the day before and was missing from this card. Newest first.
         'Engelska: appens texter, datum och knappar finns nu på engelska — byt språk med EN/SV-knappen i kugghjulet.',
+        'Uppspelningshastighet för poddar och inspelade program: 0,8 till 1,2 — knappen bredvid viloläget.',
         'Tryck på bilden i spelaren för att visa den i fullskärm — det gäller även en flash med bild.',
         'Inställningskortet har korten funktioner i sidhuvudet: sök, dina favoriter och språk, och en kort introduktion.',
         'Sparade avsnitt: bokmärk ett avsnitt och hitta det igen under PODDAR.',

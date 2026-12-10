@@ -444,3 +444,11 @@ Object.assign(COPY_EN, {
   'November 2026': 'November 2026',
   'Oktober 2026': 'October 2026',
 });
+
+// ---- WS161 (owner, 2026-12-10): playback speed ----
+Object.assign(COPY_EN, {
+  'Uppspelningshastighet': 'Playback speed',
+  'Uppspelningshastighet för poddar och inspelade program: 0,8 till 1,2 — knappen bredvid viloläget.':
+    'Playback speed for podcasts and recorded programmes: 0,8 to 1,2 — the button beside the sleep timer.',
+  'Gäller poddar och inspelade program': 'Applies to podcasts and recorded programmes',
+});
