@@ -54,7 +54,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '8f4d97c';
+  const APP_BUILD = 'ced05e9';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -9650,8 +9650,14 @@ function seekMeasureRecordText() {
   let playbackSpeed = loadSpeed();
   /** Live audio has no speed: a broadcast at 1.1x is not a rebroadcast. */
   function applyPlaybackSpeed() {
-    if (!audioEl || !audioEl.src) return;
-    audioEl.playbackRate = state.current && state.current.kind === 'live' ? 1 : playbackSpeed;
+    // WS162: never throw from here. This runs inside the player's `play`
+    // listener, and an exception there is thrown while the app is starting a
+    // track — the owner reported that tapping a podcast then did nothing. A
+    // speed is a nicety; starting the audio is not.
+    try {
+      if (!audioEl || !audioEl.src) return;
+      audioEl.playbackRate = state.current && state.current.kind === 'live' ? 1 : playbackSpeed;
+    } catch { /* speed is optional; playback is not */ }
   }
   const speedLabel = (v) => `${String(v).replace('.', ',')}×`;
 
