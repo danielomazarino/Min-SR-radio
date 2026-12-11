@@ -966,7 +966,7 @@ a:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- header action row (Info + Spara) — same look as tabs ---------- */
+/* ---------- action row (the Tests button, last under TEKNISKT) ---------- */
 .sheet-actions {
   display: flex;
   gap: 8px;
@@ -989,12 +989,6 @@ a:focus-visible {
 }
 
 .sheet-action-info { color: var(--text-secondary); }
-
-.sheet-save {
-  background: var(--accent);
-  color: #fff;
-}
-.sheet-save:disabled { opacity: 0.4; }
 
 /* ---------- in-app about overlay ---------- */
 .about-version { font-size: 13.5px; color: var(--text-secondary); margin-bottom: 18px; }
@@ -3876,8 +3870,8 @@ body.player-gesture-lock {
  *
  * MEASURED: `.sheet-grab-zone` is 33 px and already had `touch-action: none`.
  * `.sheet-header` (32 px) and `.sheet-actions` (44 px) -- the row holding the
- * Tests and Spara buttons -- computed to `manipulation`, so the UA could claim a
- * drag there as a scroll. 33 px was the entire reliable target.
+ * Tests button -- computed to `manipulation`, so the UA could claim a drag
+ * there as a scroll. 33 px was the entire reliable target.
  *
  * `touch-action: none` on the two missing bands is what makes the binding
  * reliable on iOS; the JS binding alone is not enough, and neither is this

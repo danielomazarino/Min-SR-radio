@@ -12950,6 +12950,9 @@ function seekMeasureRecordText() {
     {
       month: 'December 2026',
       items: [
+        // WS169 (owner, 2026-12-11): the Save button is retired and the
+        // diagnostics moved to the end of the card, so the card says so.
+        'Inställningarna sparas direkt när du trycker — Spara-knappen är borta och diagnostiken ligger sist under Tekniskt.',
         // WS159 (owner, 2026-12-10): the English workstream was the big change of
         // the day before and was missing from this card. Newest first.
         'Engelska: appens texter, datum och knappar finns nu på engelska — byt språk med EN/SV-knappen i kugghjulet.',
@@ -16329,7 +16332,6 @@ function seekMeasureRecordText() {
     // (WS44c).
     let searchQuery = '';
     let searchInput;
-    let doneBtn;
 
     function updateCounter() {
       // Counts BOTH providers. The external list is separate storage, so
@@ -16348,19 +16350,6 @@ function seekMeasureRecordText() {
       counter.textContent = tab === 'channels'
         ? tr(`Kanaler (${n} valda)`)
         : tr(`Poddar (${n} valda)`);
-    }
-
-    function doneBtnState() {
-      // WS69: Bauer favourites count too -- a user whose only pick is a Bauer
-      // channel must be able to save, exactly like the external-podcast case
-      // this function was already fixed for.
-      const total = picks.channels.length + picks.podcasts.length
-        + loadExternalPodcasts().length
-        + loadBauerFavorites().length
-        + loadIntlFavorites().length;
-      doneBtn.disabled = total === 0;
-      doneBtn.textContent = tr('Spara');
-      doneBtn.title = total === 0 ? 'Välj minst en kanal eller podd först' : '';
     }
 
     function togglePick(kind, id) {
@@ -16384,8 +16373,7 @@ function seekMeasureRecordText() {
             );
           }
           updateCounter();
-          doneBtnState();
-          renderList();
+              renderList();
           rebuildSelected();
           return;
         }
@@ -16399,8 +16387,7 @@ function seekMeasureRecordText() {
             );
           }
           updateCounter();
-          doneBtnState();
-          renderList();
+              renderList();
           rebuildSelected();
           return;
         }
@@ -16420,8 +16407,7 @@ function seekMeasureRecordText() {
           );
         }
         updateCounter();
-        doneBtnState();
-        renderList();
+          renderList();
         rebuildSelected();
         return;
       }
@@ -16437,14 +16423,12 @@ function seekMeasureRecordText() {
       }
       saveFavorites({ channels: picks.channels, podcasts: picks.podcasts });
       updateCounter();
-      doneBtnState();
       renderList();
       rebuildSelected();
     }
 
     function renderList() {
       updateCounter();
-      doneBtnState();
       listWrap.textContent = '';
       const all = items[tab];
       if (!loaded[tab]) {
@@ -16820,9 +16804,6 @@ function seekMeasureRecordText() {
       searchTimer = setTimeout(() => loadItems(kind, q), 300);
     });
 
-    doneBtn = el('button', { class: 'sheet-action sheet-save', type: 'button', text: 'Spara',
-      onclick: () => { closeSheet(); onDone?.(); } });
-
     // News count setting (4–20, step 2) — its own section with a header
     const newsCount = loadNewsCount();
     const newsRange = el('input', {
@@ -17020,27 +17001,6 @@ function seekMeasureRecordText() {
     // page does and where the sorting lives, above the controls it introduces.
     sheet.appendChild(el('p', { class: 'sheet-intro',
       text: 'Här väljer du vilka kanaler och poddar som visas på hemskärmen, antal nyheter och nyhetskälla. Ordningen ändrar du i Valda favoriter.' }));
-    sheet.appendChild(el('div', { class: 'sheet-actions' },
-      // E4 (2026-10-03): the button now opens the TESTS page, and the label
-      // says so. The owner's brief: "the diagnostics part should stay on the
-      // current info page and the label of the button change from Info to
-      // Tests."
-      //
-      // Read that requirement carefully, because it is narrower than it looks.
-      // It does NOT mean the diagnostics should become unreachable: the readout
-      // stays exactly where it is, inside this same panel. What changes is that
-      // the button is no longer the way to reach the USER-FACING explanation --
-      // that content is now on the home screen's help page -- so a button
-      // labelled "Info" that opens a timing readout is a LABEL THAT LIES, and a
-      // reader who trusts it opens the wrong thing. "Tests" is what the page
-      // actually is.
-      el('button', {
-        class: 'sheet-action sheet-action-info', type: 'button',
-        onclick: openAbout,
-        'aria-label': 'Tester och tidsdiagnostik',
-        text: 'Tests',
-      }),
-      doneBtn));
     // ---- WS153 (owner, 2026-12-10): "add the missing header to flashes
     // settings for both languages". The two flash settings (how many, and which
     // sources) started straight at their own sub-headings, so nothing named the
@@ -17125,8 +17085,7 @@ function seekMeasureRecordText() {
           );
         }
         updateCounter();
-        doneBtnState();
-        renderList();
+          renderList();
         rebuildSelected();
         showUndoToast(`Borttaget: ${removed.name}`, () => {
           restoreFavoriteRow(removed, before);
@@ -17149,8 +17108,7 @@ function seekMeasureRecordText() {
             );
           }
           updateCounter();
-          doneBtnState();
-          renderList();
+              renderList();
           rebuildSelected();
         });
       };
@@ -17617,6 +17575,39 @@ function seekMeasureRecordText() {
     sheet.appendChild(searchInput);
     sheet.appendChild(listWrap);
     sheet.appendChild(selectedSection);
+    // ---- WS169 (owner, 2026-12-11) --------------------------------------
+    // "can we put the test diagnostic button last on the card under a
+    // technical section header? and remove the Save button and make all
+    // selects made on the card be saved instantly instead of?"
+    //
+    // Two consequences, stated so they do not get "improved" back:
+    //   * Every setting in this sheet writes to storage the moment it is
+    //     touched -- favourites (saveFavorites/toggle*), flash sources
+    //     (saveNewsSelection), flash count (saveNewsCount). Nothing was ever
+    //     held in a draft, so Spara only closed the sheet and asked the home
+    //     screen to re-read what was already stored. Closing does that now,
+    //     on every close path (×, swipe, overlay tap, the language switch),
+    //     which is why the button had nothing left to do.
+    //   * The diagnostics are not a setting, so they no longer sit beside one.
+    //     They are last, under their own heading, where a reader who wants the
+    //     timing readout looks for it and a reader who does not is never
+    //     invited to press it.
+    sheet.appendChild(el('h3', { class: 'section-title', text: 'Tekniskt' }));
+    sheet.appendChild(el('div', { class: 'setting-section' },
+      el('div', { class: 'sheet-actions' },
+        // E4 (2026-10-03): the button opens the TESTS page, and the label says
+        // so. It does NOT mean the diagnostics became unreachable: the readout
+        // stays inside this same panel. What changed is that the button no
+        // longer reaches the USER-FACING explanation (that content is on the
+        // home screen's help page), so a button labelled "Info" that opens a
+        // timing readout would be a LABEL THAT LIES. "Tests" is what the page
+        // actually is.
+        el('button', {
+          class: 'sheet-action sheet-action-info', type: 'button',
+          onclick: openAbout,
+          'aria-label': 'Tester och tidsdiagnostik',
+          text: 'Tests',
+        }))));
     overlay.appendChild(sheet);
     mountTopLevelSurface(overlay); // no page scroll behind the sheet
 

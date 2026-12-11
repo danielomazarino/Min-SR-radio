@@ -645,24 +645,36 @@ test('the reorder buttons swap across the provider boundary', () => {
 //     was external could not save. Both counters counted the SR arrays only.
 // ---------------------------------------------------------------------------
 
-test('the sheet counters and the save button include external picks', () => {
+// SUPERSEDED 2026-12-11 (WS169, owner): "remove the Save button and make all
+// selects made on the card be saved instantly". There is no Spara to disable,
+// so the property that matters changed shape and is asserted STRONGER: an
+// external pick must be counted in the counter AND written to its store the
+// moment the row is tapped. Before, a pick could sit in the sheet until Spara
+// was pressed; now nothing is ever left waiting for a button.
+test('every pick, external included, is counted and stored the moment it is tapped', () => {
   const src = stripComments(APP_JS);
-  const counter = region('function updateCounter', 'function doneBtnState', src);
+  const counter = region('function updateCounter', 'function togglePick', src);
   assert.match(counter,
     /\+ \(tab === 'podcasts' \? loadExternalPodcasts\(\)\.length : 0\)/,
     'the counter must count external picks, or it reports 0 while a row is '
     + 'selected');
 
-  const doneBtn = region('function doneBtnState', 'function togglePick', src);
-  assert.match(doneBtn, /\+ loadExternalPodcasts\(\)\.length/,
-    'Spara must be enabled when the only pick is an external podcast -- '
-    + 'otherwise the pick cannot be saved at all');
+  const toggle = region('function togglePick', 'function renderList', src);
+  assert.match(toggle, /toggleExternalPodcast\(/,
+    'an external pick must be written to its own store as it is tapped');
+  assert.match(toggle, /saveFavorites\(\{ channels: picks\.channels, podcasts: picks\.podcasts \}\)/,
+    'an SR pick must be written as it is tapped -- with no Save button there is '
+    + 'nothing else to persist it');
+  // And the button is gone, so it cannot come back silently beside them.
+  const sheet = region('function openSheet', 'overlay.appendChild', APP_JS);
+  assert.doesNotMatch(sheet, /sheet-save|doneBtn/,
+    'the Save button is retired: closing the sheet applies what is already stored');
 });
 
 test('the sheet counts only pods for the podcasts tab, not channels', () => {
   // Guards against the counter being "fixed" by adding the external length
   // unconditionally, which would inflate the Kanaler count.
-  const counter = stripComments(region('function updateCounter', 'function doneBtnState', APP_JS));
+  const counter = stripComments(region('function updateCounter', 'function togglePick', APP_JS));
   assert.doesNotMatch(counter, /loadExternalPodcasts\(\)\.length : 0\) \+/,
     'the external length must be added once, not to both branches');
   assert.match(counter, /tab === 'channels'/, 'the channels branch must be unchanged');
@@ -1414,7 +1426,7 @@ test('WS44c: clearing the search cannot strand the sheet on loading skeletons', 
   // nothing scheduled to replace it, and the sheet showed five permanent grey
   // bars instead of the prompt.
   const inputHandler = stripComments(region(
-    "searchInput.addEventListener('input'", 'doneBtn = el(', APP_JS));
+    "searchInput.addEventListener('input'", 'const newsRange = el(', APP_JS));
   const clearBranch = inputHandler.slice(
     inputHandler.indexOf('if (!q) {'),
     inputHandler.indexOf('searchTimer = setTimeout'));
@@ -1443,7 +1455,7 @@ test('WS44c: a stale external row cannot be labelled a result for a new query', 
   // extracted from the declaration and BOTH call sites are then required to use
   // it -- a check a literal-`podcasts` assertion could never make.
   const inputHandler = stripComments(region(
-    "searchInput.addEventListener('input'", 'doneBtn = el(', APP_JS));
+    "searchInput.addEventListener('input'", 'const newsRange = el(', APP_JS));
   // The IDENTIFIER is what has to be reused, not the value: the declaration
   // reads `const kind = tab;`, so capturing the right-hand side would yield
   // "tab" and the assertions below would then look for `items[tab]` -- which is

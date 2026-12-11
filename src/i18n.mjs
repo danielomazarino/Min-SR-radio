@@ -224,7 +224,6 @@ export const COPY_EN = {
   'Programinformation': 'Programme information',
   'Programmet ligger utanför spolbart område (3 timmar).':
     'The programme is outside the seekable window (3 hours).',
-  'Spara': 'Save',
   'Sparade avsnitt': 'Saved episodes',
   'Spela': 'Play',
   'Spelare': 'Player',
@@ -254,6 +253,9 @@ export const COPY_EN = {
   'Testa ny tidsberäkning': 'Test the new time calculation',
   'Tester och tidsdiagnostik': 'Tests and time diagnostics',
   'Tests': 'Tests',
+  'Tekniskt': 'Technical',
+  'Inställningarna sparas direkt när du trycker — Spara-knappen är borta och diagnostiken ligger sist under Tekniskt.':
+    'Settings are saved the moment you tap — the Save button is gone and the diagnostics sit last under Technical.',
   'Till föregående programs start': 'To the start of the previous programme',
   'Till nästa programs start': 'To the start of the next programme',
   'Tillbaka': 'Back',
