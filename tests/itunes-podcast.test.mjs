@@ -3544,7 +3544,14 @@ test('E3: exactly one writer marks a track as news', () => {
   // (both the tap and the autoplay path use it), so the marker is asserted
   // there. The property -- exactly one writer among the playback paths, at
   // the point where "came from Nyheter" is knowable -- is unchanged.
-  assert.match(APP_JS, /function playNewsTrack\([\s\S]{0,1600}isNewsBroadcast: true/,
+  // SUPERSEDED 2026-12-11 (WS170): the previous form allowed the marker only
+  // within 1600 characters of the function name, so adding the article lead to
+  // the same object literal pushed the marker past the budget and the guard went
+  // red against correct code. A character budget measures distance, not
+  // ownership. The property is restated STRONGER: the marker must appear inside
+  // playNewsTrack's own extracted body.
+  const handoff = stripComments(grab('playNewsTrack'));
+  assert.match(handoff, /isNewsBroadcast:\s*true/,
     'the marker must be written where "came from Nyheter" is still knowable');
   assert.match(APP_JS, /playNewsTrack\(item\)/,
     'playNews must route through the single news handoff');

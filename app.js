@@ -10181,7 +10181,7 @@ function seekMeasureRecordText() {
           : info.description;
         const btn = el('button', {
           class: 'expand-desc-btn', type: 'button',
-          'aria-label': 'Visa programinformation',
+          'aria-label': info.isNews ? tr('Visa nyheten') : tr('Visa programinformation'),
         }, el('div', { class: 'expand-desc', text }));
         btn.addEventListener('click', () => { openNowPlayingInfoCard(); });
         // The text column of the row renderSongView just built. Falling back
@@ -12019,6 +12019,19 @@ function seekMeasureRecordText() {
       audioUrl: item.audioUrl,
       duration: item.duration,
       artwork: item.imageUrl,
+      // WS170 (owner, 2026-12-11): "like for podcasts and radiochannels add
+      // info text that opens for flashes the info card under the title in the
+      // flash player."
+      //
+      // A podcast gets its description from its play path and a live channel
+      // from its schedule entry; a flash had neither, so the player's preview
+      // block never mounted. The feed ALREADY carries the article's lead
+      // paragraphs (`lead`, parsed by textToParagraphs) — that is the same text
+      // the article card shows, so the preview and the card cannot disagree.
+      // `newsItem` rides along so the tap opens the ARTICLE card: a news
+      // broadcast has no episode info card to open.
+      description: (Array.isArray(item.lead) && item.lead[0]) || null,
+      newsItem: item,
       // E3: this is the ONLY place that marks a track as a news broadcast, and
       // isNewsBroadcast() is the only reader. Written here because this is the
       // last moment at which "came from the Nyheter list" is still knowable --
@@ -15496,6 +15509,10 @@ function seekMeasureRecordText() {
         title: cur.title || '',
         programName: cur.subtitle || cur.programName || '',
         description: cur.description || null,
+        // WS170: a flash is an episode with no episode card — its description
+        // comes from the article lead and its card is the article reader.
+        isNews: cur.isNewsBroadcast === true,
+        newsItem: cur.newsItem || null,
         // WS88: false — an episode's description IS about the episode.
         descriptionIsProgramme: false,
         publishDateUtc: null,
@@ -15599,6 +15616,15 @@ function seekMeasureRecordText() {
     const info = resolveNowPlayingInfo();
     if (!info) {
       showToast('Ingen programinformation hittades just nu.');
+      return;
+    }
+    // WS170: a flash's information IS its article. Opening the episode-info
+    // card for one would show a card with no description, no share icon and a
+    // save button the app deliberately refuses for news (WS133), so the preview
+    // opens the same article card the flash row's info button opens (WS129) —
+    // one gesture, one card, whichever surface started it.
+    if (info.isNews && info.newsItem) {
+      openArticle(info.newsItem);
       return;
     }
     // WS88: same labelling as the panel preview — when a song is playing,
@@ -16279,7 +16305,7 @@ function seekMeasureRecordText() {
       infoBtn.setAttribute('title', tr('Om Min Radio'));
     }
     const editBtn = document.getElementById('edit-btn');
-    if (editBtn) editBtn.setAttribute('aria-label', tr('Info och anpassningar'));
+    if (editBtn) editBtn.setAttribute('aria-label', tr('Inställningar'));
   }
 
   function switchLanguage(next) {
@@ -16700,7 +16726,7 @@ function seekMeasureRecordText() {
     // from DOM). Users could only close via swipe or overlay tap.
 
     function setTitle() {
-      title.textContent = tr('Info och anpassningar');
+      title.textContent = tr('Inställningar');
     }
 
     const tabChannels = el('button', { class: 'tab', type: 'button', text: 'Kanaler',
