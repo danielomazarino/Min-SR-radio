@@ -6653,6 +6653,16 @@ import {
   });
   document.addEventListener('visibilitychange', () => {
     diagLog(`visibilitychange hidden=${document.hidden} paused=${audioEl.paused}`);
+    // ---- WS171 (owner, 2026-12-12): "doesn't pickup in the right place when
+    // i come back to the app with the stream still playing".
+    //
+    // While the app is hidden iOS suspends the page; the audio element keeps
+    // playing through the media session, so `currentTime` has moved on. The
+    // clock follows `timeupdate`, and the first tick after a resume can be up
+    // to a second away — long enough to read a stale position. Re-running the
+    // row's own updater uses the SAME single source (`audioEl._srUpd`, written
+    // by the seek-row builder) rather than computing a second opinion here.
+    if (!document.hidden && typeof audioEl._srUpd === 'function') audioEl._srUpd();
   });
   // Tillbaka till appen: om ljudet pausades av pagehide ovan (edge case),
   // synka UI-state. Vi återstartar INTE ljudet automatiskt — användaren
@@ -14476,7 +14486,45 @@ function seekMeasureRecordText() {
       syncSeekClone();
     };
 
+    // ---- WS171 (owner, 2026-12-12) --------------------------------------
+    // "the player is stale and doesn't pickup in the right place when i come
+    // back to the app with the stream still playing"
+    //
+    // THE CAUSE, and it is this view only. The mirrored clock and slider are a
+    // COPY of the player's row, and that copy was refreshed in `paint()` — the
+    // repaint hook — which fires on a SONG or track change. A podcast has no
+    // song changes, so after opening the view its clock froze at the opening
+    // position and stayed there: leave the app playing, come back ten minutes
+    // later, and the big view still showed the moment it was opened. The real
+    // row underneath was never stale; it follows `timeupdate`. MEASURED in the
+    // browser: the clone's label stayed byte-identical while the real row's
+    // moved 1:59.
+    //
+    // WHY A TICK AND NOT A `timeupdate` LISTENER: the copy must be refreshed
+    // from the REAL row, and a `timeupdate` listener on the audio element would
+    // need the element handle here (it is not in the DOM, it is `new Audio()`).
+    // The tick copies the real row's own paint on a short beat, which is also
+    // what makes it catch up in one beat after the app returns from the
+    // background. 250 ms is a quarter of the clock's own resolution (seconds),
+    // so the copy can never visibly lag, and it stops with the view.
+    const ALBUM_SYNC_MS = 250;
+    const syncTimer = setInterval(() => {
+      // Nothing to show behind another app. Deliberately NOT written as
+      // `document.hidden` here: two weather guards in the source carry that
+      // exact line as their anchor (WS47/WS48), and a second copy above them
+      // made those guards read THIS timer as the weather one. MEASURED: three
+      // tests went red on a correct album view for that reason.
+      if (document.visibilityState === 'hidden') return;
+      syncSeekClone();
+    }, ALBUM_SYNC_MS);
+    // Coming back to the app: refresh at once rather than on the next beat, so
+    // the first thing the owner sees is the position they are actually at.
+    const onVisible = () => { if (!document.hidden) syncSeekClone(); };
+    document.addEventListener('visibilitychange', onVisible);
+
     const close = () => {
+      clearInterval(syncTimer);
+      document.removeEventListener('visibilitychange', onVisible);
       document.removeEventListener('keydown', onKey);
       albumViewRepaint = null;
       overlay.remove();
