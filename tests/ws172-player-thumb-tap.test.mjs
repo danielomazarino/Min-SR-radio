@@ -32,13 +32,16 @@ function body(name) {
 
 const render = body('renderPlayer');
 
-test('the row cover opens the album view when there is artwork to look at', () => {
-  // Locate the row cover's construction, not the mini-bar's (two elements share
-  // the class). The row one is the plain `el('div'` form followed by the img
-  // fallback used only when `thumbOpenable` is true.
-  const at = render.indexOf('const thumbOpenable');
-  assert.ok(at > -1, 'the row cover must be built behind an artwork check');
-  const block = render.slice(at, at + 1400);
+// SUPERSEDED 2026-12-12 (WS173, owner): "can we make the full player open from
+// all places also when no artwork is present". This file used to assert that the
+// row cover was a control ONLY when artwork existed, and that the ♪ box stayed
+// hidden and inert. The owner asked for the opposite, so the property is
+// restated to the stronger one: EVERY row cover is a control, and the view it
+// opens handles the missing picture itself.
+test('the row cover opens the album view, with or without artwork', () => {
+  const at = render.indexOf('// WS173: ALWAYS a control');
+  assert.ok(at > -1, 'the row cover must be built as an unconditional control');
+  const block = render.slice(at, at + 1200);
   assert.match(block, /onclick: \(\) => openAlbumView\(\)/,
     'a tap on the row cover must open the full view — the same function the '
     + 'bigger cover uses, not a second implementation');
@@ -49,12 +52,13 @@ test('the row cover opens the album view when there is artwork to look at', () =
     'the control must say what it does');
 });
 
-test('the placeholder stays inert and hidden from assistive tech', () => {
-  const at = render.indexOf('const thumbOpenable');
-  const block = render.slice(at, at + 1400);
-  assert.match(block, /: \{ 'aria-hidden': 'true' \}/,
-    'with no artwork the box is the ♪ placeholder: hidden, and not a button '
-    + 'that opens nothing');
+test('the ♪ box is a control too — the view opens without a picture', () => {
+  const at = render.indexOf('// WS173: ALWAYS a control');
+  const block = render.slice(at, at + 1200);
+  assert.doesNotMatch(block, /aria-hidden/,
+    'the ♪ box is a way in now, so it must not be hidden from assistive tech');
+  assert.match(block, /player-thumb-letter/,
+    'and it still renders its letter when there is no image');
 });
 
 test('the full view itself is unchanged by this workstream', () => {

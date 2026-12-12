@@ -9892,20 +9892,20 @@ function seekMeasureRecordText() {
     // worse than no button. The accessible name says what the tap does, which
     // is why `aria-hidden` leaves this element — a hidden element must not be
     // the only way to reach a surface.
-    const thumbOpenable = Boolean(cur.artwork);
+    // WS173: ALWAYS a control. The view opens for a track with no picture now,
+    // so the ♪ box is a way in rather than a dead end — measured before this:
+    // tapping it did nothing, and the panel's grey note had the same dead wire.
     const thumb = el('div', {
-      class: `player-thumb${thumbOpenable ? ' player-thumb-tap' : ''}`,
-      ...(thumbOpenable ? {
-        role: 'button',
-        tabindex: '0',
-        'aria-label': `Visa stor bild: ${cur.title || ''}`,
-        onclick: () => openAlbumView(),
-        onkeydown: (e) => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAlbumView(); }
-        },
-      } : { 'aria-hidden': 'true' }),
+      class: 'player-thumb player-thumb-tap',
+      role: 'button',
+      tabindex: '0',
+      'aria-label': `Visa stor bild: ${cur.title || ''}`,
+      onclick: () => openAlbumView(),
+      onkeydown: (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAlbumView(); }
+      },
     },
-      thumbOpenable
+      cur.artwork
         ? el('img', { src: cur.artwork, alt: '' })
         : el('span', { class: 'player-thumb-letter', text: (cur.title || '?').slice(0, 1) }));
 
@@ -14275,14 +14275,24 @@ function seekMeasureRecordText() {
       return { src: songCover, title: song.title, artist: song.artist || '' };
     }
     // Either no song, or a song whose cover has not resolved (yet). Fall back to
-    // the channel / podcast image, which is always there, and label it with the
-    // programme -- never with the song, because the picture is not the song's.
-    if (!cur.artwork) return null;
+    // the channel / podcast image, which is almost always there, and label it
+    // with the programme -- never with the song, because the picture is not the
+    // song's.
     const title = isEpisode ? (cur.title || '') : (cur._srProgramTitle || cur.title || '');
     const artist = isEpisode
       ? (cur.subtitle || cur.programName || '')
       : (cur._srProgramTitle && cur.title && cur._srProgramTitle !== cur.title ? cur.title : '');
-    return { src: cur.artwork, title, artist };
+    // ---- WS173 (owner, 2026-12-12): NO PICTURE IS NOT "NO ANSWER" ------
+    // "can we make the full player open from all places also when no artwork is
+    // present". This used to return null when there was no image at all, and
+    // `openAlbumView()` refused to open on null — so the grey ♪ box in the
+    // panel, which has called openAlbumView() since WS106, was a wire that
+    // could never fire, and a channel with no image had no way in.
+    //
+    // The answer now always names the moment (title/artist) and says honestly
+    // whether it has a picture: `src: null` means the view draws its own
+    // placeholder box, not a blown-up ♪ image.
+    return { src: cur.artwork || null, title, artist };
   }
 
   /**
@@ -14322,8 +14332,9 @@ function seekMeasureRecordText() {
     // second overlay and leave the first one's keydown listener attached.
     if (albumViewRepaint) return;
     const first = resolveAlbumViewContent();
-    // No image, no view. A placeholder blown up to 334px is worse than nothing.
-    if (!first || !first.src) return;
+    // WS173: only "no track at all" refuses. An image is no longer required —
+    // the view draws its own placeholder box for a track that has none.
+    if (!first) return;
 
     const overlay = el('div', { class: 'album-view', role: 'dialog', 'aria-modal': 'true',
       'aria-label': first.title || 'Album' });
@@ -14331,7 +14342,16 @@ function seekMeasureRecordText() {
       class: 'album-view-close', type: 'button', 'aria-label': 'Stäng',
       html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
     });
-    const img = el('img', { class: 'album-view-art', src: first.src, alt: '' });
+    // WS173: a BOX that holds either the picture or the note. It used to be the
+    // <img> itself, which could not exist without a picture; the box is what
+    // makes an artwork-less track possible. The picture is appended on the first
+    // paint that has one, and a track that never has one shows the ♪ instead of
+    // an empty 334px square.
+    const artBox = el('div', { class: 'album-view-art' });
+    const artImg = el('img', { class: 'album-view-img', alt: '' });
+    if (first.src) artImg.setAttribute('src', first.src);
+    const artNote = el('span', { class: 'album-view-note', 'aria-hidden': 'true', text: '♪' });
+    if (first.src) artBox.appendChild(artImg); else artBox.appendChild(artNote);
     const titleEl = el('div', { class: 'album-view-title', text: first.title || '' });
     const artistEl = el('div', { class: 'album-view-artist', text: first.artist || '' });
     const meta = el('div', { class: 'album-view-meta' }, titleEl, artistEl);
@@ -14354,7 +14374,7 @@ function seekMeasureRecordText() {
     // nodes are replaced, so a clone made once would point at detached buttons.
     const controlsHost = el('div', { class: 'album-view-controls' });
     overlay.appendChild(closeBtn);
-    overlay.appendChild(img);
+    overlay.appendChild(artBox);
     overlay.appendChild(meta);
     overlay.appendChild(controlsHost);
 
@@ -14489,19 +14509,27 @@ function seekMeasureRecordText() {
       //
       // The view is only closed by the user (✕, backdrop, Escape). A surface
       // that dismisses itself is a surface you cannot trust to stay open.
-      if (!now || !now.src) {
+      if (!now) {
         // Still rebuild the mirror: the transport may have changed even when
         // the picture has not.
         mirrorControls();
         return;
       }
-      // Only touch the DOM when something actually changed. `paint` runs on
-      // every repaint, and rewriting `src` with the same value would restart
-      // the image load and flicker.
-      if (img.getAttribute('src') !== now.src) img.setAttribute('src', now.src);
+      // WS173: the WORDS always follow the moment, whether or not there is a
+      // picture — a track change to an artwork-less programme used to leave the
+      // previous title on screen because this returned before the text write.
       if (titleEl.textContent !== (now.title || '')) titleEl.textContent = now.title || '';
       if (artistEl.textContent !== (now.artist || '')) artistEl.textContent = now.artist || '';
       overlay.setAttribute('aria-label', now.title || 'Album');
+      // The picture: show the new one when it arrives (re-writing the same `src`
+      // would restart the image load and flicker); keep the last one through a
+      // gap (WS105); show the ♪ only when this view has never had a picture.
+      if (now.src) {
+        if (artImg.getAttribute('src') !== now.src) artImg.setAttribute('src', now.src);
+        if (!artImg.isConnected) { artBox.textContent = ''; artBox.appendChild(artImg); }
+      } else if (!artImg.getAttribute('src') && !artNote.isConnected) {
+        artBox.appendChild(artNote);
+      }
       // The lower part is rebuilt on every paint, because `renderPlayer()` may
       // have replaced the real nodes since the last one.
       mirrorControls();

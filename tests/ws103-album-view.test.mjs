@@ -120,7 +120,7 @@ test('WS103 2: the album view has THREE ways out, and the artwork is not one', (
     'the artwork must not close the view -- tapping the cover is what opened it');
 });
 
-test('WS103 3 (RESTATED WS104): no image, no view', () => {
+test('WS103 3 (RESTATED WS104, WS173): no image is no longer no view', () => {
   // THE FAILURE THIS CATCHES: a placeholder blown up to 334px, which is worse
   // than nothing.
   //
@@ -136,8 +136,25 @@ test('WS103 3 (RESTATED WS104): no image, no view', () => {
   const body = fnDecl('openAlbumView');
   assert.ok(/const first = resolveAlbumViewContent\(\)/.test(body),
     'the view must ask the resolver what to show, not receive a snapshot');
-  assert.ok(/if \(!first \|\| !first\.src\) return;/.test(body),
-    'the album view must refuse to open without an image');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-12, WS173 ---------------
+  // WHAT IT USED TO SAY: "the album view must refuse to open without an image".
+  //
+  // WHY IT CHANGED: the owner asked for the opposite — "can we make the full
+  // player open from all places also when no artwork is present". The refusal
+  // made the grey ♪ box in the panel a dead wire (it has called openAlbumView()
+  // since WS106) and left a channel with no image with no way into the view.
+  //
+  // THE PROPERTY THE OLD RULE PROTECTED IS KEPT, and stronger: a track with no
+  // picture must NOT produce a blown-up image. The view draws its own box and a
+  // ♪ note, so nothing is scaled up, and it still refuses only when there is no
+  // track at all.
+  assert.ok(/if \(!first\) return;/.test(body),
+    'only "no track at all" may refuse the view now');
+  assert.ok(!/!first\.src/.test(body),
+    'the image must not be a precondition any more — that is the refusal the '
+    + 'owner asked to remove');
+  assert.match(body, /album-view-note/,
+    'a track with no picture must get the view\'s own note, not an empty square');
   // ---- RESTATED AGAIN (AGENTS.md 7b), owner 2026-12-05, WS105 ----------
   // WHAT IT USED TO SAY: "if the image goes away while the view is open, it
   // must close rather than leave a stale cover under a new title."
@@ -346,10 +363,15 @@ test('WS105 2: the fallback labels the channel image with the PROGRAMME, never t
   // face -- and it is the one way this fallback could be worse than closing.
   const body = fnDecl('resolveAlbumViewContent');
   // The fallback return must be built from `cur`, not from `song`.
-  const fallback = body.slice(body.indexOf('if (!cur.artwork) return null;'));
+  // WS173: the branch no longer begins with a null return, so the slice starts
+  // at the fallback's own comment-anchored title lines — the first statement
+  // after the song branch's closing brace.
+  const fallbackAt = body.indexOf('const title = isEpisode');
+  assert.notEqual(fallbackAt, -1, 'the fallback branch must exist');
+  const fallback = body.slice(fallbackAt);
   assert.ok(fallback.length > 0, 'the fallback branch must exist');
-  assert.ok(/src: cur\.artwork/.test(fallback),
-    'the fallback picture must be the channel / podcast image');
+  assert.match(fallback.slice(fallback.indexOf('const title =')), /src: cur\.artwork \|\| null/,
+    'the fallback picture must be the channel / podcast image, or none');
   // NOT a literal `title: song.title` check. A first version of this guard
   // asserted exactly that string, and the mutation `title: (song && song.title)
   // || title` sailed through it -- a guard that names one spelling of a mistake
@@ -358,7 +380,7 @@ test('WS105 2: the fallback labels the channel image with the PROGRAMME, never t
   assert.ok(!/\bsong\b/.test(fallback),
     'the fallback must not consult the song at all -- the picture is the '
     + 'channel\'s, so every word beside it must come from the channel too');
-  assert.ok(/cur\.title/.test(fallback),
+  assert.match(fallback.slice(fallback.indexOf('const title =')), /cur\.(title|_srProgramTitle)/,
     'the fallback must label the channel image with the programme / podcast name');
 });
 
@@ -374,7 +396,13 @@ test('WS105 3: a gap in the data does not close the view', () => {
   assert.ok(!/close\(\);/.test(paint),
     'the paint must never close the view -- only the user closes it');
   // It must still do the useful work when there is nothing new to draw.
-  assert.ok(/if \(!now \|\| !now\.src\) \{[\s\S]*?mirrorControls\(\);[\s\S]*?return;/.test(paint),
-    'a paint with no picture must still rebuild the mirror and return, so the '
-    + 'transport stays live while the artwork catches up');
+  // It must still do the useful work when there is nothing new to draw.
+  assert.ok(/if \(!now\) \{[\s\S]*?mirrorControls\(\);[\s\S]*?return;/.test(paint),
+    'a paint with no track must still rebuild the mirror and return');
+  // WS173: and a track that HAS no picture must keep whatever was last drawn
+  // rather than blanking the box — the ♪ note appears only for a view that has
+  // never had a picture at all.
+  assert.match(paint, /else if \(!artImg\.getAttribute\('src'\) && !artNote\.isConnected\)/,
+    'the note may only appear before any picture has arrived; a gap keeps the '
+    + 'last picture, which is the WS105 rule');
 });
