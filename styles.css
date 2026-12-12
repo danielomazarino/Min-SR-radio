@@ -1667,6 +1667,14 @@ body.player-gesture-lock {
   justify-content: center;
 }
 .player-thumb img { width: 100%; height: 100%; object-fit: cover; }
+/* ---- WS172 (owner, 2026-12-12): the row's small cover opens the album view,
+ * the same way the bigger cover in the expanded panel does. It gets the same
+ * affordance the tappable cover already uses (`zoom-in`), and a focus ring,
+ * because it is now a real control in the accessibility tree. No magnifier
+ * badge here, deliberately: at 48px a badge would cover a third of the picture
+ * the owner is trying to look at. */
+.player-thumb-tap { cursor: zoom-in; }
+.player-thumb-tap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .player-thumb-letter { color: var(--accent); font-weight: 700; font-size: 18px; }
 
 .player-meta {

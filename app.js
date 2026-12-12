@@ -9875,8 +9875,37 @@ function seekMeasureRecordText() {
     }
     $player.onclick = null;
 
-    const thumb = el('div', { class: 'player-thumb', 'aria-hidden': 'true' },
-      cur.artwork
+    // ---- WS172 (owner, 2026-12-12) --------------------------------------
+    // "check if the is any functionality connected to the smaller image attached
+    // in the player. if not make it open the full player ... just a new ability
+    // to open it from the small images"
+    //
+    // MEASURED before this change: the row's cover was a plain DIV with
+    // `aria-hidden="true"`, no role and no handler — tapping it did nothing at
+    // all. The bigger cover inside the expanded panel has opened the album view
+    // since WS103; this is the same action on the same picture in its small
+    // form, wired to the SAME `openAlbumView()` (no second implementation, and
+    // the view itself is untouched).
+    //
+    // It becomes a control only when there is artwork to look at: with no
+    // image the box is the ♪ placeholder, and a button that opens nothing is
+    // worse than no button. The accessible name says what the tap does, which
+    // is why `aria-hidden` leaves this element — a hidden element must not be
+    // the only way to reach a surface.
+    const thumbOpenable = Boolean(cur.artwork);
+    const thumb = el('div', {
+      class: `player-thumb${thumbOpenable ? ' player-thumb-tap' : ''}`,
+      ...(thumbOpenable ? {
+        role: 'button',
+        tabindex: '0',
+        'aria-label': `Visa stor bild: ${cur.title || ''}`,
+        onclick: () => openAlbumView(),
+        onkeydown: (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAlbumView(); }
+        },
+      } : { 'aria-hidden': 'true' }),
+    },
+      thumbOpenable
         ? el('img', { src: cur.artwork, alt: '' })
         : el('span', { class: 'player-thumb-letter', text: (cur.title || '?').slice(0, 1) }));
 
