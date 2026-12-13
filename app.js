@@ -12779,7 +12779,153 @@ function seekMeasureRecordText() {
     // ----- Channels & Podcasts: same look as before — two sections with one
     // row of icons. The row scrolls continuously (icon by icon, native
     // momentum scroll) and stops at the last icon — no placeholder slots.
-    function buildIconSection(kind, title, catalogue) {
+    /**
+   * WS178 (owner, 2026-12-13): "longpress on the headers kanaler and poddar make
+   * the icons wiggle like they do on ios ... then build so that the user can
+   * reorganise the sort order from the home screen directly and make sure that
+   * it syncs with the settings order".
+   *
+   * ONE writer for the order, whatever surface produced it. The settings sheet
+   * already reorders through `persist()`; this is the same work, moved here so
+   * the two cannot drift: each provider store keeps its own members in the
+   * relative order the drag produced, and the interleaving lives in the ONE
+   * order key both surfaces read (channelRowOrder / podcastRowOrder).
+   */
+  function persistHomeRowOrder(kind, order) {
+    if (kind === 'podcasts') {
+      const extList = loadExternalPodcasts();
+      const extIds = new Set(extList.map((p) => p.id));
+      const favs = loadFavorites();
+      const known = new Set(favs.podcasts);
+      // External ids must never be written into the SR array (favoritesFromRaw
+      // drops non-numbers, so the drag would silently undo on the next load).
+      favs.podcasts = order.filter((id) => !extIds.has(id) && known.has(id));
+      saveFavorites(favs);
+      saveExternalPodcasts(order
+        .filter((id) => extIds.has(id))
+        .map((id) => extList.find((p) => p.id === id))
+        .filter(Boolean));
+      persistPodcastRowOrder(order);
+      return;
+    }
+    const favs = loadFavorites();
+    const known = new Set(favs.channels);
+    favs.channels = order.filter((id) => known.has(id));
+    saveFavorites(favs);
+    const bauerList = loadBauerFavorites();
+    const bauerIds = new Set(bauerList.map((p) => p.id));
+    saveBauerFavorites(order.filter((id) => bauerIds.has(id))
+      .map((id) => bauerList.find((p) => p.id === id)).filter(Boolean));
+    const intlList = loadIntlFavorites();
+    const intlIds = new Set(intlList.map((p) => p.id));
+    saveIntlFavorites(order.filter((id) => intlIds.has(id))
+      .map((id) => intlList.find((p) => p.id === id)).filter(Boolean));
+    persistChannelRowOrder(order);
+  }
+
+  // One reorder session at a time, across both rows.
+  let homeReorderEnd = null;
+
+  /**
+   * The wiggle mode. Long-press on the section header arms it; the icons jiggle,
+   * a Klar button appears, dragging moves an icon, and letting go writes the
+   * order. A tap on an icon does NOT play while in this mode, and a long-press
+   * does not open a card -- the row is a rearrangement surface until Klar.
+   */
+  function startHomeReorder(kind, sec, scroller) {
+    if (homeReorderEnd) return;
+    sec.classList.add('reordering');
+    const icons = () => [...scroller.querySelectorAll('.stream-icon')];
+    icons().forEach((i) => i.classList.add('wiggle'));
+
+    // WS178: A SHIELD, not new handlers on the icons. While the row is being
+    // rearranged the icons must not play and must not open their cards, and the
+    // cheapest way to guarantee that is to put a transparent layer over the row:
+    // every pointer lands on the shield, so the icons' own gestures simply never
+    // fire. (Adding a guard INSIDE the icon's onclick was wrong — that handler is
+    // extracted and executed by the suite with a fixed argument list, and it does
+    // not have `sec` in scope; MEASURED as two red tests against correct code.)
+    const shield = el('div', { class: 'reorder-shield', 'aria-hidden': 'true' });
+    scroller.appendChild(shield);
+
+    const done = el('button', {
+      class: 'reorder-done', type: 'button', text: 'Klar',
+      'aria-label': 'Klar med att flytta ikonerna',
+      onclick: () => finish(),
+    });
+    sec.appendChild(done);
+
+    let dragEl = null;
+    const idOf = (node) => {
+      const key = String(node.dataset.streamKey || '');
+      const n = Number(key.split(':')[1]);
+      return Number.isInteger(n) ? n : null;
+    };
+    // The icon under the finger, ignoring the shield that is taking the events.
+    const iconAt = (x, y) => (document.elementsFromPoint(x, y) || [])
+      .map((elm) => (elm.classList && elm.classList.contains('stream-icon') ? elm : null))
+      .find(Boolean) || null;
+    const move = (x) => {
+      if (!dragEl) return;
+      const rest = icons().filter((i) => i !== dragEl);
+      const after = rest.find((i) => {
+        const r = i.getBoundingClientRect();
+        return x < r.left + r.width / 2;
+      });
+      if (after) scroller.insertBefore(dragEl, after);
+      else scroller.insertBefore(dragEl, shield);   // last, but before the shield
+    };
+    const onDown = (e) => {
+      const icon = iconAt(e.clientX, e.clientY);
+      if (!icon) return;
+      dragEl = icon;
+      icon.classList.add('dragging');
+      e.preventDefault();
+    };
+    const onMove = (e) => {
+      if (!dragEl) return;
+      e.preventDefault();
+      move(e.clientX);
+    };
+    const onUp = () => {
+      if (!dragEl) return;
+      dragEl.classList.remove('dragging');
+      dragEl = null;
+      const order = icons().map(idOf).filter((n) => n !== null);
+      persistHomeRowOrder(kind, order);
+      showToast('Ordning sparad');
+    };
+    shield.addEventListener('pointerdown', onDown);
+    shield.addEventListener('pointermove', onMove, { passive: false });
+    shield.addEventListener('pointerup', onUp);
+    shield.addEventListener('pointercancel', onUp);
+
+    const finish = () => {
+      shield.removeEventListener('pointerdown', onDown);
+      shield.removeEventListener('pointermove', onMove);
+      shield.removeEventListener('pointerup', onUp);
+      shield.removeEventListener('pointercancel', onUp);
+      shield.remove();
+      icons().forEach((i) => i.classList.remove('wiggle', 'dragging'));
+      sec.classList.remove('reordering');
+      done.remove();
+      document.removeEventListener('pointerdown', onDocDown, true);
+      document.removeEventListener('keydown', onKey);
+      homeReorderEnd = null;
+    };
+    // Wiggling is an iOS idiom, so the escape hatches match it: a press outside
+    // the row, or Escape, also ends the mode.
+    const onDocDown = (e) => { if (!sec.contains(e.target)) finish(); };
+    const onKey = (e) => { if (e.key === 'Escape') finish(); };
+    // Deferred: this very press is still being dispatched.
+    setTimeout(() => {
+      document.addEventListener('pointerdown', onDocDown, true);
+      document.addEventListener('keydown', onKey);
+    }, 0);
+    homeReorderEnd = finish;
+  }
+
+  function buildIconSection(kind, title, catalogue) {
       const isPod = kind === 'podcasts';
       // External favourites live in the SAME row, under the SAME header. No
       // new section, no new heading: the owner chose one list.
@@ -12803,6 +12949,10 @@ function seekMeasureRecordText() {
         'aria-label': title,
       }, heading);
       const scroller = el('div', { class: 'icon-scroller', role: 'list' });
+      // WS178: long-press the heading to rearrange the row. Bound to the HEADING
+      // (not the icons) so the existing tap-to-play and long-press-to-open-card
+      // gestures on the icons keep their meanings until the mode is armed.
+      addLongPress(heading, () => startHomeReorder(kind, sec, scroller));
 
       if (!list.length) {
         scroller.appendChild(el('div', { class: 'icon-empty', 'aria-hidden': 'true' }));
@@ -13149,6 +13299,8 @@ function seekMeasureRecordText() {
     {
       month: 'December 2026',
       items: [
+        // WS178 (owner, 2026-12-13): rearrange the home icons in place.
+        'Långtryck på rubriken KANALER eller PODDAR för att flytta ikonerna direkt på hemskärmen — ordningen gäller även i Inställningar.',
         // WS169 (owner, 2026-12-11): the Save button is retired and the
         // diagnostics moved to the end of the card, so the card says so.
         'Inställningarna sparas direkt när du trycker — Spara-knappen är borta och diagnostiken ligger sist under Tekniskt.',
