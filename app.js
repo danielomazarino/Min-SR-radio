@@ -710,6 +710,43 @@ import {
   }
 
   let podcastCache = null;
+
+  /**
+   * WS175 (owner, 2026-12-13): "why all programs are not possible to save".
+   *
+   * The app's catalogue is `program.haspod = true`, i.e. only the programmes SR
+   * publishes a podcast feed for. Andliga sånger is a programme WITH episodes
+   * but no podcast entry, so it is not in that catalogue: it could not be found
+   * in the settings search, and — the part that matters more — a favourite
+   * pointing at it could never be DRAWN, because the home row resolves its
+   * icons against this catalogue. Saving it would have looked like nothing
+   * happened.
+   *
+   * So the missing ids are fetched by id. `/programs/<id>` answers for any
+   * programme; `/programs/index?...&ids=` does NOT filter (measured: it
+   * returned the first page, P4 Jämtland, for ids=2447), so it is not used.
+   * Bounded, sequential and failure-tolerant: a missing programme must never
+   * block the home screen.
+   */
+  async function fetchProgrammesByIds(ids) {
+    const out = [];
+    for (const id of ids.slice(0, 8)) {
+      try {
+        const data = await apiFetch(`${SR_API}/programs/${id}?format=json`);
+        const p = data?.program;
+        if (!p || typeof p.id !== 'number' || typeof p.name !== 'string') continue;
+        out.push({
+          id: p.id,
+          name: safeStr(p.name, 120),
+          description: safeStr(p.description, 200),
+          image: sizedImage(p.programimage, 'api-default-square'),
+          siteurl: safeStr(p.programurl, 300) || null,
+        });
+      } catch { /* one programme, not the page */ }
+    }
+    return out;
+  }
+
   async function fetchPodcasts() {
     // Full catalogue (haspod=true), cached in memory. SR's server-side name
     // filter is broken (returns unrelated programs), so search is client-side.
@@ -1635,6 +1672,58 @@ import {
    * remove by ID, and the toggle form would re-add an unknown id rather than
    * fail. Removing by id is idempotent and provider-explicit.
    */
+  /**
+   * WS175 (owner, 2026-12-13): "check howcome the star marking is not working
+   * for Andliga sånger, and why all programs are not possible to save".
+   *
+   * MEASURED: the card's star could only REMOVE. Its handler began with
+   * `if (!isFav()) return;`, so an outline star on a programme that was not
+   * already a favourite did nothing at all — there was no way to save a
+   * programme from its own card, for any provider. Adding existed only in the
+   * settings sheet, which is not the place the owner was looking.
+   *
+   * This is the missing branch, and it writes to the SAME stores the sheet
+   * writes, provider-explicit like removeFavoriteRow beside it: an SR id goes
+   * into the SR arrays, a Bauer or international station into its own key, an
+   * external podcast into the external list. One writer per store.
+   */
+  function addFavoriteRow(kind, item, provider) {
+    if (provider === 'itunes') {
+      if (loadExternalPodcasts().some((p) => p.id === item.id)) return true;
+      return toggleExternalPodcast(item);   // returns true when it was added
+    }
+    if (provider === 'bauer') {
+      if (loadBauerFavorites().some((p) => p.id === item.id)) return true;
+      toggleBauerFavorite(item);
+      return loadBauerFavorites().some((p) => p.id === item.id);
+    }
+    if (provider === 'intl') {
+      if (loadIntlFavorites().some((p) => p.id === item.id)) return true;
+      toggleIntlFavorite(item);
+      return loadIntlFavorites().some((p) => p.id === item.id);
+    }
+    const favs = loadFavorites();
+    if (favs[kind].includes(item.id)) return true;
+    if (favs[kind].length >= HARD_CAP) {
+      showToast('Du kan inte välja fler. Ta bort en först.');
+      return false;
+    }
+    favs[kind].push(item.id);
+    saveFavorites(favs);
+    // Lock the new row in at the END of the order key, exactly as the settings
+    // sheet does, so the icon appears last on the home row and stays there.
+    if (kind === 'podcasts') {
+      persistPodcastRowOrder(
+        podcastRowOrder(loadFavorites().podcasts, loadExternalPodcasts())
+      );
+    } else {
+      persistChannelRowOrder(
+        channelRowOrder(loadFavorites().channels, loadBauerFavorites(), loadIntlFavorites())
+      );
+    }
+    return true;
+  }
+
   function removeFavoriteRow(kind, id, name) {
     // ---- WS69: a Bauer channel removes from the Bauer store. ----
     //
@@ -15461,15 +15550,25 @@ function seekMeasureRecordText() {
       'aria-label': isFav() ? `Ta bort ${item.name} från favoriter` : `Lägg till ${item.name} i favoriter`,
       html: STAR_SVG,
       onclick: () => {
-        if (!isFav()) return; // not favourited here: nothing to remove
-        removeRow();
+        // WS175: the star TOGGLES now. It used to begin with `if (!isFav())
+        // return;`, so an outline star did nothing and a programme could not
+        // be saved from its own card at all.
+        let ok = true;
+        if (isFav()) removeRow();
+        else ok = addFavoriteRow(kind, item, provider);
+        if (!ok) return;                       // the cap refused it; it said why
         const fav = isFav();
         btn.classList.toggle('active', fav);
         btn.setAttribute('aria-pressed', String(fav));
         btn.setAttribute('aria-label', fav
-          ? `Lägg till ${item.name} i favoriter`
-          : `Ta bort ${item.name} från favoriter`);
-        showToast(`Borttaget: ${item.name}`);
+          ? `Ta bort ${item.name} från favoriter`
+          : `Lägg till ${item.name} i favoriter`);
+        showToast(fav ? `Sparat: ${item.name}` : `Borttaget: ${item.name}`);
+        // The home row behind the card must show the change as soon as the card
+        // closes. A card close does not re-render the home screen, so without
+        // this a saved programme would be missing from the icons until the next
+        // launch -- the same "saved but not visible" shape as the sheet's.
+        renderHome();
       },
     });
     return btn;
@@ -19684,6 +19783,26 @@ function seekMeasureRecordText() {
     const results = await Promise.allSettled([channelsP, podcastsP, newsP]);
     if (results[0].status === 'fulfilled') state.channels = results[0].value;
     if (results[1].status === 'fulfilled') state.podcasts = results[1].value;
+    // WS175: a saved programme that SR does not publish as a podcast is not in
+    // that catalogue. Fetch it by id, or its icon could never be drawn and a
+    // save would look like nothing happened.
+    if (state.podcasts.length) {
+      const known = new Set(state.podcasts.map((p) => p.id));
+      const missing = loadFavorites().podcasts.filter((id) => !known.has(id));
+      if (missing.length) {
+        const extra = await fetchProgrammesByIds(missing);
+        const stillMissing = missing.length - extra.length;
+        if (extra.length) state.podcasts = [...state.podcasts, ...extra];
+        if (stillMissing > 0) {
+          // Honest: the ids that answered nowhere are dropped from the saved
+          // list rather than left to linger invisibly forever.
+          const found = new Set([...known, ...extra.map((p) => p.id)]);
+          const favs = loadFavorites();
+          const kept = favs.podcasts.filter((id) => found.has(id));
+          if (kept.length !== favs.podcasts.length) saveFavorites({ ...favs, podcasts: kept });
+        }
+      }
+    }
     if (results[2].status === 'fulfilled') state.news = results[2].value;
 
     const failed = results.filter((r) => r.status === 'rejected').length;

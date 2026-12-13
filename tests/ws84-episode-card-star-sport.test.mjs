@@ -100,7 +100,14 @@ function makeWorld() {
     ${grab('saveChannelOrder').replace(/^  /gm, '')}
     ${grab('channelRowOrder').replace(/^  /gm, '')}
     ${grab('persistChannelRowOrder').replace(/^  /gm, '')}
+    ${grab('toggleExternalPodcast').replace(/^  /gm, '')}
+    ${grab('toggleBauerFavorite').replace(/^  /gm, '')}
+    ${grab('toggleIntlFavorite').replace(/^  /gm, '')}
+    ${grab('addFavoriteRow').replace(/^  /gm, '')}
     ${grab('removeFavoriteRow').replace(/^  /gm, '')}
+    // WS175: the star re-renders the home row after a change. The harness has no
+    // DOM for the home screen, so the call is recorded instead.
+    const renderHome = () => { deps.onRenderHome(); };
     ${grab('loadPodcastOrder').replace(/^  /gm, '')}
     ${grab('savePodcastOrder').replace(/^  /gm, '')}
     ${grab('podcastRowOrder').replace(/^  /gm, '')}
@@ -116,12 +123,18 @@ function makeWorld() {
       return node;
     };
     return { loadNewsSelection, saveNewsSelection, newsSelectionLabel, loadFavorites, saveFavorites,
-      loadExternalPodcasts, saveExternalPodcasts, removeFavoriteRow,
+      loadExternalPodcasts, saveExternalPodcasts, removeFavoriteRow, addFavoriteRow,
       podcastRowOrder, persistPodcastRowOrder, buildFavStarButton, addStarToHeader,
       raw: (k) => localStorage.getItem(k) };
   `);
-  const world = factory({ localStorage: localStorageStub, showToast: (m) => toasts.push(m), makeNodeStub });
-  return { storage, toasts, ...world };
+  const homeRenders = [];
+  const world = factory({
+    localStorage: localStorageStub,
+    showToast: (m) => toasts.push(m),
+    onRenderHome: () => homeRenders.push(Date.now()),
+    makeNodeStub,
+  });
+  return { storage, toasts, homeRenders, ...world };
 }
 
 // A minimal DOM node stub for the star button. el() assigns node._attrs =
@@ -333,9 +346,22 @@ test('WS84: the star is filled when the podcast is an SR favourite and clicking 
   assert.ok(!btn._classes.has('active'), 'the star unfills after removal');
   assert.equal(btn._attrs['aria-pressed'], 'false');
   assert.ok(w.toasts.some((t) => t.includes('Sommar i P1')), 'the removal is confirmed to the user');
-  // A second click is a no-op (nothing left to remove).
+  // ---- SUPERSEDED 2026-12-13 (WS175, owner) ---------------------------
+  // WHAT IT USED TO SAY: "a second click is a no-op (nothing left to remove)".
+  // OWNER: "check howcome the star marking is not working for Andliga sängor,
+  // and why all programs are not possible to save". The outline star was inert
+  // for every provider, so no programme could be saved from its own card.
+  // Restated to the behaviour the owner asked for, and stronger: the star now
+  // toggles, so the second click must ADD it back into the same store.
   btn._attrs.onclick();
-  assert.deepEqual(w.loadFavorites().podcasts, []);
+  assert.deepEqual(w.loadFavorites().podcasts, [164],
+    'clicking the unfilled star must SAVE the programme again');
+  assert.ok(btn._classes.has('active'), 'and the star fills');
+  assert.equal(btn._attrs['aria-pressed'], 'true');
+  assert.ok(w.toasts.some((t) => t.startsWith('Sparat')), 'saving is confirmed');
+  assert.ok(w.homeRenders.length > 0,
+    'the home row must be re-rendered, or the saved programme is missing from '
+    + 'the icons until the next launch');
 });
 
 test('WS84: the star works for an iTunes podcast against the external store', () => {
@@ -347,15 +373,29 @@ test('WS84: the star works for an iTunes podcast against the external store', ()
   btn._attrs.onclick();
   assert.deepEqual(w.loadExternalPodcasts(), [], 'clicking removes the iTunes favourite');
   assert.ok(!btn._classes.has('active'));
+  // WS175: and it adds it back, against the SAME store — the add path must not
+  // exist for SR only.
+  btn._attrs.onclick();
+  assert.deepEqual(w.loadExternalPodcasts().map((p) => p.id), [700],
+    'clicking the unfilled iTunes star must save the podcast again');
+  assert.ok(btn._classes.has('active'));
 });
 
-test('WS84: a podcast that is NOT favourited shows an unfilled star and clicking does nothing', () => {
+test('WS84 (RESTATED WS175): an unfilled star SAVES the programme', () => {
+  // WHAT IT USED TO SAY: "... and clicking does nothing".
+  // OWNER, 2026-12-13: the star on Andliga sånger did not mark anything, and
+  // no programme could be saved from its card. The inert outline star was the
+  // cause, so the guard is restated to the opposite — and to the stronger
+  // property that the id lands in the RIGHT store, not merely that a click ran.
   const w = makeWorld();
   const btn = w.buildFavStarButton({ id: 999, name: 'Not a favourite' }, 'podcasts', 'sr');
   assert.ok(!btn._classes.has('active'), 'unfilled when not favourited');
   assert.equal(btn._attrs['aria-pressed'], 'false');
   btn._attrs.onclick();
-  assert.deepEqual(w.loadFavorites().podcasts, [], 'clicking an unfilled star must not add anything');
+  assert.deepEqual(w.loadFavorites().podcasts, [999],
+    'clicking an unfilled star must save the programme');
+  assert.ok(btn._classes.has('active'), 'and fill in place, without rebuilding the card');
+  assert.ok(w.toasts.some((t) => t.startsWith('Sparat: Not a favourite')));
 });
 
 test('WS84: star removal writes to the provider store and cleans the order key', () => {
