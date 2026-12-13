@@ -297,6 +297,7 @@ a:focus-visible {
   user-select: none;
   -webkit-touch-callout: none;
 }
+.section-title.armed,
 .section.reordering .section-title {
   /* Hug the WORDS, the way a text selection does, rather than tinting the whole
    * heading band. Selection blue, because that is the mark the owner asked for:

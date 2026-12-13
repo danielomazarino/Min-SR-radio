@@ -13104,6 +13104,13 @@ function seekMeasureRecordText() {
     },
       el('h2', { class: 'section-title', text: newsSelectionLabel(loadNewsSelection()) }),
       el('span', { class: 'news-toggle-chevron', 'aria-hidden': 'true' }));
+    // WS182: long-press the FLASHAR heading to reach its settings directly --
+    // the same gesture the KANALER and PODDAR headings use for their rows. The
+    // tap still folds the list; `addLongPress` swallows exactly that click.
+    addLongPress(newsToggle, () => {
+      markFlashesHeading(true);
+      openSheet({ focusFlashes: true, onDone: boot });
+    });
     newsHeaderRow.appendChild(newsToggle);
     // WS70: the autoplay toggle. Icon-only, no visible text. The icon shows
     // the SELECTED MODE, not whether a queue is currently playing. Same
@@ -16733,9 +16740,25 @@ function seekMeasureRecordText() {
   }
 
   // ---------------- bottom sheet (selection UI) ----------------
+  // WS182 (owner, 2026-12-14): "make longpress on Flashes meny on the home screen
+  // open the settings menu attached ... at long press blue mark the header the
+  // same way as you did for the other two headers and make tapping anywhere
+  // including on the blue header make the flashes menu go away from being
+  // visible".
+  //
+  // The mark lives on the HOME heading element, and is cleared by the one path
+  // that can close the card -- so a tap on the overlay, the Kaler heading or the
+  // × all leave the home screen unmarked. Bound to the element it marks, so a
+  // re-render of the home row cannot leave a stale mark behind: it dies with it.
+  function markFlashesHeading(on) {
+    const mark = $main && $main.querySelector('.news-section .section-title');
+    if (mark) mark.classList.toggle('armed', Boolean(on));
+  }
+
   function closeSheet() {
     $sheetRoot.textContent = '';
     document.body.style.overflow = '';
+    markFlashesHeading(false);
     // Remove the accumulated resize listener from the last openSheet.
     if (window.__srSheetSync) {
       window.removeEventListener('resize', window.__srSheetSync);
@@ -16790,7 +16813,7 @@ function seekMeasureRecordText() {
     sheet.scrollTo({ top: target, behavior: 'smooth' });
   }
 
-  function openSheet({ initialTab, onDone }) {
+  function openSheet({ initialTab, onDone, focusFlashes }) {
     let tab = initialTab || 'channels';
     const favs = loadFavorites();
     const picks = { channels: [...favs.channels], podcasts: [...favs.podcasts] };
@@ -17484,7 +17507,8 @@ function seekMeasureRecordText() {
     // for flashes and not as two different", and "the number of flashes shown
     // should be put under the selections". One group; sources first, then how
     // many are shown.
-    sheet.appendChild(el('h3', { class: 'section-title', text: 'Flashar' }));
+    const flashesHeading = el('h3', { class: 'section-title', text: 'Flashar' });
+    sheet.appendChild(flashesHeading);
     sheet.appendChild(feedSection);
     sheet.appendChild(newsSetting);
 
@@ -18085,6 +18109,26 @@ function seekMeasureRecordText() {
         }))));
     overlay.appendChild(sheet);
     mountTopLevelSurface(overlay); // no page scroll behind the sheet
+    // WS182: opened from the home FLASHAR heading. Land on the flashes group,
+    // with the multi-source list open when that is the active mode -- the
+    // screenshot the owner attached is exactly this state, and it is what the
+    // long-press asked for. `scrollSheetTo` needs a laid-out sheet, so this runs
+    // on the next frame.
+    if (focusFlashes) {
+      markFlashesHeading(true);
+      requestAnimationFrame(() => {
+        if (!feedPanel.hidden) return;              // already open
+        // Through the button's OWN handler, not a third write of the panel's
+        // state: the suite counts `aria-expanded` writes here (WS116), and a
+        // second implementation of "open the panel" is the defect class this
+        // repo keeps paying for.
+        if (multiBtn.getAttribute('aria-pressed') === 'true') multiBtn.click();
+        // 'center', not 'top': MEASURED, 'top' parked the group heading UNDER
+        // the sticky band, so the card opened on "Flashkällor" with its group
+        // title invisible. Centred, the title and the sources are both on screen.
+        scrollSheetTo(flashesHeading, 'center');
+      });
+    }
 
     // BUG 1 FIX (2026-09-22, user lead: "scrolling works first time, fails
     // after"): swipe-to-close was attached to the ENTIRE sheet, so vertical
