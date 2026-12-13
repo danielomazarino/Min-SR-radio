@@ -12828,9 +12828,9 @@ function seekMeasureRecordText() {
 
   /**
    * The wiggle mode. Long-press on the section header arms it; the icons jiggle,
-   * a Klar button appears, dragging moves an icon, and letting go writes the
-   * order. A tap on an icon does NOT play while in this mode, and a long-press
-   * does not open a card -- the row is a rearrangement surface until Klar.
+   * dragging moves an icon, and letting go writes the order. A tap on an icon
+   * does NOT play while in this mode, and a long-press does not open a card --
+   * the row is a rearrangement surface until the owner taps elsewhere.
    */
   function startHomeReorder(kind, sec, scroller) {
     if (homeReorderEnd) return;
@@ -12848,19 +12848,16 @@ function seekMeasureRecordText() {
     const shield = el('div', { class: 'reorder-shield', 'aria-hidden': 'true' });
     scroller.appendChild(shield);
 
-    // WS179 (owner, 2026-12-13): "the Klar button is over the channel icon on
-    // ios27, please fix the position". It used to be absolutely positioned at
-    // the section's top-right, so on the taller status/heading bands of iOS 27 it
-    // landed ON the first row of icons. It now sits in normal flow, in its own
-    // bar between the heading and the row — it takes space instead of covering
-    // what the owner is trying to move.
-    const done = el('button', {
-      class: 'reorder-done', type: 'button', text: 'Klar',
-      'aria-label': 'Klar med att flytta ikonerna',
-      onclick: () => finish(),
-    });
-    const bar = el('div', { class: 'reorder-bar' }, done);
-    sec.insertBefore(bar, scroller);
+    // ---- WS180 (owner, 2026-12-13): NO DONE BUTTON, NO CONFIRMATION ------
+    // "i also realised that the klar buttons are not needed. this as the
+    // rearranged radio channels i did sticked without pushing klar when i
+    // clicked elsewhere in the app. you can also remove the unnecessary pills
+    // that pops when a change of order is done."
+    //
+    // So the mode has no chrome of its own: an outside tap ends it (and the
+    // order is already written when the finger lifts), and nothing confirms it
+    // afterwards. The pill existed because I assumed a mode needs an exit; the
+    // owner's own use showed that tapping elsewhere is the exit.
 
     let dragEl = null;
     const idOf = (node) => {
@@ -12900,7 +12897,6 @@ function seekMeasureRecordText() {
       dragEl = null;
       const order = icons().map(idOf).filter((n) => n !== null);
       persistHomeRowOrder(kind, order);
-      showToast('Ordning sparad');
     };
     shield.addEventListener('pointerdown', onDown);
     shield.addEventListener('pointermove', onMove, { passive: false });
@@ -12915,7 +12911,6 @@ function seekMeasureRecordText() {
       shield.remove();
       icons().forEach((i) => i.classList.remove('wiggle', 'dragging'));
       sec.classList.remove('reordering');
-      bar.remove();
       document.removeEventListener('pointerdown', onDocDown, true);
       document.removeEventListener('keydown', onKey);
       homeReorderEnd = null;

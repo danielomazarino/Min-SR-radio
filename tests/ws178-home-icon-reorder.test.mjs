@@ -32,9 +32,18 @@ test('a long-press on either section heading arms the reorder mode', () => {
   assert.match(build, /addLongPress\(heading, \(\) => startHomeReorder\(kind, sec, scroller\)\)/,
     'the HEADING is the handle — the icons keep their tap-to-play and '
     + 'long-press-to-open-card meanings until the mode is armed');
+  // ---- SUPERSEDED 2026-12-13 (WS180, owner) -------------------------
+  // WHAT IT USED TO SAY: "there must be a way out that is not a hidden gesture"
+  // (asserted by the presence of a Klar button).
+  // OWNER: "i also realised that the klar buttons are not needed. this as the
+  // rearranged radio channels i did sticked without pushing klar when i clicked
+  // elsewhere in the app." The mode now ends on an outside tap, and carries no
+  // chrome of its own — asserted here, the same strength in the other direction.
   const start = body('startHomeReorder');
-  assert.match(start, /class: 'reorder-done'/,
-    'there must be a way out that is not a hidden gesture');
+  assert.doesNotMatch(start, /reorder-done|reorder-bar/,
+    'no done button and no bar: the owner showed the mode does not need one');
+  assert.match(start, /document\.addEventListener\('pointerdown', onDocDown, true\)/,
+    'and an outside tap must end the mode, or the row stays a rearrangement surface');
 });
 
 test('the mode takes the taps, so the icon handlers stay untouched', () => {
@@ -81,24 +90,29 @@ test('the wiggle is the iOS idiom, and it stops when the mode does', () => {
     'the animation must be removed on exit, not left running');
 });
 
-// ---- WS179 (owner, 2026-12-13): "the Klar button is over the channel icon on
-// ios27, please fix the position. also make longpress on Kanaler and poddar blue
-// mark text". Two visual properties, both MEASURED on iOS 27: an absolutely
-// positioned pill landed on the first row, and the native text-selection menu
-// (Copy / Look Up / Translate) covered the icons.
+// ---- WS180 (owner, 2026-12-13): "strange handling of poddar ... you can also
+// remove the unnecessary pills that pops when a change of order is done".
+// MEASURED: iOS ran its own text-selection gesture over the section (blue bands
+// with handles, plus Copy / Look Up / Translate) while the mode was armed, and
+// the confirmation toast fired on every drop.
 
-test('Klar sits in its own row above the icons, never over them', () => {
+test('nothing confirms a reorder: no pill, no toast', () => {
   const start = body('startHomeReorder');
-  assert.match(start, /const bar = el\('div', \{ class: 'reorder-bar' \}, done\);/,
-    'the pill must live in a flow bar');
-  assert.match(start, /sec\.insertBefore\(bar, scroller\)/,
-    'and the bar must take space above the row, not float over it');
-  assert.match(start, /bar\.remove\(\)/,
-    'the bar is removed with the mode');
-  const rule = css.match(/\.reorder-done \{([^}]*)\}/);
-  assert.ok(rule, '.reorder-done must have a rule');
-  assert.doesNotMatch(rule[1], /position:\s*absolute/,
-    'absolute positioning is what put the pill on top of an icon');
+  assert.doesNotMatch(strip(start), /showToast\(/,
+    'the drop is silent — the owner called the confirmations disturbing');
+  assert.doesNotMatch(strip(src).match(/function buildIconSection[\s\S]{0,4000}/)?.[0] || '',
+    /reorder-done/,
+    'and the home row grows no button for it');
+});
+
+test('the section cannot be selected, so iOS cannot put its menu over it', () => {
+  const guard = [...css.matchAll(/[^\n]*\.section,\s*\n[^\n]*\.section-title[^{]*\{([^}]*)\}/g)]
+    .map((m) => m[1])[0];
+  assert.ok(guard, 'a shared no-select rule for the section must exist');
+  assert.match(guard, /user-select:\s*none/,
+    'selection over the PODDAR row is what produced the blue bands and the menu');
+  assert.match(guard, /-webkit-touch-callout:\s*none/,
+    'iOS needs the callout suppressed as well');
 });
 
 test('the long-pressed heading carries a blue selection mark, ours not the OS\'s', () => {

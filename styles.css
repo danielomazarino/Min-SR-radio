@@ -275,37 +275,24 @@ a:focus-visible {
   z-index: 2;
   touch-action: none;
 }
-/* The podcast heading carries two actions at its right edge (saved episodes and
- * the update bolt). While rearranging, the Klar pill takes that spot instead —
- * done-before-actions is the iOS order, and it keeps the two from stacking. */
-.section.reordering .podcast-section-actions { visibility: hidden; }
-/* WS179: the bar is a real row, so Klar can never sit on top of an icon
- * (measured on iOS 27: an absolutely positioned pill landed on the first row). */
-.reorder-bar {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  margin: 2px 0 8px;
-}
-.reorder-done {
-  padding: 6px 16px;
-  min-height: 32px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
 .section.reordering { position: relative; }
 /* ---- WS179 (owner, 2026-12-13): the long-pressed heading reads as SELECTED,
  * the way iOS marks text -- a blue mark on the words themselves. It is OUR
  * marking, not the system's: the native selection menu (Copy / Look Up /
  * Translate) covered the icons on iOS 27, so text selection is suppressed on
  * the section headings and the blue tint is drawn instead. */
-.section-title {
+/* ---- WS180 (owner, 2026-12-13): "strange handling of poddar" --------------
+ * The owner's screenshot showed iOS's own text selection over the PODDAR row —
+ * blue selection bands with handles, and the Copy / Look Up / Translate menu on
+ * top of the icons — while the reorder mode was armed. Suppressing selection on
+ * the heading alone was not enough: the gesture starts on the heading and the
+ * browser extends the selection into the row. The WHOLE section is therefore
+ * unselectable; text inside cards (the article reader, episode descriptions)
+ * stays selectable, because that is reading matter, not app chrome. */
+.section,
+.section-title,
+.icon-scroller,
+.stream-icon {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;

@@ -255,11 +255,8 @@ export const COPY_EN = {
   'Tester och tidsdiagnostik': 'Tests and time diagnostics',
   'Tests': 'Tests',
   'Tekniskt': 'Technical',
-  'Klar': 'Done',
   'Långtryck på rubriken KANALER eller PODDAR för att flytta ikonerna direkt på hemskärmen — ordningen gäller även i Inställningar.':
     'Long-press the CHANNELS or PODCASTS heading to move the icons on the home screen — the order also applies in Settings.',
-  'Klar med att flytta ikonerna': 'Done moving the icons',
-  'Ordning sparad': 'Order saved',
   'Inställningarna sparas direkt när du trycker — Spara-knappen är borta och diagnostiken ligger sist under Tekniskt.':
     'Settings are saved the moment you tap — the Save button is gone and the diagnostics sit last under Technical.',
   'Till föregående programs start': 'To the start of the previous programme',
