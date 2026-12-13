@@ -747,6 +747,41 @@ import {
     return out;
   }
 
+  /**
+   * WS176 (owner, 2026-12-13): "the star icon works now, but andliga sånger and
+   * jazzradion doesn't appear on the home screen as icons on podcasts yet".
+   *
+   * MEASURED gap: saving from a card re-rendered the home row, but the home row
+   * draws its podcast icons from `state.podcasts` — and a programme SR publishes
+   * without a podcast feed is not in that list until the NEXT launch tops it up.
+   * So the save worked, the icon did not appear, and only a relaunch showed it.
+   *
+   * This closes the loop: the saved id is fetched once, appended to the same
+   * catalogue the row reads, and the row is painted again. One writer for the
+   * catalogue, one fetch per id (a double tap cannot start two).
+   */
+  const pendingProgrammeFetches = new Set();
+  async function ensureProgrammeInCatalogue(id) {
+    const pid = Number(id);
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    if (state.podcasts.some((p) => p.id === pid)) return true;
+    if (pendingProgrammeFetches.has(pid)) return false;
+    pendingProgrammeFetches.add(pid);
+    try {
+      const [p] = await fetchProgrammesByIds([pid]);
+      if (!p) return false;
+      if (!state.podcasts.some((x) => x.id === p.id)) {
+        state.podcasts = [...state.podcasts, p];
+      }
+      renderHome();
+      return true;
+    } catch {
+      return false;                      // the next launch's top-up will retry
+    } finally {
+      pendingProgrammeFetches.delete(pid);
+    }
+  }
+
   async function fetchPodcasts() {
     // Full catalogue (haspod=true), cached in memory. SR's server-side name
     // filter is broken (returns unrelated programs), so search is client-side.
@@ -1703,13 +1738,21 @@ import {
       return loadIntlFavorites().some((p) => p.id === item.id);
     }
     const favs = loadFavorites();
-    if (favs[kind].includes(item.id)) return true;
+    // A card's id arrives as a number from every SR path, but a string id here
+    // would be stored as a string and then never match the catalogue's numbers.
+    // One shape, decided at the writer.
+    const favId = Number.isInteger(item.id) ? item.id : Number(item.id);
+    if (!Number.isInteger(favId) || favId <= 0) return false;
+    if (favs[kind].includes(favId)) return true;
     if (favs[kind].length >= HARD_CAP) {
       showToast('Du kan inte välja fler. Ta bort en först.');
       return false;
     }
-    favs[kind].push(item.id);
+    favs[kind].push(favId);
     saveFavorites(favs);
+    // WS176: a podcast SR does not publish as a podcast is not in the catalogue,
+    // so its icon could not be drawn until the next launch. Fetch it now.
+    if (kind === 'podcasts') ensureProgrammeInCatalogue(favId);
     // Lock the new row in at the END of the order key, exactly as the settings
     // sheet does, so the icon appears last on the home row and stays there.
     if (kind === 'podcasts') {

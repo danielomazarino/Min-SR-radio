@@ -108,6 +108,15 @@ function makeWorld() {
     // WS175: the star re-renders the home row after a change. The harness has no
     // DOM for the home screen, so the call is recorded instead.
     const renderHome = () => { deps.onRenderHome(); };
+    // WS176: a saved podcast outside SR's podcast catalogue is fetched by id so
+    // its icon can be drawn at once. The harness stubs the network: the point
+    // under test is that the WRITE reaches the catalogue the home row reads.
+    const state = { podcasts: [] };
+    const pendingProgrammeFetches = new Set();
+    const fetchProgrammesByIds = async (ids) => ids.map((id) => ({
+      id, name: 'Fetched ' + id, description: '', image: null, siteurl: null,
+    }));
+    ${grab('ensureProgrammeInCatalogue').replace(/^  /gm, '')}
     ${grab('loadPodcastOrder').replace(/^  /gm, '')}
     ${grab('savePodcastOrder').replace(/^  /gm, '')}
     ${grab('podcastRowOrder').replace(/^  /gm, '')}
@@ -122,7 +131,7 @@ function makeWorld() {
       if (attrs.class) node.classList.add(...attrs.class.split(' ').filter(Boolean));
       return node;
     };
-    return { loadNewsSelection, saveNewsSelection, newsSelectionLabel, loadFavorites, saveFavorites,
+    return { state, ensureProgrammeInCatalogue, loadNewsSelection, saveNewsSelection, newsSelectionLabel, loadFavorites, saveFavorites,
       loadExternalPodcasts, saveExternalPodcasts, removeFavoriteRow, addFavoriteRow,
       podcastRowOrder, persistPodcastRowOrder, buildFavStarButton, addStarToHeader,
       raw: (k) => localStorage.getItem(k) };
@@ -381,7 +390,7 @@ test('WS84: the star works for an iTunes podcast against the external store', ()
   assert.ok(btn._classes.has('active'));
 });
 
-test('WS84 (RESTATED WS175): an unfilled star SAVES the programme', () => {
+test('WS84 (RESTATED WS175): an unfilled star SAVES the programme', async () => {
   // WHAT IT USED TO SAY: "... and clicking does nothing".
   // OWNER, 2026-12-13: the star on Andliga sånger did not mark anything, and
   // no programme could be saved from its card. The inert outline star was the
@@ -396,6 +405,14 @@ test('WS84 (RESTATED WS175): an unfilled star SAVES the programme', () => {
     'clicking an unfilled star must save the programme');
   assert.ok(btn._classes.has('active'), 'and fill in place, without rebuilding the card');
   assert.ok(w.toasts.some((t) => t.startsWith('Sparat: Not a favourite')));
+  // WS176 (owner, 2026-12-13): the ICON has to appear too, and the home row only
+  // draws programmes that are in `state.podcasts`. A programme SR publishes
+  // without a podcast feed is not there, so the save must put it there.
+  // `ensureProgrammeInCatalogue` is async; drain the microtask queue.
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(w.state.podcasts.map((p) => p.id), [999],
+    'the saved programme must reach the catalogue the home row draws from, or '
+    + 'the icon only appears after a relaunch');
 });
 
 test('WS84: star removal writes to the provider store and cleans the order key', () => {
