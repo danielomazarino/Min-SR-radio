@@ -29,7 +29,7 @@ const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\
 
 test('a long-press on either section heading arms the reorder mode', () => {
   const build = strip(body('buildIconSection'));
-  assert.match(build, /addLongPress\(heading, \(\) => startHomeReorder\(kind, sec, scroller\)\)/,
+  assert.match(build, /addLongPress\(heading, \(\) => startHomeReorder\(kind, sec, scroller, heading\)\)/,
     'the HEADING is the handle — the icons keep their tap-to-play and '
     + 'long-press-to-open-card meanings until the mode is armed');
   // ---- SUPERSEDED 2026-12-13 (WS180, owner) -------------------------
@@ -44,6 +44,16 @@ test('a long-press on either section heading arms the reorder mode', () => {
     'no done button and no bar: the owner showed the mode does not need one');
   assert.match(start, /document\.addEventListener\('pointerdown', onDocDown, true\)/,
     'and an outside tap must end the mode, or the row stays a rearrangement surface');
+  // ---- WS181 (owner, 2026-12-14): "add so that tapping on the bluemarked
+  // kanaler or poddar makes the 'klar move'". A marked heading invites a tap.
+  assert.match(start, /heading\.addEventListener\('click', onHeadingTap\)/,
+    'a tap on the blue-marked heading must end the mode');
+  assert.match(start, /heading\.removeEventListener\('click', onHeadingTap\)/,
+    'and the listener must leave with the mode, or a later tap on a normal '
+    + 'heading would do nothing but still be bound');
+  const tap = start.slice(start.indexOf('const onHeadingTap'), start.indexOf('heading.addEventListener'));
+  assert.match(tap, /podcast-section-actions/,
+    'a tap on the heading\'s own buttons must not be read as "I am finished"');
 });
 
 test('the mode takes the taps, so the icon handlers stay untouched', () => {

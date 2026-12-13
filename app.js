@@ -12832,7 +12832,7 @@ function seekMeasureRecordText() {
    * does NOT play while in this mode, and a long-press does not open a card --
    * the row is a rearrangement surface until the owner taps elsewhere.
    */
-  function startHomeReorder(kind, sec, scroller) {
+  function startHomeReorder(kind, sec, scroller, heading) {
     if (homeReorderEnd) return;
     sec.classList.add('reordering');
     const icons = () => [...scroller.querySelectorAll('.stream-icon')];
@@ -12913,12 +12913,24 @@ function seekMeasureRecordText() {
       sec.classList.remove('reordering');
       document.removeEventListener('pointerdown', onDocDown, true);
       document.removeEventListener('keydown', onKey);
+      heading.removeEventListener('click', onHeadingTap);
       homeReorderEnd = null;
     };
     // Wiggling is an iOS idiom, so the escape hatches match it: a press outside
-    // the row, or Escape, also ends the mode.
+    // the row, a TAP ON THE MARKED HEADING, or Escape also ends the mode.
+    // ---- WS181 (owner, 2026-12-14) --------------------------------------
+    // "add so that tapping on the bluemarked kanaler or poddar makes the 'klar
+    // move'". A heading that has visibly changed state invites a tap, and the
+    // tap now does what the eye expects: it puts the row back to normal. The
+    // heading's own buttons (saved episodes, update) are excluded, because a tap
+    // there is a request for that button, not for ending the mode.
     const onDocDown = (e) => { if (!sec.contains(e.target)) finish(); };
     const onKey = (e) => { if (e.key === 'Escape') finish(); };
+    const onHeadingTap = (e) => {
+      if (e.target.closest && e.target.closest('.podcast-section-actions')) return;
+      finish();
+    };
+    heading.addEventListener('click', onHeadingTap);
     // Deferred: this very press is still being dispatched.
     setTimeout(() => {
       document.addEventListener('pointerdown', onDocDown, true);
@@ -12954,7 +12966,7 @@ function seekMeasureRecordText() {
       // WS178: long-press the heading to rearrange the row. Bound to the HEADING
       // (not the icons) so the existing tap-to-play and long-press-to-open-card
       // gestures on the icons keep their meanings until the mode is armed.
-      addLongPress(heading, () => startHomeReorder(kind, sec, scroller));
+      addLongPress(heading, () => startHomeReorder(kind, sec, scroller, heading));
 
       if (!list.length) {
         scroller.appendChild(el('div', { class: 'icon-empty', 'aria-hidden': 'true' }));
@@ -13302,7 +13314,7 @@ function seekMeasureRecordText() {
       month: 'December 2026',
       items: [
         // WS178 (owner, 2026-12-13): rearrange the home icons in place.
-        'Långtryck på rubriken KANALER eller PODDAR för att flytta ikonerna direkt på hemskärmen — ordningen gäller även i Inställningar.',
+        'Långtryck på rubriken KANALER eller PODDAR för att flytta ikonerna direkt på hemskärmen — tryck på den blåmarkerade rubriken när du är klar. Ordningen gäller även i Inställningar.',
         // WS169 (owner, 2026-12-11): the Save button is retired and the
         // diagnostics moved to the end of the card, so the card says so.
         'Inställningarna sparas direkt när du trycker — Spara-knappen är borta och diagnostiken ligger sist under Tekniskt.',
