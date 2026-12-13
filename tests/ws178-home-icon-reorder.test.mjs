@@ -80,3 +80,38 @@ test('the wiggle is the iOS idiom, and it stops when the mode does', () => {
   assert.match(start, /classList\.remove\('wiggle', 'dragging'\)/,
     'the animation must be removed on exit, not left running');
 });
+
+// ---- WS179 (owner, 2026-12-13): "the Klar button is over the channel icon on
+// ios27, please fix the position. also make longpress on Kanaler and poddar blue
+// mark text". Two visual properties, both MEASURED on iOS 27: an absolutely
+// positioned pill landed on the first row, and the native text-selection menu
+// (Copy / Look Up / Translate) covered the icons.
+
+test('Klar sits in its own row above the icons, never over them', () => {
+  const start = body('startHomeReorder');
+  assert.match(start, /const bar = el\('div', \{ class: 'reorder-bar' \}, done\);/,
+    'the pill must live in a flow bar');
+  assert.match(start, /sec\.insertBefore\(bar, scroller\)/,
+    'and the bar must take space above the row, not float over it');
+  assert.match(start, /bar\.remove\(\)/,
+    'the bar is removed with the mode');
+  const rule = css.match(/\.reorder-done \{([^}]*)\}/);
+  assert.ok(rule, '.reorder-done must have a rule');
+  assert.doesNotMatch(rule[1], /position:\s*absolute/,
+    'absolute positioning is what put the pill on top of an icon');
+});
+
+test('the long-pressed heading carries a blue selection mark, ours not the OS\'s', () => {
+  const mark = css.match(/\.section\.reordering \.section-title \{([^}]*)\}/);
+  assert.ok(mark, 'the armed heading must be marked');
+  assert.match(mark[1], /background:\s*rgba\(10, 132, 255/,
+    'selection blue, hugging the words, is the mark the owner asked for');
+  // Any rule that targets .section-title may carry it; the file already has one
+  // for typography, and the suppression lives in a second block added later.
+  const titleRules = [...css.matchAll(/[^\n]*\.section-title[^{]*\{([^}]*)\}/g)].map((m) => m[1]);
+  assert.ok(titleRules.length, '.section-title must have a rule');
+  const guard = titleRules.find((r) => /user-select:\s*none/.test(r));
+  assert.ok(guard, 'the OS selection menu must not appear on a heading that long-press arms');
+  assert.match(guard, /-webkit-touch-callout:\s*none/,
+    'iOS needs the callout suppressed too, or the menu still opens');
+});

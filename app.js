@@ -12848,12 +12848,19 @@ function seekMeasureRecordText() {
     const shield = el('div', { class: 'reorder-shield', 'aria-hidden': 'true' });
     scroller.appendChild(shield);
 
+    // WS179 (owner, 2026-12-13): "the Klar button is over the channel icon on
+    // ios27, please fix the position". It used to be absolutely positioned at
+    // the section's top-right, so on the taller status/heading bands of iOS 27 it
+    // landed ON the first row of icons. It now sits in normal flow, in its own
+    // bar between the heading and the row — it takes space instead of covering
+    // what the owner is trying to move.
     const done = el('button', {
       class: 'reorder-done', type: 'button', text: 'Klar',
       'aria-label': 'Klar med att flytta ikonerna',
       onclick: () => finish(),
     });
-    sec.appendChild(done);
+    const bar = el('div', { class: 'reorder-bar' }, done);
+    sec.insertBefore(bar, scroller);
 
     let dragEl = null;
     const idOf = (node) => {
@@ -12908,7 +12915,7 @@ function seekMeasureRecordText() {
       shield.remove();
       icons().forEach((i) => i.classList.remove('wiggle', 'dragging'));
       sec.classList.remove('reordering');
-      done.remove();
+      bar.remove();
       document.removeEventListener('pointerdown', onDocDown, true);
       document.removeEventListener('keydown', onKey);
       homeReorderEnd = null;
