@@ -714,8 +714,11 @@ import {
   /**
    * WS175 (owner, 2026-12-13): "why all programs are not possible to save".
    *
-   * The app's catalogue is `program.haspod = true`, i.e. only the programmes SR
-   * publishes a podcast feed for. Andliga sånger is a programme WITH episodes
+   * WS177 later widened the catalogue to every programme, so this top-up now
+   * only covers an id SR's programme list does not carry at all; it stays as the
+   * safety net it is. Before that, the catalogue was `program.haspod = true`,
+   * i.e. only the programmes SR publishes a podcast feed for, and Andliga
+   * sånger was not in it: it is a programme WITH episodes
    * but no podcast entry, so it is not in that catalogue: it could not be found
    * in the settings search, and — the part that matters more — a favourite
    * pointing at it could never be DRAWN, because the home row resolves its
@@ -783,11 +786,23 @@ import {
   }
 
   async function fetchPodcasts() {
-    // Full catalogue (haspod=true), cached in memory. SR's server-side name
-    // filter is broken (returns unrelated programs), so search is client-side.
+    // ---- WS177 (owner, 2026-12-13) ------------------------------------
+    // "add search programs that are not sent as podcasts so that they show up
+    // also in the podcast search result".
+    //
+    // The catalogue was `program.haspod = true`, i.e. only the programmes SR
+    // publishes a podcast feed for — 349 of the 486 programmes. Andliga sånger
+    // and Jazzradion air with full episodes and are simply not podcasted, so
+    // they could not be found by the search that is the only way into the long
+    // list. MEASURED: the unfiltered index answers with all 486 in one page and
+    // contains both, and it contains no radio CHANNELS (P1/P3) — those live in
+    // the channels store, so the podcast rows do not gain channel duplicates.
+    //
+    // SR's server-side name filter is broken (returns unrelated programs), so
+    // the search stays client-side over this one list.
     if (podcastCache) return podcastCache;
     const data = await apiFetch(
-      `${SR_API}/programs/index?format=json&filter=program.haspod&filtervalue=true&size=500&pagination=true`
+      `${SR_API}/programs/index?format=json&size=500&pagination=true`
     );
     podcastCache = (Array.isArray(data?.programs) ? data.programs : [])
       .filter((p) => p && typeof p.id === 'number' && typeof p.name === 'string')

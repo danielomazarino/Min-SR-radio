@@ -515,7 +515,15 @@ test('the SR data functions are byte-identical', () => {
   // comments, so a comment as an end marker is never found).
   const fetchPodcasts = region('async function fetchPodcasts', 'async function fetchLatestEpisode', src);
   assert.match(fetchPodcasts, /SR_API\}\/programs\/index\?format=json/);
-  assert.match(fetchPodcasts, /filter=program\.haspod/, 'the SR catalogue query must be intact');
+  // ---- SUPERSEDED 2026-12-13 (WS177, owner) --------------------------
+  // WHAT IT USED TO SAY: the catalogue query must keep `filter=program.haspod`.
+  // OWNER: "add search programs that are not sent as podcasts so that they show
+  // up also in the podcast search result" — the filter WAS the reason Andliga
+  // sånger and Jazzradion could not be found. Restated to the property that
+  // still matters here: the query is SR's own programme index, unchanged in
+  // shape, and it gained no external call.
+  assert.match(fetchPodcasts, /SR_API\}\/programs\/index\?format=json&size=500&pagination=true/,
+    'the catalogue must still be one SR programme query, now covering every programme');
   assert.doesNotMatch(fetchPodcasts, /ITUNES|itunes/i,
     'fetchPodcasts must not gain an external call');
   const latest = region('async function fetchLatestEpisode', 'const ITUNES_API', src);
