@@ -14492,9 +14492,24 @@ function seekMeasureRecordText() {
       if (realTime && cloneTime) cloneTime.textContent = realTime.textContent;
     }
 
-    // The live paint. Called on open and on every repaint, so the view and the
-    // panel are always describing the same moment.
-    const paint = () => {
+    /**
+     * WS174 (owner, 2026-12-13): "so it is a sync issue".
+     *
+     * The owner tapped a playing song's cover and the big view showed the
+     * channel's logo instead. The panel had the song and its cover; the view had
+     * fallen back. Both read ONE resolver, so the only way they can disagree is
+     * TIME: the view's picture and words were written in `paint()`, which runs
+     * on the metadata hook — and any repaint of the player that does not go
+     * through that hook (a `renderPlayer()` rebuild, a poll that paints the
+     * panel, a cover that lands mid-song) leaves the open view describing the
+     * previous moment. The panel is rebuilt by those paths; the view was not.
+     *
+     * So the content write is now its own function, and the view's 250 ms beat
+     * (WS171) drives it alongside the clock. Whatever the panel is told, the
+     * open view is told within a quarter second — by the same resolver, so this
+     * is one answer refreshed more often, not a second opinion.
+     */
+    const paintContent = () => {
       const now = resolveAlbumViewContent();
       // ---- WS105: A GAP IS NOT A REASON TO CLOSE ----
       // OWNER: "when a song is ended the album view dies, and doesn't sustain
@@ -14509,12 +14524,9 @@ function seekMeasureRecordText() {
       //
       // The view is only closed by the user (✕, backdrop, Escape). A surface
       // that dismisses itself is a surface you cannot trust to stay open.
-      if (!now) {
-        // Still rebuild the mirror: the transport may have changed even when
-        // the picture has not.
-        mirrorControls();
-        return;
-      }
+      // `paint()` still rebuilds the mirror on this path; the beat only needs to
+      // leave the picture and words alone when there is no track at all.
+      if (!now) return;
       // WS173: the WORDS always follow the moment, whether or not there is a
       // picture — a track change to an artwork-less programme used to leave the
       // previous title on screen because this returned before the text write.
@@ -14530,6 +14542,12 @@ function seekMeasureRecordText() {
       } else if (!artImg.getAttribute('src') && !artNote.isConnected) {
         artBox.appendChild(artNote);
       }
+    };
+
+    // The full paint: content, then the mirrored controls. Called on open and on
+    // every repaint hook, so the view and the panel describe the same moment.
+    const paint = () => {
+      paintContent();
       // The lower part is rebuilt on every paint, because `renderPlayer()` may
       // have replaced the real nodes since the last one.
       mirrorControls();
@@ -14572,6 +14590,9 @@ function seekMeasureRecordText() {
       // made those guards read THIS timer as the weather one. MEASURED: three
       // tests went red on a correct album view for that reason.
       if (document.visibilityState === 'hidden') return;
+      // The words and the picture follow the playhead on this beat as well, so
+      // the open view can never describe a moment the panel has left.
+      paintContent();
       syncSeekClone();
     }, ALBUM_SYNC_MS);
     // Coming back to the app: refresh at once rather than on the next beat, so

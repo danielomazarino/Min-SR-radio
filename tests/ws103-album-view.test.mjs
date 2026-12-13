@@ -241,8 +241,16 @@ test('WS104 1: the view reads a RESOLVER, not a snapshot', () => {
   assert.ok(!/function openAlbumView\(\{/.test(body),
     'the view must take NO arguments -- a parameter is a snapshot by definition');
   // The paint must re-read on every call, not only on open.
-  assert.ok(/const paint = \(\) => \{[\s\S]*?resolveAlbumViewContent\(\)/.test(body),
-    'the paint function must re-read the resolver every time it runs');
+  // WS174 (owner, 2026-12-13: "so it is a sync issue"): the content write is now
+  // its own function so the 250 ms beat can drive it too — one resolver, read
+  // more often. Asserted on BOTH callers, so a refactor that keeps `paint()`
+  // re-reading while the beat goes back to lagging cannot pass.
+  assert.ok(/const paintContent = \(\) => \{[\s\S]*?resolveAlbumViewContent\(\)/.test(body),
+    'the content paint must re-read the resolver every time it runs');
+  assert.ok(/const paint = \(\) => \{\s*paintContent\(\);/.test(body),
+    'the full paint must call the content paint');
+  assert.ok(/paintContent\(\);\s*syncSeekClone\(\);/.test(body),
+    'and the view\'s beat must refresh the content as well as the clock');
 });
 
 test('WS104 2: the view is driven by the ONE repaint hook', () => {
@@ -397,12 +405,19 @@ test('WS105 3: a gap in the data does not close the view', () => {
     'the paint must never close the view -- only the user closes it');
   // It must still do the useful work when there is nothing new to draw.
   // It must still do the useful work when there is nothing new to draw.
-  assert.ok(/if \(!now\) \{[\s\S]*?mirrorControls\(\);[\s\S]*?return;/.test(paint),
-    'a paint with no track must still rebuild the mirror and return');
+  // WS174: the no-track guard now only stops the CONTENT write; the mirror is
+  // rebuilt by `paint()` unconditionally, which is the same property asserted
+  // more tightly (it can no longer depend on the content branch running).
+  const content = body.slice(body.indexOf('const paintContent = () => {'),
+    body.indexOf('const paint = () => {'));
+  assert.match(content, /if \(!now\) return;/,
+    'a content paint with no track must not close, blank or write anything');
+  assert.match(paint, /const paint = \(\) => \{\s*paintContent\(\);[\s\S]*?mirrorControls\(\);/,
+    'the mirror must be rebuilt on every paint, whatever the content did');
   // WS173: and a track that HAS no picture must keep whatever was last drawn
   // rather than blanking the box — the ♪ note appears only for a view that has
   // never had a picture at all.
-  assert.match(paint, /else if \(!artImg\.getAttribute\('src'\) && !artNote\.isConnected\)/,
+  assert.match(content, /else if \(!artImg\.getAttribute\('src'\) && !artNote\.isConnected\)/,
     'the note may only appear before any picture has arrived; a gap keeps the '
     + 'last picture, which is the WS105 rule');
 });

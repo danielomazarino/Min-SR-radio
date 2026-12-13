@@ -57,7 +57,10 @@ test('the view opens without an image and draws its own box', () => {
 });
 
 test('the paint keeps the words current and the last picture through a gap', () => {
-  const paint = view.slice(view.indexOf('const paint = () => {'));
+  // WS174: the content write moved into paintContent so the view's beat can
+  // drive it too; the properties below are asserted on that function.
+  const paint = view.slice(view.indexOf('const paintContent = () => {'),
+    view.indexOf('const paint = () => {'));
   // A picture arriving later puts the image in the box.
   assert.match(paint, /if \(now\.src\) \{[\s\S]*?artBox\.appendChild\(artImg\)/,
     'a picture that resolves after opening must replace the note');

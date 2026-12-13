@@ -37,6 +37,13 @@ test('the big view re-copies the player clock on a beat, not only on a repaint',
   assert.ok(timer, 'the view must tick its mirror, or a podcast freezes it at open time');
   assert.match(timer[0], /syncSeekClone\(\)/,
     'each tick must copy the REAL row, which is the single source of the position');
+  // WS174 (owner, 2026-12-13: "so it is a sync issue"): the words and picture
+  // must follow the same beat. They were written only by the repaint hook, so a
+  // panel rebuilt by any other path left the open view describing the previous
+  // moment — the owner tapped a playing song's cover and got the channel logo.
+  assert.match(timer[0], /paintContent\(\)/,
+    'the beat must refresh the title/artist/picture too, or the view can lag the '
+    + 'panel by a whole song');
   // A tick that never stops is a leak on every open/close pair.
   const close = view.slice(view.indexOf('const close = () => {'));
   assert.match(close.slice(0, 400), /clearInterval\(syncTimer\)/,
