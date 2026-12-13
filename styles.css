@@ -281,33 +281,33 @@ a:focus-visible {
  * marking, not the system's: the native selection menu (Copy / Look Up /
  * Translate) covered the icons on iOS 27, so text selection is suppressed on
  * the section headings and the blue tint is drawn instead. */
-/* ---- WS180 (owner, 2026-12-13): "strange handling of poddar" --------------
- * The owner's screenshot showed iOS's own text selection over the PODDAR row —
- * blue selection bands with handles, and the Copy / Look Up / Translate menu on
- * top of the icons — while the reorder mode was armed. Suppressing selection on
- * the heading alone was not enough: the gesture starts on the heading and the
- * browser extends the selection into the row. The WHOLE section is therefore
- * unselectable; text inside cards (the article reader, episode descriptions)
- * stays selectable, because that is reading matter, not app chrome. */
-.section,
-.section-title,
-.icon-scroller,
-.stream-icon {
+/* ---- WS183 (owner, 2026-12-14): NO BLUE MARKING, ANYWHERE ----------------
+ * "i find the removal you did of ios and also android automatic blue marking to
+ * be an issue not only on the header longpresses but throughout the whole app
+ * where longpress is opening cards or functionalities like on the home screen
+ * headers. scan though the whole app and remove the blue marking in all
+ * places."
+ *
+ * So the platform's selection marking is suppressed across the whole app: in
+ * this app a long-press is a GESTURE (open a card, arm a row), never a request
+ * to select text, and the blue band plus the Copy / Look Up / Translate menu
+ * that came with it read as the app misbehaving. Applied at the root so no
+ * surface can be forgotten. Reading matter — article bodies and episode
+ * descriptions — opts back in below, because there selection is useful. */
+body {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
-.section-title.armed,
-.section.reordering .section-title {
-  /* Hug the WORDS, the way a text selection does, rather than tinting the whole
-   * heading band. Selection blue, because that is the mark the owner asked for:
-   * "make longpress on Kanaler and poddar blue mark text". */
-  display: inline-block;
-  padding: 1px 5px;
-  border-radius: 3px;
-  background: rgba(10, 132, 255, 0.32);
-  color: var(--text);
+.article-reader,
+.epi-info-desc,
+.epi-info-desc p {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
+
+
 
 .icon-scroller {
   display: flex;

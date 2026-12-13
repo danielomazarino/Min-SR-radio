@@ -100,11 +100,10 @@ test('the wiggle is the iOS idiom, and it stops when the mode does', () => {
     'the animation must be removed on exit, not left running');
 });
 
-// ---- WS180 (owner, 2026-12-13): "strange handling of poddar ... you can also
-// remove the unnecessary pills that pops when a change of order is done".
-// MEASURED: iOS ran its own text-selection gesture over the section (blue bands
-// with handles, plus Copy / Look Up / Translate) while the mode was armed, and
-// the confirmation toast fired on every drop.
+// ---- WS180/WS183 (owner): "strange handling of poddar ... remove the
+// unnecessary pills"; then "i find the removal you did of ios and also android
+// automatic blue marking to be an issue ... scan though the whole app and remove
+// the blue marking in all places" — the other way around: the marking goes.
 
 test('nothing confirms a reorder: no pill, no toast', () => {
   const start = body('startHomeReorder');
@@ -115,27 +114,32 @@ test('nothing confirms a reorder: no pill, no toast', () => {
     'and the home row grows no button for it');
 });
 
-test('the section cannot be selected, so iOS cannot put its menu over it', () => {
-  const guard = [...css.matchAll(/[^\n]*\.section,\s*\n[^\n]*\.section-title[^{]*\{([^}]*)\}/g)]
-    .map((m) => m[1])[0];
-  assert.ok(guard, 'a shared no-select rule for the section must exist');
-  assert.match(guard, /user-select:\s*none/,
-    'selection over the PODDAR row is what produced the blue bands and the menu');
-  assert.match(guard, /-webkit-touch-callout:\s*none/,
-    'iOS needs the callout suppressed as well');
+test('no surface of the app can be marked, not just the home rows', () => {
+  // WS183 (owner, 2026-12-14): the suppression is app-wide, "not only on the
+  // header longpresses but throughout the whole app where longpress is opening
+  // cards or functionalities". A section-scoped rule would leave every other
+  // long-press surface (cards, tablå rows, the player) marking text.
+  // The file has one `body` rule for typography and a second for this; the
+  // property is that SOME body rule carries both declarations.
+  const rootRules = [...css.matchAll(/\nbody \{([^}]*)\}/g)].map((m) => m[1]);
+  assert.ok(rootRules.length, 'the root must carry a rule');
+  const root = rootRules.find((r) => /user-select:\s*none/.test(r));
+  assert.ok(root, 'long-press is a gesture here, never a request to select text');
+  assert.match(root, /-webkit-touch-callout:\s*none/,
+    'iOS needs the callout suppressed too, or its Copy / Look Up menu still opens');
+  // Reading matter opts back in, so an article can still be copied.
+  const readable = css.match(/\.article-reader,\s*\n\.epi-info-desc[^{]*\{([^}]*)\}/);
+  assert.ok(readable, 'article and description text must opt back into selection');
+  assert.match(readable[1], /user-select:\s*text/);
+  // And NO painted blue mark of ours survives anywhere.
+  assert.doesNotMatch(css, /rgba\(10, 132, 255/,
+    'the tint I painted is gone: the owner wants the marking removed, not replaced');
 });
 
-test('the long-pressed heading carries a blue selection mark, ours not the OS\'s', () => {
-  const mark = css.match(/\.section\.reordering \.section-title \{([^}]*)\}/);
-  assert.ok(mark, 'the armed heading must be marked');
-  assert.match(mark[1], /background:\s*rgba\(10, 132, 255/,
-    'selection blue, hugging the words, is the mark the owner asked for');
-  // Any rule that targets .section-title may carry it; the file already has one
-  // for typography, and the suppression lives in a second block added later.
-  const titleRules = [...css.matchAll(/[^\n]*\.section-title[^{]*\{([^}]*)\}/g)].map((m) => m[1]);
-  assert.ok(titleRules.length, '.section-title must have a rule');
-  const guard = titleRules.find((r) => /user-select:\s*none/.test(r));
-  assert.ok(guard, 'the OS selection menu must not appear on a heading that long-press arms');
-  assert.match(guard, /-webkit-touch-callout:\s*none/,
-    'iOS needs the callout suppressed too, or the menu still opens');
+test('arming the row paints nothing on the heading', () => {
+  // WS183: the blue tint I painted for the armed heading is gone; the mode shows
+  // itself through the jiggle alone. (The owner first asked for the tint, then
+  // for every marking to be removed — this asserts the final decision.)
+  assert.doesNotMatch(css, /\.section\.reordering \.section-title \{/,
+    'no painted mark may remain on an armed heading');
 });

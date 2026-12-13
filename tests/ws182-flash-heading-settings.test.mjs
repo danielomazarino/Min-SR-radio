@@ -1,20 +1,16 @@
-// WS182 (owner, 2026-12-14): "make longpress on Flashes meny on the home screen
-// open the settings menu attached, and make sure that the users changes syncs to
-// the settings page. at long press blue mark the header the same way as you did
-// for the other two headers and make tapping anywhere including on the blue
-// header make the flashes menu go away from being visible".
+// WS183 (owner, 2026-12-14): "the implementation of the longpress on flashes is
+// supposed to create the flashes fold down settings menu to appear seemlessly as
+// a layer on top of the homescreen, not as you did now a link to the settings
+// card. please create that now and remove what you just did".
 //
-// Sync is structural rather than a second path: the long-press opens the SAME
-// settings sheet, so a source or count changed there is written by the same
-// writers the settings page uses. What this file guards is that the shortcut
-// lands on the right section, marks the heading, and that the mark cannot
-// outlive the card.
+// So the home FLASHAR heading opens a panel that belongs to the section and
+// rises over the home. It carries the same two settings, through the SAME
+// writers the settings card uses — a second surface, never a second rule.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 const src = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-const css = fs.readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
 
 function body(name) {
   const start = src.indexOf(`function ${name}(`);
@@ -28,41 +24,33 @@ function body(name) {
   }
   throw new Error(`${name} body did not close`);
 }
+const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
 
-test('a long-press on the home FLASHAR heading opens the settings there', () => {
-  assert.match(src, /addLongPress\(newsToggle, \(\) => \{[\s\S]*?openSheet\(\{ focusFlashes: true, onDone: boot \}\)/,
-    'the heading is the handle, and it opens the same settings card');
-  const sheet = body('openSheet');
-  assert.match(src, /function openSheet\(\{ initialTab, onDone, focusFlashes \}\)/,
-    'the card must accept the landing section');
-  assert.match(sheet, /if \(focusFlashes\) \{[\s\S]*?markFlashesHeading\(true\)/,
-    'and the home heading is marked while it is open');
-  assert.match(sheet, /scrollSheetTo\(flashesHeading, 'center'\)/,
-    "centred, not 'top' — MEASURED: 'top' parked the group title under the sticky band");
+test('the home heading opens the panel itself, not the settings card', () => {
+  assert.match(src, /addLongPress\(newsToggle, \(\) => openFlashesPanel\(\)\)/,
+    'the gesture must reach the fold-down panel');
+  assert.doesNotMatch(strip(src), /focusFlashes/,
+    'the settings-card link I added first must be gone — its option, its landing '
+    + 'code and its name');
+  assert.doesNotMatch(strip(src), /markFlashesHeading/,
+    'and so must the painted heading mark it carried');
 });
 
-test('the source list is opened by the ONE handler that owns it', () => {
-  const sheet = body('openSheet');
-  const focus = sheet.slice(sheet.indexOf('if (focusFlashes)'), sheet.indexOf("scrollSheetTo(flashesHeading"));
-  assert.match(focus, /multiBtn\.click\(\)/,
-    'the panel opens through the button that already owns that state');
-  assert.doesNotMatch(focus, /setAttribute\('aria-expanded'/,
-    'a third writer of aria-expanded broke the WS116 count (measured) — do not add one');
+test('the panel carries both flashes settings and writes with the shared writers', () => {
+  const panel = strip(body('openFlashesPanel'));
+  assert.match(panel, /saveNewsSelection\(/, 'sources write through the same store the card uses');
+  assert.match(panel, /saveNewsCount\(/, 'and so does the count');
+  assert.match(panel, /NEWS_SINGLE/, 'the single-source buttons are the same set');
+  assert.match(panel, /NEWS_SOURCE_ORDER/, 'and the multi-source list');
+  assert.match(panel, /text: 'Flashkällor'/, 'the section keeps its own sub-heading');
+  assert.match(panel, /text: 'Antal flashar'/, 'and its count heading');
 });
 
-test('the blue mark cannot outlive the card', () => {
-  const close = body('closeSheet');
-  assert.match(close, /markFlashesHeading\(false\)/,
-    'every close path goes through closeSheet, so clearing there covers the ×, '
-    + 'a tap on the overlay and a tap on the marked heading alike');
-  const mark = body('markFlashesHeading');
-  assert.match(mark, /querySelector\('\.news-section \.section-title'\)/,
-    'the mark is put on the home heading itself, not on a copy');
-});
-
-test('the mark is the same blue as the other two headers', () => {
-  const rule = css.match(/\.section-title\.armed,\s*\n\.section\.reordering \.section-title \{([^}]*)\}/);
-  assert.ok(rule, 'the armed heading must share the reorder mark rule');
-  assert.match(rule[1], /rgba\(10, 132, 255/,
-    'one blue, so the three headings look like the same app');
+test('it closes on a tap anywhere outside, and the home re-reads the choices', () => {
+  const panel = strip(body('openFlashesPanel'));
+  assert.match(panel, /overlay\.addEventListener\('click', \(e\) => \{ if \(e\.target === overlay\) close\(\); \}\)/,
+    'a tap on the backdrop is the "goes away" the owner asked for');
+  assert.match(panel, /renderHome\(\);[\s\S]*?\}$/,
+    'closing must repaint the home, or the Flashes section still shows the old '
+    + 'sources and count');
 });

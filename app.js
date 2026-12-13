@@ -13104,13 +13104,13 @@ function seekMeasureRecordText() {
     },
       el('h2', { class: 'section-title', text: newsSelectionLabel(loadNewsSelection()) }),
       el('span', { class: 'news-toggle-chevron', 'aria-hidden': 'true' }));
-    // WS182: long-press the FLASHAR heading to reach its settings directly --
-    // the same gesture the KANALER and PODDAR headings use for their rows. The
-    // tap still folds the list; `addLongPress` swallows exactly that click.
-    addLongPress(newsToggle, () => {
-      markFlashesHeading(true);
-      openSheet({ focusFlashes: true, onDone: boot });
-    });
+    // WS183 (owner, 2026-12-14): "the implementation of the longpress on flashes
+    // is supposed to create the flashes fold down settings menu to appear
+    // seemlessly as a layer on top of the homescreen, not as you did now a link
+    // to the settings card." So the long-press opens the panel ITSELF, over the
+    // home, not the settings card it lives in. The tap still folds the list;
+    // `addLongPress` swallows exactly that click.
+    addLongPress(newsToggle, () => openFlashesPanel());
     newsHeaderRow.appendChild(newsToggle);
     // WS70: the autoplay toggle. Icon-only, no visible text. The icon shows
     // the SELECTED MODE, not whether a queue is currently playing. Same
@@ -16740,25 +16740,9 @@ function seekMeasureRecordText() {
   }
 
   // ---------------- bottom sheet (selection UI) ----------------
-  // WS182 (owner, 2026-12-14): "make longpress on Flashes meny on the home screen
-  // open the settings menu attached ... at long press blue mark the header the
-  // same way as you did for the other two headers and make tapping anywhere
-  // including on the blue header make the flashes menu go away from being
-  // visible".
-  //
-  // The mark lives on the HOME heading element, and is cleared by the one path
-  // that can close the card -- so a tap on the overlay, the Kaler heading or the
-  // × all leave the home screen unmarked. Bound to the element it marks, so a
-  // re-render of the home row cannot leave a stale mark behind: it dies with it.
-  function markFlashesHeading(on) {
-    const mark = $main && $main.querySelector('.news-section .section-title');
-    if (mark) mark.classList.toggle('armed', Boolean(on));
-  }
-
   function closeSheet() {
     $sheetRoot.textContent = '';
     document.body.style.overflow = '';
-    markFlashesHeading(false);
     // Remove the accumulated resize listener from the last openSheet.
     if (window.__srSheetSync) {
       window.removeEventListener('resize', window.__srSheetSync);
@@ -16813,7 +16797,151 @@ function seekMeasureRecordText() {
     sheet.scrollTo({ top: target, behavior: 'smooth' });
   }
 
-  function openSheet({ initialTab, onDone, focusFlashes }) {
+  /**
+   * WS183 (owner, 2026-12-14): "the implementation of the longpress on flashes
+   * is supposed to create the flashes fold down settings menu to appear
+   * seemlessly as a layer on top of the homescreen, not as you did now a link to
+   * the settings card. please create that now and remove what you just did".
+   *
+   * A panel that rises over the home and belongs to the Flashes section: the
+   * same two settings the card carries — which sources, and how many — with the
+   * SAME writers (saveNewsSelection, saveNewsCount). It is a second SURFACE, not
+   * a second rule: opening it asks no question the settings card does not, and
+   * closing it re-reads the home.
+   *
+   * Closed by a tap anywhere outside the panel, by the ✕, or by swiping it down.
+   */
+  function openFlashesPanel() {
+    if ($sheetRoot.firstChild) return;
+    let selection = loadNewsSelection();
+
+    const overlay = el('div', { class: 'sheet-overlay' });
+    const sheet = el('div', { class: 'sheet flashes-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Flashar' });
+    const grab = el('div', { class: 'sheet-grab-zone', 'aria-hidden': 'true' }, el('div', { class: 'sheet-grab' }));
+    const closeBtn = el('button', {
+      class: 'sheet-close', type: 'button', 'aria-label': 'Stäng',
+      text: '✕', onclick: () => close(),
+    });
+    const header = el('div', { class: 'sheet-header sheet-header-stacked' },
+      el('div', { class: 'sheet-header-actions' }, closeBtn),
+      el('div', { class: 'sheet-title', text: 'Flashar' }));
+
+    const feedBtns = {};
+    const sourceChecks = {};
+    const feedPanel = el('div', { class: 'news-feed-panel', hidden: 'hidden' });
+    const allCheck = el('input', { type: 'checkbox' });
+    const multiBtn = el('button', {
+      class: 'news-feed-btn news-feed-multi', type: 'button',
+      'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-label': 'Välj nyhetskällor',
+    }, el('span', { text: 'Flashar' }),
+    el('span', { class: 'news-feed-caret', 'aria-hidden': 'true', text: '▾' }));
+
+    function applySelection(keys, changedKey) {
+      let next = [...new Set(keys.filter((k) => NEWS_FEEDS[k]))];
+      if (!next.length) next = changedKey ? [changedKey] : ['ekot'];
+      selection = saveNewsSelection(next);
+      sync();
+    }
+    function sync() {
+      const single = selection.length === 1 ? selection[0] : null;
+      for (const [name, btn] of Object.entries(feedBtns)) {
+        const on = single === name;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      }
+      const multiOn = !(single === 'ekot' || single === 'sport');
+      multiBtn.classList.toggle('active', multiOn);
+      multiBtn.setAttribute('aria-pressed', String(multiOn));
+      for (const [name, cb] of Object.entries(sourceChecks)) cb.checked = selection.includes(name);
+      const allOn = NEWS_SOURCE_ORDER.every((k) => selection.includes(k));
+      allCheck.checked = allOn;
+      allCheck.indeterminate = !allOn && selection.length > 0;
+    }
+
+    for (const name of NEWS_SINGLE) {
+      feedBtns[name] = el('button', {
+        class: 'news-feed-btn', type: 'button', 'aria-pressed': 'false',
+        text: NEWS_FEEDS[name].label,
+        onclick: () => {
+          applySelection([name]);
+          feedPanel.hidden = true;
+          multiBtn.setAttribute('aria-expanded', 'false');
+        },
+      });
+    }
+    for (const name of NEWS_SOURCE_ORDER) {
+      const cb = el('input', { type: 'checkbox' });
+      cb.addEventListener('change', () => {
+        const cur = new Set(selection);
+        if (cb.checked) cur.add(name); else cur.delete(name);
+        applySelection([...cur], name);
+      });
+      sourceChecks[name] = cb;
+      feedPanel.appendChild(el('label', { class: 'news-feed-option' }, cb, el('span', { text: NEWS_FEEDS[name].name })));
+    }
+    feedPanel.insertBefore(el('label', { class: 'news-feed-option news-feed-all' },
+      allCheck, el('span', { text: 'Alla källor' })), feedPanel.firstChild);
+    allCheck.addEventListener('change', () => {
+      applySelection(allCheck.checked ? [...NEWS_SOURCE_ORDER] : ['ekot'], 'ekot');
+    });
+    multiBtn.addEventListener('click', () => {
+      const open = feedPanel.hidden;
+      feedPanel.hidden = !open;
+      multiBtn.setAttribute('aria-expanded', String(open));
+    });
+    sync();
+
+    // Count slider, same range and writer as the settings card.
+    const count = loadNewsCount();
+    const range = el('input', {
+      class: 'setting-range', type: 'range', min: '4', max: '20', step: '2',
+      value: String(count), 'aria-label': 'Antal nyheter att visa',
+    });
+    const bubble = el('span', { class: 'thumb-bubble', text: String(count) });
+    const syncBubble = () => {
+      const min = Number(range.min), max = Number(range.max);
+      const frac = (Number(range.value) - min) / (max - min);
+      const trackW = range.clientWidth - 34;
+      bubble.style.left = `${frac * trackW}px`;
+      bubble.textContent = range.value;
+    };
+    range.addEventListener('input', () => {
+      saveNewsCount(Number(range.value));
+      syncBubble();
+    });
+    requestAnimationFrame(syncBubble);
+
+    const body = el('div', { class: 'flashes-panel-body' },
+      el('h3', { class: 'section-title sub-heading', text: 'Flashkällor' }),
+      el('div', { class: 'setting-row news-feed-row' }, feedBtns.ekot, feedBtns.sport, multiBtn),
+      feedPanel,
+      el('h3', { class: 'section-title sub-heading', text: 'Antal flashar' }),
+      el('div', { class: 'setting-row' },
+        el('span', { class: 'setting-minmax', text: '4' }),
+        el('div', { class: 'setting-slider-wrap' }, range, bubble),
+        el('span', { class: 'setting-minmax', text: '20' })));
+
+    sheet.appendChild(grab);
+    sheet.appendChild(header);
+    sheet.appendChild(body);
+    overlay.appendChild(sheet);
+    $sheetRoot.appendChild(overlay);
+    document.body.style.overflow = 'hidden';
+
+    // Tapping ANYWHERE outside the panel closes it — the owner's wording.
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    enableSwipeToClose(overlay, grab, () => close(), { axis: 'y', move: sheet });
+    enableSwipeToClose(overlay, header, () => close(), { axis: 'y', move: sheet });
+
+    function close() {
+      $sheetRoot.textContent = '';
+      document.body.style.overflow = '';
+      // The home's Flashes section and its list were built from the old choices.
+      renderHome();
+    }
+  }
+
+  function openSheet({ initialTab, onDone }) {
     let tab = initialTab || 'channels';
     const favs = loadFavorites();
     const picks = { channels: [...favs.channels], podcasts: [...favs.podcasts] };
@@ -17507,8 +17635,7 @@ function seekMeasureRecordText() {
     // for flashes and not as two different", and "the number of flashes shown
     // should be put under the selections". One group; sources first, then how
     // many are shown.
-    const flashesHeading = el('h3', { class: 'section-title', text: 'Flashar' });
-    sheet.appendChild(flashesHeading);
+    sheet.appendChild(el('h3', { class: 'section-title', text: 'Flashar' }));
     sheet.appendChild(feedSection);
     sheet.appendChild(newsSetting);
 
@@ -18109,27 +18236,6 @@ function seekMeasureRecordText() {
         }))));
     overlay.appendChild(sheet);
     mountTopLevelSurface(overlay); // no page scroll behind the sheet
-    // WS182: opened from the home FLASHAR heading. Land on the flashes group,
-    // with the multi-source list open when that is the active mode -- the
-    // screenshot the owner attached is exactly this state, and it is what the
-    // long-press asked for. `scrollSheetTo` needs a laid-out sheet, so this runs
-    // on the next frame.
-    if (focusFlashes) {
-      markFlashesHeading(true);
-      requestAnimationFrame(() => {
-        if (!feedPanel.hidden) return;              // already open
-        // Through the button's OWN handler, not a third write of the panel's
-        // state: the suite counts `aria-expanded` writes here (WS116), and a
-        // second implementation of "open the panel" is the defect class this
-        // repo keeps paying for.
-        if (multiBtn.getAttribute('aria-pressed') === 'true') multiBtn.click();
-        // 'center', not 'top': MEASURED, 'top' parked the group heading UNDER
-        // the sticky band, so the card opened on "Flashkällor" with its group
-        // title invisible. Centred, the title and the sources are both on screen.
-        scrollSheetTo(flashesHeading, 'center');
-      });
-    }
-
     // BUG 1 FIX (2026-09-22, user lead: "scrolling works first time, fails
     // after"): swipe-to-close was attached to the ENTIRE sheet, so vertical
     // touches ANYWHERE — including on the scrollable pick list — ran the drag

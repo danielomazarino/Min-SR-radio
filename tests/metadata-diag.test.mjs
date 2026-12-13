@@ -1168,8 +1168,21 @@ test('WS2 Bug 3: swipe commit-expand leaves the same state as the chevron path',
     + 'close. Asserted explicitly so this count cannot drift silently.');
   // WS116: the news-source dropdown is a legitimate new control. It writes its
   // own aria-expanded twice (close, toggle) and never targets the player.
-  assert.equal(newsSource.length, 2,
-    'WS116: the news-source dropdown writes aria-expanded twice (close, toggle)');
+  //
+  // ---- SUPERSEDED 2026-12-14 (WS183, owner) ---------------------------
+  // WHAT IT USED TO SAY: exactly TWO such writes in the whole file.
+  // WHY IT CHANGED: the owner asked for the Flashes settings to appear as a
+  // fold-down panel over the home ("the flashes fold down settings menu ... as a
+  // layer on top of the homescreen"), and that panel carries the same control.
+  // The property it protected is kept and strengthened: EACH surface writes it
+  // exactly twice, so neither may grow a third writer.
+  // Count the WRITES, not the initial attribute: each surface sets the
+  // attribute once at build time and writes it twice afterwards (close, toggle).
+  const dropdownWrites = (fn) => (stripComments(fn).match(/multiBtn\.setAttribute\('aria-expanded'/g) || []).length;
+  assert.equal(dropdownWrites(region('function openSheet', 'overlay.appendChild(sheet);', APP_JS)), 2,
+    'the settings card\'s source dropdown writes aria-expanded twice (close, toggle)');
+  assert.equal(dropdownWrites(region('function openFlashesPanel', 'overlay.appendChild(sheet);', APP_JS)), 2,
+    'and so does the fold-down panel, on its own — never a third writer on either');
   assert.equal(ariaWriters.length, playerHelper.length + newsToggle.length
     + dropdown.length + newsSource.length,
     'every aria-expanded writer must be one of the four known controls. A new '
