@@ -79,8 +79,19 @@ test('WS191: the note is gated on BOTH the shared link and the browser', () => {
   assert.match(open.slice(0, open.indexOf('\n  }')),
     /openEpisodeInfoCard\(args\.info, pod, args\.playArgs, undefined, true\)/,
     'the shared-link path must be the one that passes the flag');
+  // ---- RESTATED 2026-12-14 (WS192): the flag now has TWO legitimate homes ----
+  // The SR branch and the iTunes branch both open a card named by a shared link.
+  // What must stay true is narrower and stronger than a count: no caller
+  // OUTSIDE openAppEpisodeLink may mark a card as shared, or a card the owner
+  // opened by hand would claim it came from a link.
   const otherCallers = [...src.matchAll(/openEpisodeInfoCard\(/g)].length;
   assert.ok(otherCallers >= 2, 'the card still has its ordinary callers');
-  assert.equal([...src.matchAll(/openEpisodeInfoCard\([^)]*true\)/g)].length, 1,
-    'and exactly one of them marks the card as shared');
+  const flagged = [...src.matchAll(/openEpisodeInfoCard\([^;]*?true\)/g)].map((m) => m.index);
+  assert.ok(flagged.length >= 1, 'the shared-link path must mark the card');
+  const openStart = src.indexOf('async function openAppEpisodeLink(');
+  const openEnd = src.indexOf('\n  }', openStart);
+  for (const at of flagged) {
+    assert.ok(at > openStart && at < openEnd,
+      'only openAppEpisodeLink may open a card as shared');
+  }
 });

@@ -1321,7 +1321,45 @@ import {
       // for an iTunes episode). Carried so the episode card can share the
       // episode instead of the series — see episodeSharePayload().
       link: safeStr(e.trackViewUrl, 800) || null,
+      // WS192: a recipient opening a shared link has no saved catalogue, so the
+      // show's name must come from the record itself. The lookup row carries it.
+      showName: safeStr(e.collectionName, 120) || null,
     };
+  }
+
+  /**
+   * ---- WS192 (owner, 2026-12-14): ONE description of an external episode ----
+   * The list row and the shared link must produce the same track and the same
+   * card, or the two answer "what is this episode" differently -- the defect
+   * this repo records most often. Mirrors srEpisodeCardArgs().
+   */
+  function extEpisodeCardArgs(ep, pod) {
+    const playArgs = ep.audioUrl ? () => ({
+      kind: 'episode', id: ep.id ?? pod.id,
+      title: ep.title || pod.name,
+      subtitle: pod.name,
+      audioUrl: ep.audioUrl,
+      duration: ep.duration,
+      artwork: ep.artwork || pod.image,
+      provider: 'itunes',
+      // WS100: the show's id, for the title-tap card.
+      programId: pod.id ?? null,
+      // WS88: the EPISODE's description travels with the track.
+      description: ep.description || null,
+      // WS95: the episode's own page from the feed.
+      url: ep.link || null,
+    }) : null;
+    const info = {
+      title: ep.title || pod.name,
+      description: ep.description || null,
+      publishDateUtc: ep.publishDateUtc,
+      duration: ep.duration,
+      artwork: ep.artwork || pod.image,
+      // WS95: the episode's own page (Apple Podcasts), mapped from the feed's
+      // trackViewUrl in mapExtEpisode().
+      url: ep.link || null,
+    };
+    return { playArgs, info };
   }
 
   /**
@@ -16011,11 +16049,38 @@ function seekMeasureRecordText() {
     try { history.replaceState({}, '', `${location.pathname}${location.hash || ''}`); } catch { /* private mode */ }
     try {
       if (link.kind === 'itunes') {
-        // The external catalogue lives in the saved store; find the show by id.
-        const pod = loadExternalPodcasts().find((p) => p.id === link.programId)
-          || { id: link.programId, name: '' };
-        if (!pod.name) { showToast('Poddavsnittet hittades inte.'); return; }
-        openExternalPodcastCard(pod);
+        // ---- WS192 (owner, 2026-12-14) ----
+        // "the other link i sent ... didn't work on android and my own iphone
+        // for some strange reason."
+        //
+        // MEASURED cause: this branch required the SHOW to be in the
+        // recipient's own saved catalogue. A recipient never has the sender's
+        // saves, so the link failed for everyone except the person who shared
+        // it. The show is resolvable from its iTunes id alone -- extEpisodes()
+        // already does exactly that -- so the episode is fetched and its card
+        // opened, the same way the SR branch resolves its own.
+        const saved = loadExternalPodcasts().find((p) => p.id === link.programId);
+        const eps = await extEpisodes(link.programId, EXT_EPISODE_LIMIT_CARD);
+        const ep = eps.find((e) => e.id === link.episodeId);
+        if (ep) {
+          // The saved record wins when the recipient has it (its own artwork
+          // and name); otherwise the lookup row supplies both.
+          const pod = saved && saved.name
+            ? saved
+            : {
+              id: link.programId,
+              name: ep.showName || '',
+              image: ep.artwork || null,
+              provider: 'itunes',
+            };
+          const args = extEpisodeCardArgs(ep, pod);
+          openEpisodeInfoCard(args.info, pod, args.playArgs, undefined, true);
+          return;
+        }
+        // The episode is older than the newest 200 the lookup returns. The show
+        // card is still a truthful destination, and the recipient can find it.
+        if (saved && saved.name) { openExternalPodcastCard(saved); return; }
+        showToast('Poddavsnittet hittades inte.');
         return;
       }
       const data = await apiFetch(`${SR_API}/episodes/index?format=json&programid=${link.programId}&pagination=false`);
@@ -16288,6 +16353,16 @@ function seekMeasureRecordText() {
       subtitle: pod.name,
       image: ep.artwork || pod.image || null,
       maxHeightPx,
+      // ---- WS192 (owner, 2026-12-14): OPEN LOWER ----
+      // "you need to make the card open lower down as i can't see when opened so
+      // high app that it is his pwa app as no channels or podcasts are visible."
+      //
+      // A shared-link card is opened over the WELCOME screen on a fresh session,
+      // and the WS62 short-list floor stretched it to the full band height with a
+      // large empty area below -- which hid the app it was supposed to be
+      // introducing. The floor is already relaxed for the compact card (WS119c),
+      // so this reuses that class rather than adding a second height rule.
+      compact: !!fromSharedLink,
       buildBody: (body, close, header) => {
         // WS133: the track the card would play is resolved ONCE here — the
         // share, the save and (WS137) the playlist all describe the same item.
@@ -16637,21 +16712,9 @@ function seekMeasureRecordText() {
               description: ep.description || null,
               url: ep.link || null,
             }));
-            const playArgs = ep.audioUrl ? () => ({
-                kind: 'episode', id: ep.id ?? pod.id,
-                title: ep.title || pod.name,
-                subtitle: pod.name,
-                audioUrl: ep.audioUrl,
-                duration: ep.duration,
-                artwork: ep.artwork || pod.image,
-                provider: 'itunes',
-                // WS100: the show's id, for the title-tap card.
-                programId: pod.id ?? null,
-                // WS88: the EPISODE's description travels with the track.
-                description: ep.description || null,
-                // WS95: the episode's own page from the feed.
-                url: ep.link || null,
-              }) : null;
+            // WS192: the same builder the shared link uses, so the row and the
+            // link cannot describe one episode differently.
+            const { playArgs, info } = extEpisodeCardArgs(ep, pod);
             if (ep.audioUrl) {
               row.onclick = () => {
                 closeAllCards();
@@ -16661,16 +16724,7 @@ function seekMeasureRecordText() {
             // WS84: long-press opens the episode's information card.
             // WS133: the same open is on the discreet ⓘ to the right of the
             // bookmark, identical to the SR card.
-            const openInfo = () => openEpisodeInfoCard({
-              title: ep.title || pod.name,
-              description: ep.description || null,
-              publishDateUtc: ep.publishDateUtc,
-              duration: ep.duration,
-              artwork: ep.artwork || pod.image,
-              // WS95: the episode's own page (Apple Podcasts), mapped from
-              // the feed's trackViewUrl in mapExtEpisode().
-              url: ep.link || null,
-            }, pod, playArgs);
+            const openInfo = () => openEpisodeInfoCard(info, pod, playArgs);
             addLongPress(row, openInfo);
             row.appendChild(buildEpisodeInfoButton(openInfo));
             list.appendChild(row);

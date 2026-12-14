@@ -436,6 +436,9 @@ test('WS96: the iTunes card mounts the filter over its rows', async () => {
     const formatTime = () => '1 jan';
     const formatDay = () => '1 jan';
     const fmtDur = (s) => String(s) + ' min';
+    // WS192: the row's track and card are built by extEpisodeCardArgs now, the
+    // same builder the shared link uses. Extracted from app.js, not retyped.
+    ${grab('extEpisodeCardArgs')}
     ${grab('openExternalPodcastCard')}
     return { openExternalPodcastCard };
   `);
