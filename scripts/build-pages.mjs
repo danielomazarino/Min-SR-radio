@@ -214,9 +214,31 @@ for (const file of ['index.html', 'sw.js', 'manifest.webmanifest']) {
 for (const file of ['index.html', 'sw.js', hashed.get('app.js'), hashed.get('styles.css')]) {
   fs.copyFileSync(path.join(dist, file), path.join(root, file));
 }
+// ---- WS193 (owner, 2026-12-14): KEEP ONE PREVIOUS BUILD ----
+// "i clicked on the pwa app icon a minute ago, and it opened like attached" --
+// a header over an empty screen. Every build renames the bundle, and GitHub
+// Pages publishes a deploy over several minutes while serving HTML with a
+// ten-minute max-age, so a client can hold an index.html that names the
+// PREVIOUS hash. Deleting that file turned the app into a blank screen for
+// anyone whose shell was a build behind.
+//
+// One previous file per kind is kept and rotated: the newest non-current one.
+// That is enough for a shell one deploy behind, and it cannot grow.
+const previous = { 'app.js': null, 'styles.css': null };
 for (const file of fs.readdirSync(root)) {
-  if (/^app\.[a-f0-9]{8}\.js$/.test(file) && file !== hashed.get('app.js')) fs.rmSync(path.join(root, file));
-  if (/^styles\.[a-f0-9]{8}\.css$/.test(file) && file !== hashed.get('styles.css')) fs.rmSync(path.join(root, file));
+  const kind = /^app\.[a-f0-9]{8}\.js$/.test(file) ? 'app.js'
+    : /^styles\.[a-f0-9]{8}\.css$/.test(file) ? 'styles.css' : null;
+  if (!kind || file === hashed.get(kind)) continue;
+  const mtime = fs.statSync(path.join(root, file)).mtimeMs;
+  const best = previous[kind];
+  if (!best || mtime > best.mtime) previous[kind] = { file, mtime };
+}
+for (const file of fs.readdirSync(root)) {
+  const kind = /^app\.[a-f0-9]{8}\.js$/.test(file) ? 'app.js'
+    : /^styles\.[a-f0-9]{8}\.css$/.test(file) ? 'styles.css' : null;
+  if (!kind || file === hashed.get(kind)) continue;
+  if (previous[kind] && previous[kind].file === file) continue;
+  fs.rmSync(path.join(root, file));
 }
 for (const module of moduleAssets) {
   const target = path.join(root, module);
