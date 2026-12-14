@@ -2608,20 +2608,6 @@ import {
     // so the shape is fixed rather than created on first assignment.
     clearedAt: null,
     lockScreen: null,
-    // ---- WS195 (owner, 2026-12-14): what the LOCK SCREEN was TOLD ----
-    // "on the version on the phone attached it doesn't sync", on build 21d198c.
-    //
-    // The published timeline is invisible from inside the app: a rejection is
-    // swallowed by the guard that keeps playback safe, and the platform then
-    // describes something else. This records every publish, the reason for every
-    // skip, and any refusal -- so the next device pass reads what the OS was
-    // handed instead of re-deriving a theory.
-    positionState: {
-      publishes: 0,
-      lastPublished: null,   // { duration, currentTime, playbackRate, at }
-      lastError: null,       // { name, message, at }
-      lastSkip: null,        // { reason, at }
-    },
     // Captured at RECEPTION, before any parsing, because the parsed fields are
     // lossy: `nowPlaying.song` keeps only title/artist/startMs/stopMs, and the
     // seek path's entries keep only absolute ms. If the raw payload ever grows
@@ -7018,36 +7004,34 @@ import {
   // defects of exactly this shape. COSMETIC ONLY: it fixes the --:-- display
   // and has nothing to do with which app iOS launches.
   /**
-   * ---- WS194 (owner, 2026-12-14): THE LOCK SCREEN'S TIMELINE ----
-   * "the lock screen player doesn't sync at all times with the timing of the pwa
-   * player. the song attached is mid programme but the timing restarts from the
-   * beginning of the lock screen. quite annoying but not severe"
+   * ---- THE LOCK SCREEN'S TIMELINE ----
    *
-   * WHAT IT PUBLISHED, and why that produced a restart at zero: for a live
-   * channel it sent `duration: Infinity`. The spec requires a finite, positive
-   * duration, so iOS rejected the whole call -- silently, inside the catch at the
-   * bottom -- and the lock screen fell back to the ELEMENT's own media timeline,
-   * which begins at the start of the loaded playlist. That is why it read 0:00
-   * while the panel was mid programme, and why nothing the app did moved it.
+   * THE CAUSE OF THE WHOLE 2026-12-14 INVESTIGATION, recorded so it is not
+   * re-derived: the object sent here carried `currentTime` instead of
+   * `position`. MediaPositionState has exactly three members -- `duration`,
+   * `playbackRate`, `position` -- and an unknown member is silently ignored, so
+   * every publish said how long the media was and never where the playhead was.
+   * The system then ran its own clock from zero. Four other mechanisms were
+   * "tested and disproved" on the device before that was found, because both the
+   * diagnostics and the tests asserted the wrong member and so confirmed the
+   * mistake instead of catching it.
    *
-   * A live channel is now published as the DVR WINDOW: the distance from the
-   * window's start, over the window's length. That is exactly the timeline the
-   * player's own seek bar draws (seekToWindowFraction), so the two surfaces
-   * describe one timeline instead of two. `updateSeekableState()` is the ONE
-   * writer of those two numbers, so this reads them rather than measuring the
-   * element a second way.
+   * WHAT THIS PUBLISHES NOW:
+   *   - a live channel: the DVR WINDOW -- distance from the window's start over
+   *     its length, which is the timeline the player's own seek bar draws
+   *     (seekToWindowFraction), so the two surfaces cannot disagree. The numbers
+   *     are READ from updateSeekableState(), the one writer of both;
+   *   - an episode: its own length and its playhead.
    *
-   * When the window is not known yet (the first seconds of a connection) it
-   * publishes NOTHING, which leaves the lock screen alone rather than asserting
-   * a timeline that is about to change.
+   * When a live window or an episode length is not known yet it publishes
+   * NOTHING, which leaves the lock screen alone rather than asserting a timeline
+   * that is about to change.
    */
   function syncMediaPosition() {
     if (!mediaSession) return;
     const cur = state.current;
     if (!cur) return;
     const rate = audioEl.playbackRate || 1;
-    const note = META_DIAG.positionState;
-    const skip = (reason) => { note.lastSkip = { reason, at: new Date().toISOString() }; };
     // ---- WS203 (owner, 2026-12-14): THE PROPERTY IS `position` ----
     // MediaPositionState has exactly three members: `duration`, `playbackRate`
     // and `position`. This object used to carry `currentTime`, which is not one
@@ -7064,7 +7048,7 @@ import {
       updateSeekableState();
       const start = cur.seekableStart;
       const end = cur.seekableEnd;
-      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) { skip('no-dvr-window'); return; }
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
       const duration = end - start;
       const now = Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : start;
       posState = {
@@ -7074,7 +7058,7 @@ import {
       };
     } else {
       const duration = audioEl.duration;
-      if (!Number.isFinite(duration) || duration <= 0) { skip('no-length-yet'); return; }
+      if (!Number.isFinite(duration) || duration <= 0) return;
       posState = {
         duration,
         playbackRate: rate,
@@ -7084,23 +7068,8 @@ import {
     try {
       if (typeof mediaSession.setPositionState === 'function') {
         mediaSession.setPositionState(posState);
-        note.publishes += 1;
-        note.lastPublished = { ...posState, at: new Date().toISOString() };
-        // WS199: the WS198 re-assert is GONE. It asked the system to re-read a
-        // snapshot on every publish, which is what the owner then saw as the
-        // time appearing and being taken away again. It did not make the clock
-        // track, so it is not worth the churn it caused.
       }
-    } catch (err) {
-      // Never breaks playback -- but a refusal is now RECORDED rather than
-      // discarded, because a rejected publish is exactly what leaves the lock
-      // screen describing the element's timeline instead of ours.
-      note.lastError = {
-        name: err && err.name ? err.name : 'Error',
-        message: err && err.message ? String(err.message).slice(0, 200) : '',
-        at: new Date().toISOString(),
-      };
-    }
+    } catch { /* throws on some platforms — must never break playback */ }
   }
 
   /**
@@ -7135,59 +7104,6 @@ import {
       if (!state.current) return;
       syncMediaPosition();
     }, 5000);
-  }
-
-  /**
-   * ---- WS195 (owner, 2026-12-14): ONE reading of the lock-screen record ----
-   * "check all diagnostics under settings and update the code and add new
-   * buttons there as needed. don't change anything under Info."
-   *
-   * The Settings diagnostics page and the big copy both describe the same thing,
-   * so they read it through this one function rather than assembling it twice.
-   * Captured at call time: the copy path takes it at the same instant as the
-   * rest of its snapshot, and the panel takes it on each repaint.
-   */
-  function lockScreenRecord() {
-    const cur = state.current;
-    const ps = META_DIAG.positionState || {};
-    return {
-      publishes: ps.publishes || 0,
-      timerRunning: !!audioEl._srPosTimer,
-      lastPublished: ps.lastPublished || null,
-      lastSkip: ps.lastSkip || null,
-      lastError: ps.lastError || null,
-      playbackState: mediaSession ? mediaSession.playbackState : null,
-      metadataPresent: mediaSession ? !!mediaSession.metadata : null,
-      seekableStart: cur && Number.isFinite(cur.seekableStart) ? cur.seekableStart : null,
-      seekableEnd: cur && Number.isFinite(cur.seekableEnd) ? cur.seekableEnd : null,
-    };
-  }
-
-  /**
-   * The lock-screen record as a few plain lines. PURE: takes the record, returns
-   * text, touches nothing — so the panel and the clipboard button cannot show
-   * two different readings, and the format can be driven in a test.
-   */
-  function lockScreenStatusText(rec) {
-    const r = rec || {};
-    const secs = (v) => (Number.isFinite(v) ? `${Math.round(v)} s` : '—');
-    const stamp = (iso) => (typeof iso === 'string' && iso.length >= 19 ? iso.slice(11, 19) : '—');
-    const lines = [
-      `publicerat: ${r.publishes ?? 0}`,
-      `uppdateringstimer: ${r.timerRunning ? 'ja' : 'nej'}`,
-      `senast skickat: ${r.lastPublished
-        ? `position ${secs(r.lastPublished.position)} av ${secs(r.lastPublished.duration)} kl ${stamp(r.lastPublished.at)}`
-        : 'inget'}`,
-      `senast överhoppat: ${r.lastSkip ? `${r.lastSkip.reason} kl ${stamp(r.lastSkip.at)}` : 'inget'}`,
-      `senast avvisat: ${r.lastError
-        ? `${r.lastError.name}: ${r.lastError.message} kl ${stamp(r.lastError.at)}`
-        : 'inget'}`,
-      `spelläge: ${r.playbackState ?? '—'}`,
-      `metadata: ${r.metadataPresent === null || r.metadataPresent === undefined
-        ? '—' : (r.metadataPresent ? 'ja' : 'nej')}`,
-      `DVR-fönster: ${secs(r.seekableStart)} – ${secs(r.seekableEnd)}`,
-    ];
-    return lines.join('\n');
   }
 
   function stopPositionSync() {
@@ -8983,31 +8899,6 @@ import {
       }
     }
     L.push('');
-    // ---- WS195 (owner, 2026-12-14): what the LOCK SCREEN was told ----
-    // The owner's report is about the lock screen, and the rest of this dump
-    // describes the stream. Without this section the two cannot be compared:
-    // "the app never published" and "the platform ignored what it published"
-    // produce the same screenshot.
-    L.push('== LOCK SCREEN (what we publish) ==');
-    const lk = d.lockScreen || {};
-    L.push(`publishes this session: ${lk.publishes ?? 'not captured'}`);
-    L.push(`refresh timer running: ${lk.timerRunning === undefined ? 'not captured'
-      : (lk.timerRunning ? 'yes' : 'no')}`);
-    L.push(`last publish: ${lk.lastPublished
-      ? `position ${lk.lastPublished.position} / duration ${lk.lastPublished.duration} at ${lk.lastPublished.at}`
-      : (lk.lastPublished === null ? 'none' : 'not captured')}`);
-    L.push(`last skip: ${lk.lastSkip ? `${lk.lastSkip.reason} at ${lk.lastSkip.at}` : 'none'}`);
-    L.push(`last refusal: ${lk.lastError
-      ? `${lk.lastError.name}: ${lk.lastError.message} at ${lk.lastError.at}`
-      : 'none'}`);
-    L.push(`session playbackState: ${lk.playbackState ?? 'not captured'}`);
-    L.push(`session metadata present: ${lk.metadataPresent ?? 'not captured'}`);
-    L.push(`cur.seekableStart / seekableEnd: ${lk.seekableStart ?? 'null'} / ${lk.seekableEnd ?? 'null'}`);
-    L.push('READING THIS: "publishes" climbing with a sensible currentTime means the');
-    L.push('app IS talking to the lock screen, and a lock screen still showing 0:00 is');
-    L.push('the platform ignoring it. "last skip" names why nothing was sent.');
-    L.push('');
-
     L.push('== SAFETY ==');
     L.push('production seek equation: end - (Date.now() - startMs)/1000 — UNCHANGED');
     L.push('this snapshot is diagnostic only; it changed no playback state');
@@ -9052,7 +8943,6 @@ import {
     // input (WS40's rule) and two snapshots cannot mix measurement moments.
     const text = ws40SnapshotText({
       snapshotAtMs: nowMs,
-      lockScreen: lockScreenRecord(),
       appBuild: APP_BUILD,
       transport: WS40.transport || ws40Transport(),
       channelTitle: cur ? (cur.title || cur.name || null) : null,
@@ -14308,55 +14198,10 @@ function seekMeasureRecordText() {
     // also claimed them -- an element can only be in one place, so whichever
     // node was appended last silently won and the other showed nothing. They
     // are now assembled inside ws40Results only.
-    // ---- WS195 (owner, 2026-12-14): THE LOCK SCREEN, ON ITS OWN ----
-    // "check all diagnostics under settings and update the code and add new
-    // buttons there as needed. don't change anything under Info."
-    //
-    // The lock screen cannot be read from the app's own screens, and the big
-    // copy buries it among the stream measurements. This is one section with one
-    // button: the reading is on screen (so a screenshot is enough), and the same
-    // reading can be copied. Both come from lockScreenRecord(), so the panel and
-    // the clipboard cannot disagree.
-    // `.diag-results` is the page's own recessed measurements panel and it
-    // preserves line breaks (`white-space: pre-line`). A plain note collapsed
-    // the eight fields into one wrapped paragraph, which is the opposite of
-    // comparable. `.about-diag-note` is kept for its small type and so the
-    // switch's `is-off` rule still hides it.
-    const lockBox = el('div', { class: 'diag-results about-diag-note', text: '' });
-    const lockCopyLabel = el('span', { class: 'setting-minmax', text: 'Kopiera låsskärmens status' });
-    const lockCopyBtn = el('button', { class: 'setting-row', type: 'button' }, lockCopyLabel);
-    lockCopyBtn.addEventListener('click', async () => {
-      const text = lockScreenStatusText(lockScreenRecord());
-      lockBox.textContent = text;
-      let ok = false;
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(text);
-          ok = true;
-        }
-      } catch { /* handled below */ }
-      if (ok) {
-        showToast('Låsskärmens status kopierad', 1500);
-        lockCopyLabel.textContent = tr('Låsskärmens status kopierad');
-        setTimeout(() => { lockCopyLabel.textContent = tr('Kopiera låsskärmens status'); }, 1500);
-      } else {
-        // The text is already in the box above, so a refused clipboard loses
-        // nothing: the owner can read it or screenshot it.
-        lockCopyLabel.textContent = tr('Kunde inte kopiera — läs avskriften nedan');
-      }
-    });
-    const lockSection = el('div', { class: 'about-diag' },
-      el('h3', { class: 'about-heading', text: 'Låsskärmen' }),
-      el('p', { class: 'about-para',
-        text: 'Vad appen säger till låsskärmen just nu. Spela en kanal eller ett program, läs av här, och kopiera raden nedan om tiderna inte stämmer.' }),
-      el('div', { class: 'diag-action' }, lockCopyBtn),
-      lockBox);
-
     const diagSection = el('div', { class: 'about-diag' },
       el('h3', { class: 'about-heading', text: 'Test och felsökning' }),
       diagSwitch,
-      ws40Section,
-      lockSection);
+      ws40Section);
     // Inert until switched on: hidden, but present in the DOM.
     if (diagFlagRead() !== 'on') diagSection.classList.add('is-off');
     body.appendChild(diagSection);
@@ -14385,9 +14230,6 @@ function seekMeasureRecordText() {
     };
     const paintReadout = () => {
       if (readoutTimer === null) return; // switched off: do not poll at all
-      // WS195: the lock-screen reading follows the same repaint cadence, so it
-      // is never a stale value frozen at the moment the page opened.
-      if (lockBox) lockBox.textContent = lockScreenStatusText(lockScreenRecord());
       const r = metaDiagReadoutLines();
       readout.textContent = r.primary;
       readoutNote.textContent = r.secondary || '';
@@ -19207,19 +19049,6 @@ function seekMeasureRecordText() {
         // card cannot be ours — which settles the question without a device.
         apiMetadataPresent: mediaSession ? !!mediaSession.metadata : null,
         apiPlaybackState: mediaSession ? mediaSession.playbackState : null,
-        // WS195: the timeline we publish, and whether the platform took it.
-        // `timerRunning` separates "the app stopped publishing" from "the
-        // platform ignored what it published" -- two different defects.
-        positionState: {
-          ...META_DIAG.positionState,
-          timerRunning: !!audioEl._srPosTimer,
-          elementTimeline: {
-            currentTime: audioEl.currentTime,
-            duration: Number.isFinite(audioEl.duration) ? audioEl.duration : null,
-            seekableStart: cur && Number.isFinite(cur.seekableStart) ? cur.seekableStart : null,
-            seekableEnd: cur && Number.isFinite(cur.seekableEnd) ? cur.seekableEnd : null,
-          },
-        },
       },
 
       audioEl: {
