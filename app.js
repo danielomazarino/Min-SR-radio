@@ -3498,6 +3498,8 @@ import {
       && state.current.transport === 'hls') {
       updateSeekableState();
     }
+    // WS198: keep the published timeline within a second of the playhead.
+    if (state.current) syncMediaPositionOnTick();
     // Archived-episode track resolution: currentTime is the source of truth.
     // Covers normal playback, seeks (timeupdate fires after seek), and
     // pause (position stays — the displayed track stays consistent).
@@ -7074,6 +7076,20 @@ import {
         mediaSession.setPositionState(position);
         note.publishes += 1;
         note.lastPublished = { ...position, at: new Date().toISOString() };
+        // ---- WS198 (owner, 2026-12-14): ASK FOR THE REFRESH ----
+        // "when pausing on the lock screen and clicking on play sometimes the
+        // time jumps to the right place. but it default always starts at 0"
+        //
+        // That is the mechanism, stated by the owner rather than guessed: the
+        // platform re-reads the timeline on an ACTION and not on
+        // setPositionState alone. Pause and play each run updateMediaSession(),
+        // which assigns playbackState -- and that assignment is the refresh.
+        //
+        // So every publish now re-asserts the state. Assigning the value it
+        // already has is a no-op per the spec, and this is the cheapest way to
+        // ask for the same refresh without inventing an action (a pause/play
+        // toggle would audibly interrupt playback to update a clock).
+        try { mediaSession.playbackState = audioEl.paused ? 'paused' : 'playing'; } catch { /* ignore */ }
       }
     } catch (err) {
       // Never breaks playback -- but a refusal is now RECORDED rather than
@@ -7085,6 +7101,32 @@ import {
         at: new Date().toISOString(),
       };
     }
+  }
+
+  /**
+   * ---- WS198 (owner, 2026-12-14): PUBLISH ON THE PLAYHEAD, NOT ON A METRONOME ----
+   * Device evidence from the Settings diagnostics on build b28a593, Jazzradion
+   * programme: "publicerat: 44", "senast skickat: 1807 s av 3540 s", "senast
+   * avvisat: inget". So the app WAS publishing the right position and nothing
+   * refused it — and the lock screen still read 0:00.
+   *
+   * That leaves the cadence. The five-second timer means the position the
+   * platform holds is up to five seconds stale, and a platform that decides
+   * whether to trust a position state by comparing it with the element's own
+   * clock can reject a value that is already behind. Publishing from
+   * `timeupdate` (about four times a second) keeps it within a second of the
+   * playhead, which is also what the lock screen should show.
+   *
+   * Throttled to 1 Hz: `setPositionState` is not free, and 4 Hz buys nothing on
+   * a clock that reads whole seconds. The five-second timer stays as a safety
+   * net for when `timeupdate` stops firing (backgrounded, stalled).
+   */
+  let lastPositionPublishAt = 0;
+  function syncMediaPositionOnTick() {
+    const nowMs = Date.now();
+    if (nowMs - lastPositionPublishAt < 1000) return;
+    lastPositionPublishAt = nowMs;
+    syncMediaPosition();
   }
 
   function startPositionSync() {

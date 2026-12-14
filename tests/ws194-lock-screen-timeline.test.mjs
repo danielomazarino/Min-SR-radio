@@ -42,24 +42,23 @@ function publish({ kind, currentTime, duration, window, rate = 1 }) {
   else { cur.seekableStart = null; cur.seekableEnd = null; }
   const body = grab('syncMediaPosition').replace(/^\s{2}/gm, '');
   const record = { publishes: 0, lastPublished: null, lastError: null, lastSkip: null };
+  const session = { playbackState: null, setPositionState: (p) => calls.push(p) };
   const factory = new Function('deps', `
     const { mediaSession, state, audioEl, updateSeekableState, META_DIAG } = deps;
     ${body}
-    return { syncMediaPosition };
+    return { syncMediaPosition, session: mediaSession };
   `);
   const world = factory({
-    mediaSession: {
-      setPositionState: (p) => calls.push(p),
-    },
+    mediaSession: session,
     state: { current: cur },
     META_DIAG: { positionState: record },
-    audioEl: { currentTime, duration, playbackRate: rate },
+    audioEl: { currentTime, duration, playbackRate: rate, paused: false },
     // The real one writes the two fields; here the fields are already set, so
     // this only proves the function asks that writer to refresh them.
     updateSeekableState: () => { world.refreshed = true; },
   });
   world.syncMediaPosition();
-  return { published: calls, refreshed: !!world.refreshed, record };
+  return { published: calls, refreshed: !!world.refreshed, record, session: world.session };
 }
 
 test('WS194: a live channel publishes the DVR window, not Infinity', () => {
@@ -192,4 +191,43 @@ test('WS195: the panel and the clipboard read the SAME record', () => {
     'and the copy button must copy that same reading');
   assert.match(src, /lockScreen: lockScreenRecord\(\),/,
     'the big diagnostics copy must use the same record too');
+});
+
+test('WS198: every publish re-asserts the playback state', () => {
+  // OWNER, 2026-12-14: "when pausing on the lock screen and clicking on play
+  // sometimes the time jumps to the right place. but it default always starts
+  // at 0". The platform re-reads the timeline on an ACTION. Re-assigning the
+  // state is the cheapest way to ask for that refresh without interrupting
+  // playback to update a clock.
+  const { published, session } = publish({
+    kind: 'episode', currentTime: 1807, duration: 3540,
+  });
+  assert.equal(published.length, 1);
+  assert.equal(session.playbackState, 'playing',
+    'the state must be asserted with the publish, so the platform re-reads');
+});
+
+test('WS198: the playhead drives the publish, throttled to once a second', () => {
+  // timeupdate fires about four times a second; setPositionState does not need
+  // that, and a clock that reads whole seconds cannot use it.
+  let clock = 1000;
+  let calls = 0;
+  const body = grab('syncMediaPositionOnTick').replace(/^\s{2}/gm, '');
+  const factory = new Function('deps', `
+    const { Date, syncMediaPosition } = deps;
+    let lastPositionPublishAt = 0;
+    ${body.replace('let lastPositionPublishAt = 0;', '')}
+    return { syncMediaPositionOnTick };
+  `);
+  const world = factory({
+    Date: { now: () => clock },
+    syncMediaPosition: () => { calls += 1; },
+  });
+  world.syncMediaPositionOnTick();
+  assert.equal(calls, 1, 'the first tick publishes');
+  clock += 400; world.syncMediaPositionOnTick();
+  clock += 400; world.syncMediaPositionOnTick();
+  assert.equal(calls, 1, 'ticks inside the second are dropped');
+  clock += 300; world.syncMediaPositionOnTick();
+  assert.equal(calls, 2, 'and the next second publishes again');
 });
