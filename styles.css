@@ -4851,8 +4851,10 @@ body.player-gesture-lock {
 .flashes-row { gap: 12px; align-items: center; }
 /* The group needs the same bottom air as every other setting section; the
  * source list previously sat inside a `.setting-section` that supplied it. */
+/* The group wrapper above supplies the section rhythm; the list must not add a
+ * second bottom margin inside it (measured: 28px, twice the card's 14px). */
 .flashes-row { margin-bottom: 0; }
-.news-feed-panel { margin-bottom: 14px; }
+.news-feed-panel { margin-bottom: 0; }
 .flashes-row .news-feed-multi {
   flex: 0 0 auto;
   /* MEASURED: at its natural width the label and caret sat hard against the

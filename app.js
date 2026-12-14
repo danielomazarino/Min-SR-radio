@@ -17645,8 +17645,13 @@ function seekMeasureRecordText() {
     // should be put under the selections". One group; sources first, then how
     // many are shown.
     sheet.appendChild(el('h3', { class: 'section-title', text: 'Flashar' }));
-    sheet.appendChild(flashes.row);
-    sheet.appendChild(flashes.panel);
+    // ---- WS186 (owner, 2026-12-14): "the vertical space to Välj favoriter is
+    // too cramped. doesn't look logical compared to design of section on the
+    // card". The controls were appended bare, so they had no bottom air of their
+    // own — every other group on this card sits inside a `.setting-section`,
+    // which is where the card's section rhythm lives.
+    sheet.appendChild(el('div', { class: 'setting-section flashes-group' },
+      flashes.row, flashes.panel));
 
     // Selected favorites with custom sorting — order here = order on the
     // home screen (first = leftmost). Placed ABOVE the selection list so the
