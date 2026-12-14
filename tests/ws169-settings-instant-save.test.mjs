@@ -56,11 +56,22 @@ test('the diagnostics are last, under their own heading', () => {
 });
 
 test('every setting is written as it is made, not on a button press', () => {
-  // Flash count: written inside the slider's own input handler.
-  assert.match(sheet, /newsRange\.addEventListener\('input', \(\) => \{\s*saveNewsCount/,
+  // Flash count: written inside the slider's own input handler. WS184 moved the
+  // slider into the shared builder both surfaces use, so the property is
+  // asserted where it now lives.
+  const bStart = src.indexOf('function buildFlashesControls(');
+  assert.ok(bStart > -1, 'the shared flash-controls builder must exist');
+  const bOpen = src.indexOf('{', src.indexOf(') {', bStart));
+  let depth = 0, bEnd = -1;
+  for (let i = bOpen; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}' && --depth === 0) { bEnd = i; break; }
+  }
+  const builder = src.slice(bOpen, bEnd + 1);
+  assert.match(builder, /range\.addEventListener\('input', \(\) => \{\s*saveNewsCount/,
     'the flash count must be stored as the slider moves');
   // Flash sources: the selection helper persists before it repaints.
-  assert.match(src, /function setFeedSelection\([^)]*\) \{[\s\S]*?saveNewsSelection\(next\)/,
+  assert.match(builder, /function applySelection\([^)]*\) \{[\s\S]*?saveNewsSelection\(next\)/,
     'a source choice must be stored the moment it is made');
   // Favourites: SR picks persist inside togglePick; the provider rows write to
   // their own stores through their own toggles.

@@ -1178,11 +1178,21 @@ test('WS2 Bug 3: swipe commit-expand leaves the same state as the chevron path',
   // exactly twice, so neither may grow a third writer.
   // Count the WRITES, not the initial attribute: each surface sets the
   // attribute once at build time and writes it twice afterwards (close, toggle).
+  // WS184 moved the dropdown into ONE builder both surfaces call, so the count
+  // is asserted where the control now lives, and neither surface may grow its own.
   const dropdownWrites = (fn) => (stripComments(fn).match(/multiBtn\.setAttribute\('aria-expanded'/g) || []).length;
-  assert.equal(dropdownWrites(region('function openSheet', 'overlay.appendChild(sheet);', APP_JS)), 2,
-    'the settings card\'s source dropdown writes aria-expanded twice (close, toggle)');
-  assert.equal(dropdownWrites(region('function openFlashesPanel', 'overlay.appendChild(sheet);', APP_JS)), 2,
-    'and so does the fold-down panel, on its own — never a third writer on either');
+  const openSheetWrites = dropdownWrites(region('function openSheet', 'overlay.appendChild(sheet);', APP_JS));
+  const panelWrites = dropdownWrites(region('function openFlashesPanel', 'overlay.appendChild(sheet);', APP_JS));
+  const builderWrites = dropdownWrites(region('function buildFlashesControls', 'function openFlashesPanel', APP_JS));
+  // The builder has ONE toggle, which both opens and closes: it writes the
+  // attribute from the panel's own state, so open and close cannot disagree.
+  assert.equal(builderWrites, 1,
+    'the shared dropdown has one writer and it derives the value from the state');
+  assert.match(region('function buildFlashesControls', 'function openFlashesPanel', APP_JS),
+    /multiBtn\.setAttribute\('aria-expanded', String\(open\)\)/,
+    'written from the open/closed state, not from a remembered flag');
+  assert.equal(openSheetWrites + panelWrites, 0,
+    'and no surface writes it again — one owner');
   assert.equal(ariaWriters.length, playerHelper.length + newsToggle.length
     + dropdown.length + newsSource.length,
     'every aria-expanded writer must be one of the four known controls. A new '

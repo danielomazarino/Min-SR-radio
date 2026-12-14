@@ -16811,22 +16811,25 @@ function seekMeasureRecordText() {
    *
    * Closed by a tap anywhere outside the panel, by the ✕, or by swiping it down.
    */
-  function openFlashesPanel() {
-    if ($sheetRoot.firstChild) return;
+  /**
+   * WS184 (owner, 2026-12-14): "remove the separate buttons for sports and news
+   * and put the slider for selection of number of flashes on the same row as the
+   * remaining settings drop down button placed left of it" ... "do the same
+   * design changes where applicable on the settings card. it should look the
+   * same".
+   *
+   * ONE builder, two surfaces: the settings card's FLASHAR group and the
+   * fold-down panel call this. That is what makes them look the same — not two
+   * layouts kept in step by hand. It returns the row (dropdown left, slider
+   * right, the dropdown's own list directly under it) and a `syncBubble` for the
+   * caller to run once the surface is laid out.
+   *
+   * The single-source shortcuts (Nyheter / Sport) are gone at the owner's
+   * request: the list itself still expresses both — one checked box is exactly
+   * the old "Nyheter", Radiosporten alone is the old "Sport".
+   */
+  function buildFlashesControls() {
     let selection = loadNewsSelection();
-
-    const overlay = el('div', { class: 'sheet-overlay' });
-    const sheet = el('div', { class: 'sheet flashes-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Flashar' });
-    const grab = el('div', { class: 'sheet-grab-zone', 'aria-hidden': 'true' }, el('div', { class: 'sheet-grab' }));
-    const closeBtn = el('button', {
-      class: 'sheet-close', type: 'button', 'aria-label': 'Stäng',
-      text: '✕', onclick: () => close(),
-    });
-    const header = el('div', { class: 'sheet-header sheet-header-stacked' },
-      el('div', { class: 'sheet-header-actions' }, closeBtn),
-      el('div', { class: 'sheet-title', text: 'Flashar' }));
-
-    const feedBtns = {};
     const sourceChecks = {};
     const feedPanel = el('div', { class: 'news-feed-panel', hidden: 'hidden' });
     const allCheck = el('input', { type: 'checkbox' });
@@ -16836,39 +16839,41 @@ function seekMeasureRecordText() {
     }, el('span', { text: 'Flashar' }),
     el('span', { class: 'news-feed-caret', 'aria-hidden': 'true', text: '▾' }));
 
+    const count = loadNewsCount();
+    const range = el('input', {
+      class: 'setting-range', type: 'range', min: '4', max: '20', step: '2',
+      value: String(count), 'aria-label': 'Antal nyheter att visa',
+    });
+    const bubble = el('span', { class: 'thumb-bubble', text: String(count) });
+    const syncBubble = () => {
+      const min = Number(range.min), max = Number(range.max);
+      const frac = (Number(range.value) - min) / (max - min);
+      const trackW = range.clientWidth - 34;
+      bubble.style.left = `${frac * trackW}px`;
+      bubble.textContent = range.value;
+    };
+    range.addEventListener('input', () => {
+      saveNewsCount(Number(range.value));
+      syncBubble();
+    });
+
+    function sync() {
+      for (const [name, cb] of Object.entries(sourceChecks)) cb.checked = selection.includes(name);
+      const allOn = NEWS_SOURCE_ORDER.every((k) => selection.includes(k));
+      allCheck.checked = allOn;
+      allCheck.indeterminate = !allOn && selection.length > 0;
+      // "Flashar" reads as chosen whenever the list is what decides them, which
+      // is now always; the single-shortcut buttons are gone.
+      multiBtn.classList.add('active');
+      multiBtn.setAttribute('aria-pressed', 'true');
+    }
     function applySelection(keys, changedKey) {
       let next = [...new Set(keys.filter((k) => NEWS_FEEDS[k]))];
       if (!next.length) next = changedKey ? [changedKey] : ['ekot'];
       selection = saveNewsSelection(next);
       sync();
     }
-    function sync() {
-      const single = selection.length === 1 ? selection[0] : null;
-      for (const [name, btn] of Object.entries(feedBtns)) {
-        const on = single === name;
-        btn.classList.toggle('active', on);
-        btn.setAttribute('aria-pressed', String(on));
-      }
-      const multiOn = !(single === 'ekot' || single === 'sport');
-      multiBtn.classList.toggle('active', multiOn);
-      multiBtn.setAttribute('aria-pressed', String(multiOn));
-      for (const [name, cb] of Object.entries(sourceChecks)) cb.checked = selection.includes(name);
-      const allOn = NEWS_SOURCE_ORDER.every((k) => selection.includes(k));
-      allCheck.checked = allOn;
-      allCheck.indeterminate = !allOn && selection.length > 0;
-    }
 
-    for (const name of NEWS_SINGLE) {
-      feedBtns[name] = el('button', {
-        class: 'news-feed-btn', type: 'button', 'aria-pressed': 'false',
-        text: NEWS_FEEDS[name].label,
-        onclick: () => {
-          applySelection([name]);
-          feedPanel.hidden = true;
-          multiBtn.setAttribute('aria-expanded', 'false');
-        },
-      });
-    }
     for (const name of NEWS_SOURCE_ORDER) {
       const cb = el('input', { type: 'checkbox' });
       cb.addEventListener('change', () => {
@@ -16891,35 +16896,30 @@ function seekMeasureRecordText() {
     });
     sync();
 
-    // Count slider, same range and writer as the settings card.
-    const count = loadNewsCount();
-    const range = el('input', {
-      class: 'setting-range', type: 'range', min: '4', max: '20', step: '2',
-      value: String(count), 'aria-label': 'Antal nyheter att visa',
-    });
-    const bubble = el('span', { class: 'thumb-bubble', text: String(count) });
-    const syncBubble = () => {
-      const min = Number(range.min), max = Number(range.max);
-      const frac = (Number(range.value) - min) / (max - min);
-      const trackW = range.clientWidth - 34;
-      bubble.style.left = `${frac * trackW}px`;
-      bubble.textContent = range.value;
-    };
-    range.addEventListener('input', () => {
-      saveNewsCount(Number(range.value));
-      syncBubble();
-    });
-    requestAnimationFrame(syncBubble);
+    const row = el('div', { class: 'setting-row flashes-row' },
+      multiBtn,
+      el('div', { class: 'setting-slider-wrap' }, range, bubble));
+    return { row, panel: feedPanel, syncBubble };
+  }
 
-    const body = el('div', { class: 'flashes-panel-body' },
-      el('h3', { class: 'section-title sub-heading', text: 'Flashkällor' }),
-      el('div', { class: 'setting-row news-feed-row' }, feedBtns.ekot, feedBtns.sport, multiBtn),
-      feedPanel,
-      el('h3', { class: 'section-title sub-heading', text: 'Antal flashar' }),
-      el('div', { class: 'setting-row' },
-        el('span', { class: 'setting-minmax', text: '4' }),
-        el('div', { class: 'setting-slider-wrap' }, range, bubble),
-        el('span', { class: 'setting-minmax', text: '20' })));
+  function openFlashesPanel() {
+    if ($sheetRoot.firstChild) return;
+
+    const overlay = el('div', { class: 'sheet-overlay' });
+    const sheet = el('div', { class: 'sheet flashes-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Flashar' });
+    const grab = el('div', { class: 'sheet-grab-zone', 'aria-hidden': 'true' }, el('div', { class: 'sheet-grab' }));
+    const closeBtn = el('button', {
+      class: 'sheet-close', type: 'button', 'aria-label': 'Stäng',
+      text: '✕', onclick: () => close(),
+    });
+    // The same header the settings and Info cards use: controls row, title
+    // beneath at the card's full width.
+    const header = el('div', { class: 'sheet-header sheet-header-stacked' },
+      el('div', { class: 'sheet-header-actions' }, closeBtn),
+      el('div', { class: 'sheet-title', text: 'Flashar' }));
+
+    const flashes = buildFlashesControls();
+    const body = el('div', { class: 'flashes-panel-body' }, flashes.row, flashes.panel);
 
     sheet.appendChild(grab);
     sheet.appendChild(header);
@@ -16927,6 +16927,7 @@ function seekMeasureRecordText() {
     overlay.appendChild(sheet);
     $sheetRoot.appendChild(overlay);
     document.body.style.overflow = 'hidden';
+    requestAnimationFrame(flashes.syncBubble);
 
     // Tapping ANYWHERE outside the panel closes it — the owner's wording.
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
@@ -17430,123 +17431,20 @@ function seekMeasureRecordText() {
       searchTimer = setTimeout(() => loadItems(kind, q), 300);
     });
 
-    // News count setting (4–20, step 2) — its own section with a header
-    const newsCount = loadNewsCount();
-    const newsRange = el('input', {
-      class: 'setting-range', type: 'range', min: '4', max: '20', step: '2',
-      value: String(newsCount), 'aria-label': 'Antal nyheter att visa',
-    });
-    // Value bubble rides on the thumb (JS-positioned; CSS pseudo-elements on
-    // slider thumbs don't work in WebKit).
-    const thumbBubble = el('span', { class: 'thumb-bubble', text: String(newsCount) });
-    const syncBubble = () => {
-      const min = Number(newsRange.min), max = Number(newsRange.max);
-      const frac = (Number(newsRange.value) - min) / (max - min);
-      // thumb center = trackLeft + thumbRadius + frac * (trackWidth - thumbWidth)
-      const trackW = newsRange.clientWidth - 34;
-      thumbBubble.style.left = `${frac * trackW}px`;
-      thumbBubble.textContent = newsRange.value;
-    };
-    newsRange.addEventListener('input', () => {
-      saveNewsCount(Number(newsRange.value));
-      syncBubble();
-    });
-    const newsSetting = el('div', { class: 'setting-section' },
-      el('h3', { class: 'section-title sub-heading', text: 'Antal flashar' }),
-      el('div', { class: 'setting-row' },
-        el('span', { class: 'setting-minmax', text: '4' }),
-        el('div', { class: 'setting-slider-wrap' }, newsRange, thumbBubble),
-        el('span', { class: 'setting-minmax', text: '20' })));
-
-    // WS84/WS116: news sources. Ekot ("Nyheter") and Radiosporten ("Sport")
-    // stay as single-choice buttons; "Flashar" is now a multi-select dropdown
-    // over all four verified feeds. The change takes effect on the next home
-    // render (the sheet's Spara re-boots the home screen via onDone: boot).
-    let newsSelection = loadNewsSelection();
-    const feedBtns = {};
-    const sourceChecks = {};
-    const feedPanel = el('div', { class: 'news-feed-panel', hidden: 'hidden' });
-    const allCheck = el('input', { type: 'checkbox' });
-    const allRow = el('label', { class: 'news-feed-option news-feed-all' },
-      allCheck, el('span', { text: 'Alla källor' }));
-    const multiBtn = el('button', {
-      class: 'news-feed-btn news-feed-multi', type: 'button',
-      'aria-haspopup': 'true', 'aria-expanded': 'false',
-      'aria-label': 'Välj nyhetskällor',
-    }, el('span', { text: 'Flashar' }),
-    el('span', { class: 'news-feed-caret', 'aria-hidden': 'true', text: '▾' }));
-
-    function syncFeedControls() {
-      const single = newsSelection.length === 1 ? newsSelection[0] : null;
-      for (const [name, btn] of Object.entries(feedBtns)) {
-        const on = single === name;
-        btn.classList.toggle('active', on);
-        btn.setAttribute('aria-pressed', String(on));
-      }
-      const multiOn = !(single === 'ekot' || single === 'sport');
-      multiBtn.classList.toggle('active', multiOn);
-      multiBtn.setAttribute('aria-pressed', String(multiOn));
-      for (const [name, cb] of Object.entries(sourceChecks)) {
-        cb.checked = newsSelection.includes(name);
-      }
-      const allOn = NEWS_SOURCE_ORDER.every((k) => newsSelection.includes(k));
-      allCheck.checked = allOn;
-      allCheck.indeterminate = !allOn && newsSelection.length > 0;
-    }
-    function setFeedSelection(keys, changedKey) {
-      let next = [...new Set(keys.filter((k) => NEWS_FEEDS[k]))];
-      // Never leave zero sources: re-select the one the user just cleared.
-      if (!next.length) next = changedKey ? [changedKey] : ['ekot'];
-      newsSelection = saveNewsSelection(next);
-      syncFeedControls();
-    }
-    function closeFeedPanel() {
-      feedPanel.hidden = true;
-      multiBtn.setAttribute('aria-expanded', 'false');
-    }
-
-    for (const name of NEWS_SINGLE) {
-      feedBtns[name] = el('button', {
-        class: 'news-feed-btn', type: 'button', 'aria-pressed': 'false',
-        text: NEWS_FEEDS[name].label,
-        onclick: () => { setFeedSelection([name]); closeFeedPanel(); },
-      });
-    }
-    for (const name of NEWS_SOURCE_ORDER) {
-      const cb = el('input', { type: 'checkbox' });
-      cb.addEventListener('change', () => {
-        const cur = new Set(newsSelection);
-        if (cb.checked) cur.add(name); else cur.delete(name);
-        setFeedSelection([...cur], name);
-      });
-      sourceChecks[name] = cb;
-      feedPanel.appendChild(el('label', { class: 'news-feed-option' },
-        cb, el('span', { text: NEWS_FEEDS[name].name })));
-    }
-    feedPanel.insertBefore(allRow, feedPanel.firstChild);
-    allCheck.addEventListener('change', () => {
-      setFeedSelection(allCheck.checked ? [...NEWS_SOURCE_ORDER] : ['ekot'], 'ekot');
-    });
-    multiBtn.addEventListener('click', () => {
-      const open = feedPanel.hidden;
-      feedPanel.hidden = !open;
-      multiBtn.setAttribute('aria-expanded', String(open));
-    });
-    syncFeedControls();
-
-    const feedSection = el('div', { class: 'setting-section' },
-      el('h3', { class: 'section-title sub-heading', text: 'Flashkällor' }),
-      el('div', { class: 'setting-row news-feed-row' },
-        feedBtns.ekot, feedBtns.sport, multiBtn),
-      feedPanel);
+    // ---- WS184 (owner, 2026-12-14): the same block the panel uses -------
+    // "do the same design changes where applicable on the settings card. it
+    // should look the same". One builder, so it cannot look different: the
+    // sources dropdown on the left of the row, the count slider on its right,
+    // and the source list opening directly beneath.
+    const flashes = buildFlashesControls();
     // position the bubble once the sheet is laid out. The resize listener is
     // removed on close — openSheet runs on every open, and without removal
     // listeners accumulate on window across opens (leak, verified 2026-09-22).
-    requestAnimationFrame(syncBubble);
-    window.addEventListener('resize', syncBubble);
+    requestAnimationFrame(flashes.syncBubble);
+    window.addEventListener('resize', flashes.syncBubble);
     const prevSync = window.__srSheetSync;
     if (prevSync) window.removeEventListener('resize', prevSync);
-    window.__srSheetSync = syncBubble;
+    window.__srSheetSync = flashes.syncBubble;
 
     // Structure: header → Info + Spara row → Antal nyheter → Välj favoriter
     const grab = el('div', { class: 'sheet-grab', 'aria-hidden': 'true' });
@@ -17636,8 +17534,8 @@ function seekMeasureRecordText() {
     // should be put under the selections". One group; sources first, then how
     // many are shown.
     sheet.appendChild(el('h3', { class: 'section-title', text: 'Flashar' }));
-    sheet.appendChild(feedSection);
-    sheet.appendChild(newsSetting);
+    sheet.appendChild(flashes.row);
+    sheet.appendChild(flashes.panel);
 
     // Selected favorites with custom sorting — order here = order on the
     // home screen (first = leftmost). Placed ABOVE the selection list so the

@@ -4203,21 +4203,26 @@ body.player-gesture-lock {
  * grab pill floated in the middle of the body. Both surfaces now share ONE set
  * of band rules. */
 .sheet.settings-sheet,
-.sheet.info-sheet {
+.sheet.info-sheet,
+.sheet.flashes-sheet {
   padding-top: 0;
 }
 .sheet.settings-sheet > .sheet-grab-zone,
 .sheet.settings-sheet > .sheet-header,
 .sheet.info-sheet > .sheet-grab-zone,
-.sheet.info-sheet > .sheet-header {
+.sheet.info-sheet > .sheet-header,
+.sheet.flashes-sheet > .sheet-grab-zone,
+.sheet.flashes-sheet > .sheet-header {
   position: sticky;
   z-index: 3;
   background: var(--bg);
 }
 .sheet.settings-sheet > .sheet-grab-zone,
-.sheet.info-sheet > .sheet-grab-zone { top: 0; }
+.sheet.info-sheet > .sheet-grab-zone,
+.sheet.flashes-sheet > .sheet-grab-zone { top: 0; }
 .sheet.settings-sheet > .sheet-header,
-.sheet.info-sheet > .sheet-header { top: var(--card-grab-h, 33px); }
+.sheet.info-sheet > .sheet-header,
+.sheet.flashes-sheet > .sheet-header { top: var(--card-grab-h, 33px); }
 
 /* The introduction the owner asked for, under the header. */
 .section-title.sub-heading {
@@ -4838,6 +4843,24 @@ body.player-gesture-lock {
 
 /* ---------- WS84: news source toggle (Nyheter | Sport) ---------- */
 .news-feed-row { gap: 8px; }
+/* ---- WS184 (owner, 2026-12-14): the flash settings are ONE row ------------
+ * "put the slider for selection of number of flashes on the same row as the
+ * remaining settings drop down button placed left of it". The dropdown keeps its
+ * natural width; the slider takes what is left, so the pair reads as one control
+ * group in both the settings card and the fold-down panel. */
+.flashes-row { gap: 12px; align-items: center; }
+/* The group needs the same bottom air as every other setting section; the
+ * source list previously sat inside a `.setting-section` that supplied it. */
+.flashes-row { margin-bottom: 0; }
+.news-feed-panel { margin-bottom: 14px; }
+.flashes-row .news-feed-multi {
+  flex: 0 0 auto;
+  /* MEASURED: at its natural width the label and caret sat hard against the
+   * border (61px). The control names what the list chooses, so it gets room. */
+  min-width: 116px;
+  padding: 0 14px;
+}
+.flashes-row .setting-slider-wrap { flex: 1 1 auto; min-width: 0; }
 .news-feed-btn {
   flex: 1;
   min-height: 44px;

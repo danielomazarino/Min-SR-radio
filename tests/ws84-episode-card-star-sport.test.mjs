@@ -235,7 +235,11 @@ test('the settings heading spells Nyhetskälla and offers the Flashar dropdown',
   // "news" — "the flashes part should not be titled news any more" — so the
   // heading is now Flashkällor. The property that survives is the SPELLING
   // guard: the old misspelling must never come back.
-  assert.match(src, /text: 'Flashkällor'/, 'the sources heading is now about flashes');
+  // ---- RESTATED 2026-12-14 (WS184, owner): the sources SHORTCUT buttons and
+  // their headings are gone; the list itself carries the choices, and the
+  // dropdown says what it is for.
+  assert.match(src, /'aria-label': 'Välj nyhetskällor'/,
+    'the sources control is now one clearly-labelled dropdown');
   assert.doesNotMatch(src, /text: 'Nyhetskälla'/,
     'the news-titled heading the owner removed must not return');
   assert.ok(!src.includes('Nyhedskälla'), 'the old misspelling must be gone');

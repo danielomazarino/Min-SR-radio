@@ -1434,7 +1434,7 @@ test('WS44c: clearing the search cannot strand the sheet on loading skeletons', 
   // nothing scheduled to replace it, and the sheet showed five permanent grey
   // bars instead of the prompt.
   const inputHandler = stripComments(region(
-    "searchInput.addEventListener('input'", 'const newsRange = el(', APP_JS));
+    "searchInput.addEventListener('input'", 'const flashes = buildFlashesControls();', APP_JS));
   const clearBranch = inputHandler.slice(
     inputHandler.indexOf('if (!q) {'),
     inputHandler.indexOf('searchTimer = setTimeout'));
@@ -1463,7 +1463,7 @@ test('WS44c: a stale external row cannot be labelled a result for a new query', 
   // extracted from the declaration and BOTH call sites are then required to use
   // it -- a check a literal-`podcasts` assertion could never make.
   const inputHandler = stripComments(region(
-    "searchInput.addEventListener('input'", 'const newsRange = el(', APP_JS));
+    "searchInput.addEventListener('input'", 'const flashes = buildFlashesControls();', APP_JS));
   // The IDENTIFIER is what has to be reused, not the value: the declaration
   // reads `const kind = tab;`, so capturing the right-hand side would yield
   // "tab" and the assertions below would then look for `items[tab]` -- which is
@@ -6387,7 +6387,10 @@ test('WS146: the settings card matches the cards, and its icons keep the card ai
     'the bands must stay pinned while the sheet scrolls, as on a card');
   // WS156: the same offset now serves the Info page too, so the selector list is
   // shared; the property is that a header sticks at the card's band offset.
-  assert.match(css, /\.sheet\.(settings|info)-sheet > \.sheet-header \{ top: var\(--card-grab-h/,
+  // ---- RESTATED 2026-12-14 (WS184, owner): the flashes fold-down panel is the
+  // third surface sharing the cards' bands, so the selector list now names three
+  // sheets. The property is unchanged: a header sticks at the card's offset.
+  assert.match(css, /\n\.sheet\.(settings|info)-sheet > \.sheet-header,\n[^}]*?\{ top: var\(--card-grab-h/,
     'the header sticks directly under the band, at the card offset');
   // WS144's air, not an 8px clamp: equal BOX gaps never give equal AIR.
   assert.match(css, /\.sheet-header-actions \{[^}]*gap:\s*0;/,

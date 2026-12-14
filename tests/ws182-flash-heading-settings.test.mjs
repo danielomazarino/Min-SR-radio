@@ -36,14 +36,27 @@ test('the home heading opens the panel itself, not the settings card', () => {
     'and so must the painted heading mark it carried');
 });
 
-test('the panel carries both flashes settings and writes with the shared writers', () => {
+// ---- SUPERSEDED 2026-12-14 (WS184, owner) ---------------------------
+// WHAT IT SAID: the panel must contain the sources list, both headings and the
+// single-source buttons itself. OWNER: "remove the separate buttons for sports
+// and news and put the slider ... on the same row as the remaining settings drop
+// down button" and "do the same design changes where applicable on the settings
+// card. it should look the same". The controls moved into ONE builder both
+// surfaces call — which is what makes them look the same.
+test('the panel and the settings card share ONE flash-controls block', () => {
   const panel = strip(body('openFlashesPanel'));
-  assert.match(panel, /saveNewsSelection\(/, 'sources write through the same store the card uses');
-  assert.match(panel, /saveNewsCount\(/, 'and so does the count');
-  assert.match(panel, /NEWS_SINGLE/, 'the single-source buttons are the same set');
-  assert.match(panel, /NEWS_SOURCE_ORDER/, 'and the multi-source list');
-  assert.match(panel, /text: 'Flashkällor'/, 'the section keeps its own sub-heading');
-  assert.match(panel, /text: 'Antal flashar'/, 'and its count heading');
+  const sheet = strip(body('openSheet'));
+  assert.match(panel, /buildFlashesControls\(\)/, 'the panel uses the shared block');
+  assert.match(sheet, /buildFlashesControls\(\)/, 'and so does the settings card');
+  const builder = strip(body('buildFlashesControls'));
+  assert.match(builder, /saveNewsSelection\(/, 'sources write through the same store');
+  assert.match(builder, /saveNewsCount\(/, 'and so does the count');
+  assert.match(builder, /NEWS_SOURCE_ORDER/, 'the multi-source list is the source of truth');
+  assert.doesNotMatch(builder, /NEWS_SINGLE/,
+    'the Nyheter / Sport shortcut buttons are gone at the owner\'s request');
+  // One row: dropdown left, slider right.
+  assert.match(builder, /class: 'setting-row flashes-row'[\s\S]*?multiBtn,[\s\S]*?setting-slider-wrap/,
+    'the dropdown must sit left of the slider in ONE row');
 });
 
 test('it closes on a tap anywhere outside, and the home re-reads the choices', () => {
