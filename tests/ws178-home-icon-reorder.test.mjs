@@ -136,15 +136,33 @@ test('no surface of the app can be marked, not just the home rows', () => {
   // its fold-down panel is open. The platform marking stays suppressed, and no
   // other surface may grow a tint.
   const tints = [...css.matchAll(/rgba\(10, 132, 255[^;]*;/g)].length;
-  assert.equal(tints, 1, 'exactly one painted mark may exist, and it is the flashes heading');
-  assert.match(css, /\.section-title\.armed \{[^}]*rgba\(10, 132, 255/,
-    'and it belongs to the armed heading class');
+  assert.equal(tints, 1, 'exactly one painted mark may exist');
+  // ---- RESTATED 2026-12-14 (WS189, owner): "long pressing on flashes makes the
+  // header blue now, but doing the same on headers poddar and radiokanaler
+  // doesn't, strange". The one tint now serves BOTH triggers — the flashes
+  // panel's class and a reordering section — so the three headers agree.
+  assert.match(css, /\.section-title\.armed,\s*\n\.section\.reordering \.section-title \{[^}]*rgba\(10, 132, 255/,
+    'the armed class and a reordering section must share the one mark');
 });
 
-test('arming the row paints nothing on the heading', () => {
-  // WS183: the blue tint I painted for the armed heading is gone; the mode shows
-  // itself through the jiggle alone. (The owner first asked for the tint, then
-  // for every marking to be removed — this asserts the final decision.)
-  assert.doesNotMatch(css, /\.section\.reordering \.section-title \{/,
-    'no painted mark may remain on an armed heading');
+test('arming a row paints the heading, exactly like the flashes panel', () => {
+  // ---- RESTATED 2026-12-14 (WS189, owner): "long pressing on flashes makes the
+  // header blue now, but doing the same on headers poddar and radiokanaler
+  // doesn't, strange".
+  //
+  // SUPERSEDED, not deleted: WS183's version asserted `doesNotMatch` on the
+  // reordering selector, because the owner had asked for every marking to be
+  // removed. The marking is back and must now reach the two reorder headings.
+  // This asserts the new property at least as strongly: the section that arms
+  // reordering must carry a tint, and it must be the SAME declaration the
+  // flashes heading uses, so the three headers cannot drift apart again.
+  const rule = css.match(/\.section-title\.armed,\s*\n\.section\.reordering \.section-title \{([^}]*)\}/);
+  assert.ok(rule, 'one rule must cover both the armed class and a reordering section');
+  assert.match(rule[1], /background: rgba\(10, 132, 255/,
+    'and that shared rule is the blue mark');
+  // The sections the owner long-presses are the ones this class lands on.
+  assert.match(src, /sec\.classList\.add\('reordering'\)/,
+    'the reorder row must still put its section into the reordering state');
+  assert.equal([...css.matchAll(/rgba\(10, 132, 255[^;]*;/g)].length, 1,
+    'still exactly one painted mark in the whole sheet');
 });

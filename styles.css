@@ -285,7 +285,13 @@ a:focus-visible {
  * "the header doesn't become blue". This is OUR tint on the home heading while
  * the fold-down panel is open — not the platform's selection marking, which
  * stays off everywhere (the rule below). It hugs the words, like a selection. */
-.section-title.armed {
+.section-title.armed,
+.section.reordering .section-title {
+  /* WS189 (owner, 2026-12-14): "long pressing on flashes makes the header blue
+   * now, but doing the same on headers poddar and radiokanaler doesn't, strange".
+   * ONE mark for the three headers that arm something: the flashes panel sets
+   * `.armed`, and a reordering row gets it through the section's own class — so
+   * the three cannot drift apart again. */
   display: inline-block;
   padding: 1px 5px;
   border-radius: 3px;
