@@ -374,12 +374,6 @@ import {
   // try/catch-wrapped: private mode throws on both read and write, and a
   // storage failure must never break playback.
   const PLAYBACK_POSITIONS_KEY = 'minradio.playback-positions.v1';
-  // WS201: how long a resume may wait for metadata before playback starts
-  // anyway. A HEURISTIC, not a measurement: metadata for a plain audio file
-  // arrives well inside a second, and the wait exists only so the seek can land
-  // before the sound starts. If it does not arrive, starting is better than a
-  // silent player with a play button that looks pressed.
-  const PLAY_WHEN_READY_FALLBACK_MS = 2500;
   // HEURISTICS, not measurements (§5: never hardcode a number to make a
   // report go away). They are named and commented so a future session can
   // question them instead of inheriting them as facts:
@@ -6261,15 +6255,9 @@ import {
       diagLog(`audio-src-set kind=${track.kind} id=${track.id} url=${srcUrl.slice(-50)}`);
       audioEl.src = srcUrl;
       muteForResume(); // WS123: no live-edge snippet before the DVR seek
-      // WS201: a pending resume position must land BEFORE the sound starts —
-      // see playWhenReady(). Without one, start immediately as before.
-      if (Number.isFinite(track.__resumeFromS)) {
-        playWhenReady(track);
-      } else {
-        audioEl.play().catch((err) => {
-          showToast(playbackFailureMessage('Kunde inte starta uppspelning. Försök igen.', track, err, audioEl));
-        });
-      }
+      audioEl.play().catch((err) => {
+        showToast(playbackFailureMessage('Kunde inte starta uppspelning. Försök igen.', track, err, audioEl));
+      });
     } else {
       muteForResume(); // WS123: no live-edge snippet before the DVR seek
       audioEl.play().catch((err) => {
@@ -6362,52 +6350,6 @@ import {
         advanceCandidate();
       }
     }, WATCHDOG_MS);
-  }
-
-  /**
-   * ---- WS201 (owner, 2026-12-14): SEEK, THEN START ----
-   * "do the change and we'll change back if it fails."
-   *
-   * The owner's device evidence: the lock-screen clock runs, but from zero
-   * instead of from the programme position — a CONSTANT OFFSET, with the app
-   * publishing the right value ("senast skickat: 1807 s av 3540 s") and nothing
-   * refused. The mechanism that fits: the resume position is applied on
-   * `loadedmetadata`, AFTER `play()` has already started the sound. The system
-   * anchors its now-playing clock at the position playback BEGAN, and it does
-   * not follow the later jump.
-   *
-   * So when a resume position is pending, playback waits for metadata (which is
-   * where the existing handler applies the seek), and only then starts. The
-   * seek is NOT duplicated here — `loadedmetadata` already has one writer for it.
-   *
-   * A missing `loadedmetadata` must never leave a silent player, so a fallback
-   * timer starts playback anyway; the seek then simply does not land, which is
-   * the behaviour this replaces, not a new failure.
-   */
-  let playWhenReadyTimer = null;
-  function startPlayback(track) {
-    if (playWhenReadyTimer) { clearTimeout(playWhenReadyTimer); playWhenReadyTimer = null; }
-    if (!state.current || state.current !== track) return; // superseded meanwhile
-    audioEl.play().catch((err) => {
-      showToast(playbackFailureMessage('Kunde inte starta uppspelning. Försök igen.', track, err, audioEl));
-    });
-  }
-
-  /**
-   * Ask the EXISTING `loadedmetadata` handler to start playback once it has
-   * applied the pending seek — one listener for one event, and the seek keeps
-   * its single writer. The fallback timer starts playback anyway, so a metadata
-   * event that never arrives leaves the old behaviour rather than silence.
-   */
-  function playWhenReady(track) {
-    track.__playAfterResume = true;
-    if (audioEl.readyState >= 1) { track.__playAfterResume = false; startPlayback(track); return; }
-    if (playWhenReadyTimer) clearTimeout(playWhenReadyTimer);
-    playWhenReadyTimer = setTimeout(() => {
-      playWhenReadyTimer = null;
-      track.__playAfterResume = false;
-      startPlayback(track);
-    }, PLAY_WHEN_READY_FALLBACK_MS);
   }
 
   function clearPlaybackWatchdog() {
@@ -6881,14 +6823,6 @@ import {
       audioEl.currentTime = target;
       diagLog(`resume-seek t=${target}`);
     } catch { /* the element may not accept a seek yet — start from the top */ }
-    // ---- WS201: START AFTER THE SEEK, NOT BEFORE IT ----
-    // The system anchors its now-playing clock at the position playback BEGINS,
-    // and it does not follow a later jump. So when a resume is pending the sound
-    // waits for this handler (see playWhenReady in playTrack).
-    if (cur.__playAfterResume) {
-      cur.__playAfterResume = false;
-      startPlayback(cur);
-    }
   });
 
   // ---- MediaSession (låsskärm / kontrollcenter) ----
