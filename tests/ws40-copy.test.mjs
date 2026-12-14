@@ -71,6 +71,14 @@ const REFUSING_ENV = {
     positionState: { publishes: 0, lastPublished: null, lastSkip: null, lastError: null },
   },
   mediaSession: { playbackState: 'playing', metadata: null },
+  // WS195: the copy path reads the lock-screen record through ONE function, so
+  // the harness receives that function rather than the fields it happens to
+  // read today. Shaped like the real record.
+  lockScreenRecord: () => ({
+    publishes: 0, timerRunning: false, lastPublished: null, lastSkip: null,
+    lastError: null, playbackState: 'playing', metadataPresent: null,
+    seekableStart: null, seekableEnd: null,
+  }),
   APP_BUILD: 'testbuild',
   // Shaped like the real records, not `{}`. The copy path calls
   // `WS40.runs.slice()`, so a bare object fails on a method the real record

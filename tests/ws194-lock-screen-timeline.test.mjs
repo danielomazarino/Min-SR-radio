@@ -136,3 +136,60 @@ test('WS194: the published timeline is seekable through the player\'s own seek',
   assert.match(handler, /updateSeekableState\(\);/, 'and reads the window from its one writer');
   assert.match(handler, /syncMediaPosition\(\);/, 'and republishes the timeline it just moved');
 });
+
+test('WS195: the Settings page shows the lock-screen record as text', () => {
+  // The owner reads this on the phone, so the format is checked on values that
+  // differ from each other: a rounded position, a finite duration, a skip and a
+  // refusal must each be distinguishable from "nothing happened".
+  const body = grab('lockScreenStatusText').replace(/^\s{2}/gm, '');
+  const fn = new Function(`${body}\nreturn lockScreenStatusText;`)();
+  const sent = fn({
+    publishes: 7,
+    timerRunning: true,
+    lastPublished: { currentTime: 612.5, duration: 3540, playbackRate: 1, at: '2026-12-14T16:07:00.000Z' },
+    lastSkip: null,
+    lastError: null,
+    playbackState: 'playing',
+    metadataPresent: true,
+    seekableStart: 1000,
+    seekableEnd: 4540,
+  });
+  assert.match(sent, /publicerat: 7/, 'the publish count must be visible');
+  assert.match(sent, /uppdateringstimer: ja/);
+  assert.match(sent, /senast skickat: 613 s av 3540 s kl 16:07:00/,
+    'the position, the duration and when it was sent');
+  assert.match(sent, /senast överhoppat: inget/);
+  assert.match(sent, /senast avvisat: inget/);
+  assert.match(sent, /DVR-fönster: 1000 s – 4540 s/);
+
+  const skipped = fn({
+    publishes: 0, timerRunning: false, lastPublished: null,
+    lastSkip: { reason: 'no-dvr-window', at: '2026-12-14T16:07:00.000Z' },
+    lastError: null, playbackState: 'playing', metadataPresent: true,
+    seekableStart: null, seekableEnd: null,
+  });
+  assert.match(skipped, /senast överhoppat: no-dvr-window kl 16:07:00/,
+    'a silent app must name WHY it was silent');
+  assert.match(skipped, /senast skickat: inget/);
+  assert.match(skipped, /DVR-fönster: — – —/, 'and must not invent a window');
+
+  const refused = fn({
+    publishes: 3, timerRunning: true, lastPublished: null, lastSkip: null,
+    lastError: { name: 'TypeError', message: 'duration is not finite', at: '2026-12-14T16:07:00.000Z' },
+    playbackState: 'playing', metadataPresent: true, seekableStart: 0, seekableEnd: 10,
+  });
+  assert.match(refused, /senast avvisat: TypeError: duration is not finite/,
+    'a refusal must be quoted, not summarised');
+});
+
+test('WS195: the panel and the clipboard read the SAME record', () => {
+  // Two descriptions of one reading would be the repo's most expensive defect:
+  // the panel could look right while the copied text said something else.
+  const about = src.slice(src.indexOf('function openAbout('));
+  assert.match(about, /lockBox\.textContent = lockScreenStatusText\(lockScreenRecord\(\)\)/,
+    'the Settings readout must be built from the shared record');
+  assert.match(about, /const text = lockScreenStatusText\(lockScreenRecord\(\)\);\n      lockBox\.textContent = text;/,
+    'and the copy button must copy that same reading');
+  assert.match(src, /lockScreen: lockScreenRecord\(\),/,
+    'the big diagnostics copy must use the same record too');
+});

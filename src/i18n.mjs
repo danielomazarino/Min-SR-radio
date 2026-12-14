@@ -454,6 +454,16 @@ Object.assign(COPY_EN, {
   'Oktober 2026': 'October 2026',
 });
 
+// ---- WS195 (owner, 2026-12-14): the lock-screen section on the Settings page ----
+Object.assign(COPY_EN, {
+  'Låsskärmen': 'Lock screen',
+  'Kopiera låsskärmens status': 'Copy lock-screen status',
+  'Låsskärmens status kopierad': 'Lock-screen status copied',
+  'Kunde inte kopiera — läs avskriften nedan': 'Could not copy — read the readout below',
+  'Vad appen säger till låsskärmen just nu. Spela en kanal eller ett program, läs av här, och kopiera raden nedan om tiderna inte stämmer.':
+    'What the app is telling the lock screen right now. Play a channel or a programme, read it here, and copy the line below if the times do not match.',
+});
+
 // ---- WS191 (owner, 2026-12-14): the shared-link note ----
 Object.assign(COPY_EN, {
   'Du öppnar en delad länk i webbläsaren. Öppna Min Radio från hemskärmen för dina egna favoriter och sparade avsnitt.':

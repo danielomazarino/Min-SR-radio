@@ -7095,6 +7095,59 @@ import {
     }, 5000);
   }
 
+  /**
+   * ---- WS195 (owner, 2026-12-14): ONE reading of the lock-screen record ----
+   * "check all diagnostics under settings and update the code and add new
+   * buttons there as needed. don't change anything under Info."
+   *
+   * The Settings diagnostics page and the big copy both describe the same thing,
+   * so they read it through this one function rather than assembling it twice.
+   * Captured at call time: the copy path takes it at the same instant as the
+   * rest of its snapshot, and the panel takes it on each repaint.
+   */
+  function lockScreenRecord() {
+    const cur = state.current;
+    const ps = META_DIAG.positionState || {};
+    return {
+      publishes: ps.publishes || 0,
+      timerRunning: !!audioEl._srPosTimer,
+      lastPublished: ps.lastPublished || null,
+      lastSkip: ps.lastSkip || null,
+      lastError: ps.lastError || null,
+      playbackState: mediaSession ? mediaSession.playbackState : null,
+      metadataPresent: mediaSession ? !!mediaSession.metadata : null,
+      seekableStart: cur && Number.isFinite(cur.seekableStart) ? cur.seekableStart : null,
+      seekableEnd: cur && Number.isFinite(cur.seekableEnd) ? cur.seekableEnd : null,
+    };
+  }
+
+  /**
+   * The lock-screen record as a few plain lines. PURE: takes the record, returns
+   * text, touches nothing — so the panel and the clipboard button cannot show
+   * two different readings, and the format can be driven in a test.
+   */
+  function lockScreenStatusText(rec) {
+    const r = rec || {};
+    const secs = (v) => (Number.isFinite(v) ? `${Math.round(v)} s` : '—');
+    const stamp = (iso) => (typeof iso === 'string' && iso.length >= 19 ? iso.slice(11, 19) : '—');
+    const lines = [
+      `publicerat: ${r.publishes ?? 0}`,
+      `uppdateringstimer: ${r.timerRunning ? 'ja' : 'nej'}`,
+      `senast skickat: ${r.lastPublished
+        ? `${secs(r.lastPublished.currentTime)} av ${secs(r.lastPublished.duration)} kl ${stamp(r.lastPublished.at)}`
+        : 'inget'}`,
+      `senast överhoppat: ${r.lastSkip ? `${r.lastSkip.reason} kl ${stamp(r.lastSkip.at)}` : 'inget'}`,
+      `senast avvisat: ${r.lastError
+        ? `${r.lastError.name}: ${r.lastError.message} kl ${stamp(r.lastError.at)}`
+        : 'inget'}`,
+      `spelläge: ${r.playbackState ?? '—'}`,
+      `metadata: ${r.metadataPresent === null || r.metadataPresent === undefined
+        ? '—' : (r.metadataPresent ? 'ja' : 'nej')}`,
+      `DVR-fönster: ${secs(r.seekableStart)} – ${secs(r.seekableEnd)}`,
+    ];
+    return lines.join('\n');
+  }
+
   function stopPositionSync() {
     if (audioEl._srPosTimer) {
       clearInterval(audioEl._srPosTimer);
@@ -8955,22 +9008,9 @@ import {
     // ---- WS195: the lock-screen record, captured at the SAME instant as
     // everything else and passed IN, so the text stays a pure function of one
     // input (WS40's rule) and two snapshots cannot mix measurement moments.
-    const psRecord = META_DIAG.positionState || {};
-    const lockScreenRecord = {
-      publishes: psRecord.publishes || 0,
-      timerRunning: !!audioEl._srPosTimer,
-      lastPublished: psRecord.lastPublished || null,
-      lastSkip: psRecord.lastSkip || null,
-      lastError: psRecord.lastError || null,
-      playbackState: mediaSession ? mediaSession.playbackState : null,
-      metadataPresent: mediaSession ? !!mediaSession.metadata : null,
-      seekableStart: cur && Number.isFinite(cur.seekableStart) ? cur.seekableStart : null,
-      seekableEnd: cur && Number.isFinite(cur.seekableEnd) ? cur.seekableEnd : null,
-    };
-
     const text = ws40SnapshotText({
       snapshotAtMs: nowMs,
-      lockScreen: lockScreenRecord,
+      lockScreen: lockScreenRecord(),
       appBuild: APP_BUILD,
       transport: WS40.transport || ws40Transport(),
       channelTitle: cur ? (cur.title || cur.name || null) : null,
@@ -14226,10 +14266,55 @@ function seekMeasureRecordText() {
     // also claimed them -- an element can only be in one place, so whichever
     // node was appended last silently won and the other showed nothing. They
     // are now assembled inside ws40Results only.
+    // ---- WS195 (owner, 2026-12-14): THE LOCK SCREEN, ON ITS OWN ----
+    // "check all diagnostics under settings and update the code and add new
+    // buttons there as needed. don't change anything under Info."
+    //
+    // The lock screen cannot be read from the app's own screens, and the big
+    // copy buries it among the stream measurements. This is one section with one
+    // button: the reading is on screen (so a screenshot is enough), and the same
+    // reading can be copied. Both come from lockScreenRecord(), so the panel and
+    // the clipboard cannot disagree.
+    // `.diag-results` is the page's own recessed measurements panel and it
+    // preserves line breaks (`white-space: pre-line`). A plain note collapsed
+    // the eight fields into one wrapped paragraph, which is the opposite of
+    // comparable. `.about-diag-note` is kept for its small type and so the
+    // switch's `is-off` rule still hides it.
+    const lockBox = el('div', { class: 'diag-results about-diag-note', text: '' });
+    const lockCopyLabel = el('span', { class: 'setting-minmax', text: 'Kopiera låsskärmens status' });
+    const lockCopyBtn = el('button', { class: 'setting-row', type: 'button' }, lockCopyLabel);
+    lockCopyBtn.addEventListener('click', async () => {
+      const text = lockScreenStatusText(lockScreenRecord());
+      lockBox.textContent = text;
+      let ok = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          ok = true;
+        }
+      } catch { /* handled below */ }
+      if (ok) {
+        showToast('Låsskärmens status kopierad', 1500);
+        lockCopyLabel.textContent = tr('Låsskärmens status kopierad');
+        setTimeout(() => { lockCopyLabel.textContent = tr('Kopiera låsskärmens status'); }, 1500);
+      } else {
+        // The text is already in the box above, so a refused clipboard loses
+        // nothing: the owner can read it or screenshot it.
+        lockCopyLabel.textContent = tr('Kunde inte kopiera — läs avskriften nedan');
+      }
+    });
+    const lockSection = el('div', { class: 'about-diag' },
+      el('h3', { class: 'about-heading', text: 'Låsskärmen' }),
+      el('p', { class: 'about-para',
+        text: 'Vad appen säger till låsskärmen just nu. Spela en kanal eller ett program, läs av här, och kopiera raden nedan om tiderna inte stämmer.' }),
+      el('div', { class: 'diag-action' }, lockCopyBtn),
+      lockBox);
+
     const diagSection = el('div', { class: 'about-diag' },
       el('h3', { class: 'about-heading', text: 'Test och felsökning' }),
       diagSwitch,
-      ws40Section);
+      ws40Section,
+      lockSection);
     // Inert until switched on: hidden, but present in the DOM.
     if (diagFlagRead() !== 'on') diagSection.classList.add('is-off');
     body.appendChild(diagSection);
@@ -14258,6 +14343,9 @@ function seekMeasureRecordText() {
     };
     const paintReadout = () => {
       if (readoutTimer === null) return; // switched off: do not poll at all
+      // WS195: the lock-screen reading follows the same repaint cadence, so it
+      // is never a stale value frozen at the moment the page opened.
+      if (lockBox) lockBox.textContent = lockScreenStatusText(lockScreenRecord());
       const r = metaDiagReadoutLines();
       readout.textContent = r.primary;
       readoutNote.textContent = r.secondary || '';
