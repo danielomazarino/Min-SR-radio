@@ -3515,13 +3515,13 @@ test('WS11 Part C: MediaSession carries the position-aware programme and song', 
   // The requirement is unchanged and still asserted: the car screen selects the
   // song from the SAME timebase the panel uses. WS205 pins production to the
   // edge anchor until the native candidate has been validated on the device.
-  assert.ok(/pickByPosition\(nowPlaying\.timeline, playheadWallMs\(\)\)/.test(MEDIA_SESSION),
+  assert.ok(/pickByPosition\(nowPlaying\.timeline, playheadWallMs44\(\)\)/.test(MEDIA_SESSION),
     'the session song must be selected by the playhead, as the app does');
-  // The negative side is inverted with the split: the superseded spelling is now
-  // the production anchor, and the risk is the opposite one — silently adopting
-  // the unvalidated native candidate. That is what must not appear here.
-  assert.ok(!/playheadWallMs44\(\)/.test(MEDIA_SESSION),
-    'the session song must not adopt the unvalidated native candidate');
+  // WS207: the native anchor IS production now, so the negative side guards the
+  // older spelling — the car screen must not select the song by a timebase the
+  // panel has moved away from.
+  assert.ok(!/pickByPosition\(nowPlaying\.timeline, playheadWallMs\(\)\)/.test(MEDIA_SESSION),
+    'the session song must not fall back to the edge anchor the panel no longer uses');
   assert.ok(/episodeCurrentTrack/.test(MEDIA_SESSION),
     'podcasts must use the position-aware episode track');
   assert.ok(/_srProgramTitle/.test(MEDIA_SESSION),

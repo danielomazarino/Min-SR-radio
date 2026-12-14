@@ -81,14 +81,13 @@ test('WS205: the non-native transport never uses the native timebase', () => {
     'hls.js must keep its own anchor');
 });
 
-test('WS205: the candidate is measured in the snapshot, production is not switched', () => {
-  // The split is the whole point: measure first, switch only on evidence.
+test('WS207: the switch was made on evidence, and both anchors stay visible', () => {
+  // The device reading (build ed0b7f5, P3) put the candidate 25.8 s behind the
+  // edge anchor, and the server-side playlist reading put the live edge up to
+  // 24 s behind the wall clock. Two independent indications, so production now
+  // uses the native anchor — and both values are still reported, so the next
+  // session can tell whether they have drifted apart again.
   assert.match(src, /candidateWallMs,/, 'the snapshot must carry the candidate');
   assert.match(src, /candidate minus production anchor \(ms\)/,
     'and the copied text must show the difference');
-  const meta = src.slice(src.indexOf('function resolveMetadataForPosition('));
-  const body = meta.slice(0, meta.indexOf('\n  function '))
-    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
-  assert.match(body, /const atMs = playheadWallMs\(\);/,
-    'production metadata keeps the edge anchor until the device validates the candidate');
 });
