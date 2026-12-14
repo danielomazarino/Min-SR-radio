@@ -7048,7 +7048,18 @@ import {
     const rate = audioEl.playbackRate || 1;
     const note = META_DIAG.positionState;
     const skip = (reason) => { note.lastSkip = { reason, at: new Date().toISOString() }; };
-    let position;
+    // ---- WS203 (owner, 2026-12-14): THE PROPERTY IS `position` ----
+    // MediaPositionState has exactly three members: `duration`, `playbackRate`
+    // and `position`. This object used to carry `currentTime`, which is not one
+    // of them — an unknown dictionary member is SILENTLY IGNORED, so every call
+    // ever made here told the system how long the media was and never where the
+    // playhead was. The system then had no position to show and displayed its own
+    // clock from zero.
+    //
+    // This is why four mechanisms "failed" on the device while the diagnostics
+    // reported correct values: the record shows the object the app BUILT, not
+    // what the API consumed. The panel was truthful about the wrong thing.
+    let posState;
     if (cur.kind === 'live') {
       updateSeekableState();
       const start = cur.seekableStart;
@@ -7056,25 +7067,25 @@ import {
       if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) { skip('no-dvr-window'); return; }
       const duration = end - start;
       const now = Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : start;
-      position = {
+      posState = {
         duration,
         playbackRate: rate,
-        currentTime: Math.min(Math.max(now - start, 0), duration),
+        position: Math.min(Math.max(now - start, 0), duration),
       };
     } else {
       const duration = audioEl.duration;
       if (!Number.isFinite(duration) || duration <= 0) { skip('no-length-yet'); return; }
-      position = {
+      posState = {
         duration,
         playbackRate: rate,
-        currentTime: Math.min(Math.max(audioEl.currentTime || 0, 0), duration),
+        position: Math.min(Math.max(audioEl.currentTime || 0, 0), duration),
       };
     }
     try {
       if (typeof mediaSession.setPositionState === 'function') {
-        mediaSession.setPositionState(position);
+        mediaSession.setPositionState(posState);
         note.publishes += 1;
-        note.lastPublished = { ...position, at: new Date().toISOString() };
+        note.lastPublished = { ...posState, at: new Date().toISOString() };
         // WS199: the WS198 re-assert is GONE. It asked the system to re-read a
         // snapshot on every publish, which is what the owner then saw as the
         // time appearing and being taken away again. It did not make the clock
@@ -7165,7 +7176,7 @@ import {
       `publicerat: ${r.publishes ?? 0}`,
       `uppdateringstimer: ${r.timerRunning ? 'ja' : 'nej'}`,
       `senast skickat: ${r.lastPublished
-        ? `${secs(r.lastPublished.currentTime)} av ${secs(r.lastPublished.duration)} kl ${stamp(r.lastPublished.at)}`
+        ? `position ${secs(r.lastPublished.position)} av ${secs(r.lastPublished.duration)} kl ${stamp(r.lastPublished.at)}`
         : 'inget'}`,
       `senast överhoppat: ${r.lastSkip ? `${r.lastSkip.reason} kl ${stamp(r.lastSkip.at)}` : 'inget'}`,
       `senast avvisat: ${r.lastError
@@ -8983,7 +8994,7 @@ import {
     L.push(`refresh timer running: ${lk.timerRunning === undefined ? 'not captured'
       : (lk.timerRunning ? 'yes' : 'no')}`);
     L.push(`last publish: ${lk.lastPublished
-      ? `currentTime ${lk.lastPublished.currentTime} / duration ${lk.lastPublished.duration} at ${lk.lastPublished.at}`
+      ? `position ${lk.lastPublished.position} / duration ${lk.lastPublished.duration} at ${lk.lastPublished.at}`
       : (lk.lastPublished === null ? 'none' : 'not captured')}`);
     L.push(`last skip: ${lk.lastSkip ? `${lk.lastSkip.reason} at ${lk.lastSkip.at}` : 'none'}`);
     L.push(`last refusal: ${lk.lastError

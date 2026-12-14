@@ -71,7 +71,7 @@ test('WS194: a live channel publishes the DVR window, not Infinity', () => {
   assert.equal(published.length, 1, 'exactly one position state must be published');
   const p = published[0];
   assert.equal(p.duration, 3600, 'the duration is the window length, and it is FINITE');
-  assert.equal(p.currentTime, 600, 'the position is measured from the window start');
+  assert.equal(p.position, 600, 'the position is measured from the window start');
   assert.ok(Number.isFinite(p.duration), 'Infinity is what the platform rejected');
   assert.equal(p.playbackRate, 1);
 });
@@ -80,11 +80,11 @@ test('WS194: a live playhead is clamped inside its window', () => {
   // At the live edge the bar sits at the end; a stale element clock can read past
   // it, and a position outside its own duration is rejected by the platform.
   const atEdge = publish({ kind: 'live', currentTime: 4600, window: { start: 1000, end: 4600 } });
-  assert.equal(atEdge.published[0].currentTime, 3600);
+  assert.equal(atEdge.published[0].position, 3600);
   const past = publish({ kind: 'live', currentTime: 5000, window: { start: 1000, end: 4600 } });
-  assert.equal(past.published[0].currentTime, 3600, 'never beyond the duration');
+  assert.equal(past.published[0].position, 3600, 'never beyond the duration');
   const before = publish({ kind: 'live', currentTime: 900, window: { start: 1000, end: 4600 } });
-  assert.equal(before.published[0].currentTime, 0, 'and never below zero');
+  assert.equal(before.published[0].position, 0, 'and never below zero');
 });
 
 test('WS194: an unknown window publishes nothing at all', () => {
@@ -108,14 +108,14 @@ test('WS195: every publish is recorded for the device pass', () => {
   });
   assert.equal(record.publishes, 1, 'the publish must be counted');
   assert.equal(record.lastPublished.duration, 3600);
-  assert.equal(record.lastPublished.currentTime, 600);
+  assert.equal(record.lastPublished.position, 600);
   assert.ok(typeof record.lastPublished.at === 'string', 'and timestamped');
 });
 
 test('WS194: an episode still reports its own length', () => {
   const { published } = publish({ kind: 'episode', currentTime: 300, duration: 1200 });
   assert.equal(published[0].duration, 1200);
-  assert.equal(published[0].currentTime, 300);
+  assert.equal(published[0].position, 300);
   // An episode whose metadata has not loaded yet has no length to report.
   const early = publish({ kind: 'episode', currentTime: 3, duration: Infinity });
   assert.equal(early.published.length, 0, 'no length yet means no claim');
@@ -149,7 +149,7 @@ test('WS195: the Settings page shows the lock-screen record as text', () => {
   const sent = fn({
     publishes: 7,
     timerRunning: true,
-    lastPublished: { currentTime: 612.5, duration: 3540, playbackRate: 1, at: '2026-12-14T16:07:00.000Z' },
+    lastPublished: { position: 612.5, duration: 3540, playbackRate: 1, at: '2026-12-14T16:07:00.000Z' },
     lastSkip: null,
     lastError: null,
     playbackState: 'playing',
@@ -159,7 +159,7 @@ test('WS195: the Settings page shows the lock-screen record as text', () => {
   });
   assert.match(sent, /publicerat: 7/, 'the publish count must be visible');
   assert.match(sent, /uppdateringstimer: ja/);
-  assert.match(sent, /senast skickat: 613 s av 3540 s kl 16:07:00/,
+  assert.match(sent, /senast skickat: position 613 s av 3540 s kl 16:07:00/,
     'the position, the duration and when it was sent');
   assert.match(sent, /senast överhoppat: inget/);
   assert.match(sent, /senast avvisat: inget/);
@@ -239,4 +239,23 @@ test('WS198: the playhead drives the publish, throttled to once a second', () =>
   assert.equal(calls, 1, 'ticks inside the second are dropped');
   clock += 300; world.syncMediaPositionOnTick();
   assert.equal(calls, 2, 'and the next second publishes again');
+});
+
+test('WS203: the position state carries `position`, which is what the API reads', () => {
+  // THE DEFECT. MediaPositionState has three members: duration, playbackRate and
+  // position. This app sent `currentTime`, which is not one of them, and an
+  // unknown dictionary member is SILENTLY IGNORED — so every publish told the
+  // system how long the media was and never where the playhead was. The system
+  // then showed its own clock from zero, and four mechanisms were "tested" and
+  // "failed" against a call that never carried a position at all.
+  //
+  // Every test in this file used to assert `currentTime` too, which is why they
+  // all passed while the app was broken: they proved the shape of the object the
+  // app BUILT, not the name the API reads.
+  const fn = grab('syncMediaPosition');
+  assert.match(fn, /position: Math\.min/, 'the object must carry `position`');
+  assert.equal(/currentTime:/.test(fn), false,
+    'and must never carry `currentTime`, which the API ignores');
+  // The call itself must receive that object.
+  assert.match(fn, /mediaSession\.setPositionState\(posState\)/);
 });

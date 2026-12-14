@@ -1631,7 +1631,7 @@ test('WS3 Part 3: manifest id is absolute; start_url and scope stay relative', (
 test('WS3 Part 3: setPositionState is used safely, with no new leak', () => {
   const sync = stripComments(region(
     'function syncMediaPosition()', 'function updateMediaSession()', APP_JS));
-  assert.ok(sync.includes('mediaSession.setPositionState(position)'),
+  assert.ok(sync.includes('mediaSession.setPositionState(posState)'),
     'setPositionState must actually be called');
   assert.ok(/try \{[\s\S]*setPositionState[\s\S]*\} catch/.test(sync),
     'setPositionState must be wrapped in try/catch — it throws on some platforms');

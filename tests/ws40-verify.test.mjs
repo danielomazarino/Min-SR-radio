@@ -923,7 +923,7 @@ test('WS195: the lock-screen section reports the record it is given', () => {
     lockScreen: {
       publishes: 7,
       timerRunning: true,
-      lastPublished: { currentTime: 612.5, duration: 3540, playbackRate: 1, at: '2026-12-14T16:07:00.000Z' },
+      lastPublished: { position: 612.5, duration: 3540, playbackRate: 1, at: '2026-12-14T16:07:00.000Z' },
       lastSkip: null,
       lastError: null,
       playbackState: 'playing',
@@ -934,7 +934,7 @@ test('WS195: the lock-screen section reports the record it is given', () => {
   });
   assert.match(withRecord, /publishes this session: 7/, 'the count must be printed');
   assert.match(withRecord, /refresh timer running: yes/);
-  assert.match(withRecord, /currentTime 612\.5 \/ duration 3540/,
+  assert.match(withRecord, /position 612\.5 \/ duration 3540/,
     'and the values actually sent');
   // A skip must be named, so a silent app is distinguishable from an ignored one.
   const withSkip = h.ws40SnapshotText({
