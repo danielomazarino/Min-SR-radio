@@ -104,3 +104,20 @@ test('WS210: the skip estimate uses the same anchor as the seek', () => {
   const fb = grab('playheadWallMs44');
   assert.match(fb, /const fallback = playheadWallMs\(\);/);
 });
+
+test('WS211: a real programme skip records where it actually landed', () => {
+  // The P1 snapshot reported the anchors and the programme selection but not
+  // the one number that settles a landing question. Without it, "the audio is
+  // late" and "the seek landed short" produce the same report.
+  const at = src.indexOf('function seekToProgramTime(');
+  const body = src.slice(at, src.indexOf('\n  function ', at + 10));
+  assert.match(body, /META_DIAG\.lastProgramSeek = \{/, 'the skip must be recorded');
+  assert.match(body, /requestedTargetS: target,/, 'with the position it asked for');
+  assert.match(body, /acceptedS: Number\.isFinite\(audioEl\.currentTime\)/,
+    'and the position the player accepted');
+  assert.match(body, /mode: anchoredTarget === null \? 'legacy' : 'anchored'/,
+    'and which branch produced it');
+  // And the copied text must show it, or the record is invisible.
+  assert.match(src, /== LAST PROGRAMME SKIP/, 'the snapshot must print the section');
+  assert.match(src, /LANDED SHORT BY \(s\)/, 'including the landing difference');
+});

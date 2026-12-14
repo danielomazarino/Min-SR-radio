@@ -8918,6 +8918,28 @@ import {
     push('rate', d.rate);
     L.push('');
 
+    // ---- WS211: the last REAL programme skip, not a test ----
+    L.push('== LAST PROGRAMME SKIP (a real press, not a test) ==');
+    const lps = d.lastProgramSeek;
+    if (!lps) {
+      L.push('none — no programme skip has been pressed this session');
+    } else {
+      L.push(`at: ${lps.at}`);
+      L.push(`programme start (UTC): ${new Date(lps.programmeStartMs).toISOString()}`);
+      L.push(`mode: ${lps.mode}   anchor: ${lps.anchorKind}`);
+      if (lps.anchorStartDateMs !== null) {
+        L.push(`anchor start date (UTC): ${new Date(lps.anchorStartDateMs).toISOString()}`);
+      }
+      L.push(`requested target (media s): ${lps.requestedTargetS}`);
+      L.push(`accepted position (media s): ${lps.acceptedS}`);
+      L.push(`LANDED SHORT BY (s): ${lps.landedShortS}   (0 = exact; positive = the player stopped before the target)`);
+      L.push(`seekable window at the seek: ${lps.seekableStartS} - ${lps.seekableEndS}`);
+      L.push('READING THIS: a large "landed short" is the player clamping or the');
+      L.push('anchor being wrong. Near zero with the news still heard late means the');
+      L.push("broadcast's own insert is late, not the seek.");
+    }
+    L.push('');
+
     L.push('== TEST SEEKS RUN (this session) ==');
     if (!d.runs || !d.runs.length) {
       L.push('none — no test seek has been performed');
@@ -8985,6 +9007,7 @@ import {
       snapshotAtMs: nowMs,
       candidateWallMs,
       candidateDeltaMs,
+      lastProgramSeek: META_DIAG.lastProgramSeek || null,
       appBuild: APP_BUILD,
       transport: WS40.transport || ws40Transport(),
       channelTitle: cur ? (cur.title || cur.name || null) : null,
@@ -9958,6 +9981,27 @@ function seekMeasureRecordText() {
     SEEK_MEASURE.requestedTarget = SEEK_EDGE_DIAG.requestedTarget;
     SEEK_MEASURE.acceptedPosition = SEEK_EDGE_DIAG.acceptedPosition;
     SEEK_MEASURE.clampedByS = SEEK_EDGE_DIAG.clampedByS;
+    // ---- WS211 (owner, 2026-12-15): WHERE THE SKIP ACTUALLY LANDED ----
+    // "on P1 the hourly news are more than 30 seconds off."
+    //
+    // The copied snapshot reported the anchors and the programme selection but
+    // NOT the one number that settles a landing question: what position was
+    // asked for, and what the player accepted. Without it, "the audio is late"
+    // and "the seek landed short" produce the same report. Recorded for every
+    // real skip, so the next P1 snapshot answers it directly.
+    META_DIAG.lastProgramSeek = {
+      at: new Date().toISOString(),
+      programmeStartMs: startMs,
+      mode: anchoredTarget === null ? 'legacy' : 'anchored',
+      anchorKind: anchor ? (anchor.kind || 'hls-fragment') : 'none',
+      anchorStartDateMs: anchor && anchor.kind === 'startDate' ? anchor.startDateMs : null,
+      requestedTargetS: target,
+      acceptedS: Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : null,
+      landedShortS: Number.isFinite(audioEl.currentTime)
+        ? Math.round((target - audioEl.currentTime) * 10) / 10 : null,
+      seekableStartS: Number.isFinite(cur.seekableStart) ? cur.seekableStart : null,
+      seekableEndS: Number.isFinite(cur.seekableEnd) ? cur.seekableEnd : null,
+    };
     recordStreamEdge('after');
   }
 

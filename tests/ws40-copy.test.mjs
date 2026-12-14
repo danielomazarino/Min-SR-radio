@@ -63,6 +63,9 @@ const REFUSING_ENV = {
     currentTime: 1, getStartDate: undefined,
   },
   state: { current: { title: 'P2', id: '163' } },
+  // WS211: the copy path now reads the last REAL programme skip. Listed here
+  // because the harness is CLOSED — an unlisted name is a ReferenceError.
+  META_DIAG: { lastProgramSeek: null },
   APP_BUILD: 'testbuild',
   // Shaped like the real records, not `{}`. The copy path calls
   // `WS40.runs.slice()`, so a bare object fails on a method the real record
