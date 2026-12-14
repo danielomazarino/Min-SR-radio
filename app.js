@@ -16939,7 +16939,22 @@ function seekMeasureRecordText() {
    * request: the list itself still expresses both — one checked box is exactly
    * the old "Nyheter", Radiosporten alone is the old "Sport".
    */
-  function buildFlashesControls() {
+  // WS187 (owner, 2026-12-14): "i also want the card to open with the selection
+  // choices expanded by default, and if the user folds it, that the app remembers
+  // it next time the user opens it via longpress of the flashes header. in
+  // settings card always start folded". One remembered bit, panel only.
+  const FLASHES_PANEL_OPEN_KEY = 'minradio.flashesPanelOpen.v1';
+  function loadFlashesPanelOpen() {
+    try {
+      const v = localStorage.getItem(FLASHES_PANEL_OPEN_KEY);
+      return v === null ? true : v === '1';   // first time: expanded
+    } catch { return true; }
+  }
+  function saveFlashesPanelOpen(open) {
+    try { localStorage.setItem(FLASHES_PANEL_OPEN_KEY, open ? '1' : '0'); } catch { /* private mode */ }
+  }
+
+  function buildFlashesControls({ onChange, startExpanded, onExpandedChange } = {}) {
     let selection = loadNewsSelection();
     const sourceChecks = {};
     const feedPanel = el('div', { class: 'news-feed-panel', hidden: 'hidden' });
@@ -16966,6 +16981,7 @@ function seekMeasureRecordText() {
     range.addEventListener('input', () => {
       saveNewsCount(Number(range.value));
       syncBubble();
+      if (typeof onChange === 'function') onChange();
     });
 
     function sync() {
@@ -16983,6 +16999,10 @@ function seekMeasureRecordText() {
       if (!next.length) next = changedKey ? [changedKey] : ['ekot'];
       selection = saveNewsSelection(next);
       sync();
+      // WS187 (owner, 2026-12-14): "tick changes doesn't update instantly".
+      // The panel reports the change so its caller can repaint the home behind
+      // it; the settings card passes nothing, because its own close re-boots.
+      if (typeof onChange === 'function') onChange();
     }
 
     for (const name of NEWS_SOURCE_ORDER) {
@@ -17004,7 +17024,14 @@ function seekMeasureRecordText() {
       const open = feedPanel.hidden;
       feedPanel.hidden = !open;
       multiBtn.setAttribute('aria-expanded', String(open));
+      if (typeof onExpandedChange === 'function') onExpandedChange(open);
     });
+    // The starting state is the caller's decision: the fold-down panel opens
+    // expanded (and remembers a fold), the settings card always starts folded.
+    if (startExpanded) {
+      feedPanel.hidden = false;
+      multiBtn.setAttribute('aria-expanded', 'true');
+    }
     sync();
 
     const row = el('div', { class: 'setting-row flashes-row' },
@@ -17013,8 +17040,37 @@ function seekMeasureRecordText() {
     return { row, panel: feedPanel, syncBubble };
   }
 
+  /**
+   * WS187 (owner, 2026-12-14): "the header doesn't become blue". The mark the
+   * panel's heading gets is OUR tint on the home heading — not the platform's
+   * selection marking, which stays suppressed app-wide. It is set when the panel
+   * opens and cleared by the one path that closes it.
+   */
+  function markFlashesHeading(on) {
+    const mark = $main && $main.querySelector('.news-section .section-title');
+    if (mark) mark.classList.toggle('armed', Boolean(on));
+  }
+
+  /**
+   * Repaint the home's Flashes section from the CURRENT choices, while the panel
+   * is still open. Debounced, because a slider drag and a tick can arrive in
+   * bursts and each repaint refetches the list.
+   */
+  let homeNewsRefreshTimer = null;
+  function scheduleHomeNewsRefresh() {
+    if (homeNewsRefreshTimer) clearTimeout(homeNewsRefreshTimer);
+    homeNewsRefreshTimer = setTimeout(async () => {
+      homeNewsRefreshTimer = null;
+      try {
+        state.news = await fetchNewsFlashes(loadNewsCount());
+      } catch { /* keep the list we have; the next open retries */ }
+      renderHome();
+    }, 250);
+  }
+
   function openFlashesPanel() {
     if ($sheetRoot.firstChild) return;
+    markFlashesHeading(true);
 
     const overlay = el('div', { class: 'sheet-overlay' });
     const sheet = el('div', { class: 'sheet flashes-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Flashar' });
@@ -17029,7 +17085,11 @@ function seekMeasureRecordText() {
       el('div', { class: 'sheet-header-actions' }, closeBtn),
       el('div', { class: 'sheet-title', text: 'Flashar' }));
 
-    const flashes = buildFlashesControls();
+    const flashes = buildFlashesControls({
+      onChange: scheduleHomeNewsRefresh,
+      startExpanded: loadFlashesPanelOpen(),
+      onExpandedChange: saveFlashesPanelOpen,
+    });
     const body = el('div', { class: 'flashes-panel-body' }, flashes.row, flashes.panel);
 
     sheet.appendChild(grab);
@@ -17048,6 +17108,8 @@ function seekMeasureRecordText() {
     function close() {
       $sheetRoot.textContent = '';
       document.body.style.overflow = '';
+      markFlashesHeading(false);
+      if (homeNewsRefreshTimer) { clearTimeout(homeNewsRefreshTimer); homeNewsRefreshTimer = null; }
       // The home's Flashes section and its list were built from the old choices.
       renderHome();
     }

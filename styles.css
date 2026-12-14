@@ -281,6 +281,16 @@ a:focus-visible {
  * marking, not the system's: the native selection menu (Copy / Look Up /
  * Translate) covered the icons on iOS 27, so text selection is suppressed on
  * the section headings and the blue tint is drawn instead. */
+/* ---- WS187 (owner, 2026-12-14): the FLASHAR heading marks itself ---------
+ * "the header doesn't become blue". This is OUR tint on the home heading while
+ * the fold-down panel is open — not the platform's selection marking, which
+ * stays off everywhere (the rule below). It hugs the words, like a selection. */
+.section-title.armed {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(10, 132, 255, 0.32);
+}
 /* ---- WS183 (owner, 2026-12-14): NO BLUE MARKING, ANYWHERE ----------------
  * "i find the removal you did of ios and also android automatic blue marking to
  * be an issue not only on the header longpresses but throughout the whole app

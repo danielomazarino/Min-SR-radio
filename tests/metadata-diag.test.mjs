@@ -1186,8 +1186,10 @@ test('WS2 Bug 3: swipe commit-expand leaves the same state as the chevron path',
   const builderWrites = dropdownWrites(region('function buildFlashesControls', 'function openFlashesPanel', APP_JS));
   // The builder has ONE toggle, which both opens and closes: it writes the
   // attribute from the panel's own state, so open and close cannot disagree.
-  assert.equal(builderWrites, 1,
-    'the shared dropdown has one writer and it derives the value from the state');
+  // WS187 added a SECOND legitimate write: the panel's remembered starting
+  // state. Both write from the panel's own state, so open and close still agree.
+  assert.equal(builderWrites, 2,
+    'the shared dropdown writes aria-expanded for its start state and its toggle');
   assert.match(region('function buildFlashesControls', 'function openFlashesPanel', APP_JS),
     /multiBtn\.setAttribute\('aria-expanded', String\(open\)\)/,
     'written from the open/closed state, not from a remembered flag');

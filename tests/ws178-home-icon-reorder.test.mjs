@@ -131,9 +131,14 @@ test('no surface of the app can be marked, not just the home rows', () => {
   const readable = css.match(/\.article-reader,\s*\n\.epi-info-desc[^{]*\{([^}]*)\}/);
   assert.ok(readable, 'article and description text must opt back into selection');
   assert.match(readable[1], /user-select:\s*text/);
-  // And NO painted blue mark of ours survives anywhere.
-  assert.doesNotMatch(css, /rgba\(10, 132, 255/,
-    'the tint I painted is gone: the owner wants the marking removed, not replaced');
+  // ---- RESTATED 2026-12-14 (WS187, owner): "the header doesn't become blue".
+  // The owner asked for exactly ONE painted mark back — the FLASHAR heading while
+  // its fold-down panel is open. The platform marking stays suppressed, and no
+  // other surface may grow a tint.
+  const tints = [...css.matchAll(/rgba\(10, 132, 255[^;]*;/g)].length;
+  assert.equal(tints, 1, 'exactly one painted mark may exist, and it is the flashes heading');
+  assert.match(css, /\.section-title\.armed \{[^}]*rgba\(10, 132, 255/,
+    'and it belongs to the armed heading class');
 });
 
 test('arming the row paints nothing on the heading', () => {
