@@ -538,8 +538,22 @@ test('snapshot: environment section is complete', () => {
   const env = HOOK.slice(HOOK.indexOf('environment: {'));
   ['DIAG_ID', 'href', 'standalone', 'userAgent', 'viewport', 'performanceNow']
     .forEach((f) => assert.ok(env.includes(f), `environment must expose ${f}`));
-  assert.ok(env.includes('display-mode: standalone'),
-    'standalone must come from the display-mode media query');
+  // ---- RESTATED 2026-12-14 (WS191): SUPERSEDED, not weakened ----
+  // The environment block used to carry its own inline copy of the
+  // display-mode test. WS191 gave the app ONE answer to "am I in the installed
+  // app or in a browser" (isStandalonePresentation), because the shared-link
+  // note asks the same question. The property is asserted at least as strongly:
+  // the environment must expose the field, it must come from that one function,
+  // and the function itself must still be the display-mode media query (plus
+  // the iOS-only navigator.standalone, which the inline copy also read).
+  assert.ok(/standalone: isStandalonePresentation\(\)/.test(env),
+    'standalone must come from the one shared presentation test');
+  const helper = APP_JS.slice(APP_JS.indexOf('function isStandalonePresentation()'));
+  const helperBody = helper.slice(0, helper.indexOf('\n  }'));
+  assert.ok(helperBody.includes("matchMedia('(display-mode: standalone)').matches"),
+    'and that test must still be the display-mode media query');
+  assert.ok(helperBody.includes('navigator.standalone === true'),
+    'with the iOS-only flag it has always read');
   assert.ok(/width: window\.innerWidth/.test(env), 'viewport width must be captured');
 });
 

@@ -13320,6 +13320,9 @@ function seekMeasureRecordText() {
     {
       month: 'December 2026',
       items: [
+        // WS191 (owner, 2026-12-14): the shared-link note, after the coach's
+        // verification found no iOS route into an installed web app.
+        'En delad länk öppnar avsnittet direkt, även för den som inte har appen — står det att du är i webbläsaren förklarar kortet var dina egna favoriter finns.',
         // WS185 (owner, 2026-12-14): a share that opens the app itself.
         'Dela en länk som öppnar appen direkt på avsnittet — knappen bredvid den vanliga delningsknappen.',
         // WS178 (owner, 2026-12-13): rearrange the home icons in place.
@@ -15966,6 +15969,29 @@ function seekMeasureRecordText() {
     return { audioUrl, duration, playArgs, info };
   }
 
+  /**
+   * ---- WS191 (owner, 2026-12-14): a shared link, and where it landed ----
+   * "implement what blings easy coding and business value", after the coach's
+   * verification pass found no iOS mechanism that opens an installed web app
+   * from a tapped HTTPS link.
+   *
+   * So the app cannot move the recipient into their installed copy -- but it can
+   * stop the one thing that confuses them: a shared episode card opening in
+   * Safari over a screen that says "Valj dina favoritkanaler", because Safari and
+   * the home-screen app keep separate storage.
+   *
+   * ONE answer to "which presentation am I in", used by the note AND by the
+   * diagnostics block that has asked the same question since WS11. Two copies of
+   * this predicate would be two answers to one question, which is the defect
+   * this repo records repeatedly.
+   */
+  function isStandalonePresentation() {
+    try {
+      return window.matchMedia('(display-mode: standalone)').matches
+        || window.navigator.standalone === true;
+    } catch { return false; }
+  }
+
   /** The `?ep=` link an app share carries, parsed once at boot. */
   function readAppEpisodeLink() {
     let raw = null;
@@ -16004,7 +16030,7 @@ function seekMeasureRecordText() {
         provider: 'sr',
       };
       const args = srEpisodeCardArgs(ep, pod);
-      openEpisodeInfoCard(args.info, pod, args.playArgs);
+      openEpisodeInfoCard(args.info, pod, args.playArgs, undefined, true);
     } catch {
       showToast('Kunde inte öppna länken.');
     }
@@ -16240,7 +16266,11 @@ function seekMeasureRecordText() {
     }, { name: info.programName }, null, playerTop);
   }
 
-  function openEpisodeInfoCard(ep, pod, playArgs, maxHeightPx) {
+  // WS191: the fifth argument is a plain flag, not an options object. A default
+  // object (`opts = {}`) puts braces in the SIGNATURE, and the repo's brace
+  // matchers stop at the parameters — three guards went red on exactly that,
+  // which is the extractor trap AGENTS.md records.
+  function openEpisodeInfoCard(ep, pod, playArgs, maxHeightPx, fromSharedLink) {
     // WS133 (owner, 2026-12-08): "remove the podcast publishing time and just
     // keep the date". A podcast episode's publish TIME is noise — iTunes stamps
     // midnight, which reads as "01:00" here — so an episode shows the date
@@ -16356,6 +16386,17 @@ function seekMeasureRecordText() {
           // passes showNoAudioNote false — the programme IS playing, so
           // the note would be a lie.
           info.appendChild(el('div', { class: 'epi-info-meta', text: 'Inget ljud för detta avsnitt.' }));
+        }
+        // ---- WS191: the shared-link note, in a browser only ----
+        // Only for a card opened FROM a shared link, and only when this is the
+        // browser's presentation of the app. In the installed app the sentence
+        // would be false, and on Android a Chrome-installed web app receives
+        // in-scope links itself, so it would never be reached there.
+        if (fromSharedLink && !isStandalonePresentation()) {
+          info.appendChild(el('div', {
+            class: 'epi-info-note',
+            text: 'Du öppnar en delad länk i webbläsaren. Öppna Min Radio från hemskärmen för dina egna favoriter och sparade avsnitt.',
+          }));
         }
         body.appendChild(info);
       },
@@ -19288,12 +19329,7 @@ function seekMeasureRecordText() {
       environment: {
         DIAG_ID,
         href: location.href,
-        standalone: (() => {
-          try {
-            return window.matchMedia('(display-mode: standalone)').matches
-              || window.navigator.standalone === true;
-          } catch { return null; }
-        })(),
+        standalone: isStandalonePresentation(),
         userAgent: navigator.userAgent,
         viewport: { width: window.innerWidth, height: window.innerHeight },
         performanceNow: performance.now(),

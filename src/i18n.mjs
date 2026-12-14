@@ -454,6 +454,14 @@ Object.assign(COPY_EN, {
   'Oktober 2026': 'October 2026',
 });
 
+// ---- WS191 (owner, 2026-12-14): the shared-link note ----
+Object.assign(COPY_EN, {
+  'Du öppnar en delad länk i webbläsaren. Öppna Min Radio från hemskärmen för dina egna favoriter och sparade avsnitt.':
+    "You are opening a shared link in the browser. Open Min Radio from your Home Screen for your own favourites and saved episodes.",
+  'En delad länk öppnar avsnittet direkt, även för den som inte har appen — står det att du är i webbläsaren förklarar kortet var dina egna favoriter finns.':
+    "A shared link opens the episode directly, even for someone who does not have the app — and if it says you are in the browser, the card explains where your own favourites are.",
+});
+
 // ---- WS161 (owner, 2026-12-10): playback speed ----
 Object.assign(COPY_EN, {
   'Uppspelningshastighet': 'Playback speed',
