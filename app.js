@@ -2685,7 +2685,20 @@ import {
 
   const audioEl = new Audio();
   audioEl.preload = 'none';
+  // ---- WS199 (owner, 2026-12-14): THE ELEMENT BELONGS IN THE DOCUMENT ----
+  // "it is still the same and i had to click pause and play multiple times to
+  // see suddenly the correct time, but some tenth of a second later the player
+  // goes back to zero by itself".
+  //
+  // That shape — our value shown, then replaced by the system's own reading —
+  // is what a DETACHED media element produces: `new Audio()` is not in the
+  // document, and the system's now-playing is a document-level feature that
+  // describes the document's media. An `<audio>` with no `controls` renders
+  // nothing, so attaching it changes no pixel; it only makes the element part of
+  // the page the lock screen is describing.
+  document.body.appendChild(audioEl);
   diagLog(`audio-element-created id=${DIAG_ID}`);
+  diagLog('audio-element-attached-to-document');
 
   const $player = el('div', { class: 'player', 'aria-label': 'Spelare' });
   document.body.appendChild($player);
@@ -6983,27 +6996,13 @@ import {
       mediaSession.setActionHandler('stop', () => stopAndClosePlayer());
       mediaSession.setActionHandler('seekbackward', () => safeSeek(() => { audioEl.currentTime = Math.max(0, audioEl.currentTime - 10); }));
       mediaSession.setActionHandler('seekforward', () => safeSeek(() => { audioEl.currentTime = audioEl.currentTime + 10; }));
-      // ---- WS194: a published timeline must be seekable ----
-      // syncMediaPosition() now publishes the DVR window for a live channel, so
-      // the lock screen draws a scrubber. Without this handler that scrubber is a
-      // control that does nothing. The drag is mapped the SAME way the in-app bar
-      // maps it -- through seekToWindowFraction, which is also what recomputes
-      // the live/DVR state the rest of the app reads.
-      mediaSession.setActionHandler('seekto', (details) => {
-        const cur = state.current;
-        const at = details && details.seekTime;
-        if (!cur || !Number.isFinite(at)) return;
-        if (cur.kind === 'live') {
-          updateSeekableState();
-          const start = cur.seekableStart;
-          const end = cur.seekableEnd;
-          if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
-          seekToWindowFraction(at / (end - start));
-        } else {
-          safeSeek(() => { audioEl.currentTime = at; });
-        }
-        syncMediaPosition();
-      });
+      // ---- WS199: the seek handler is REMOVED ----
+      // WS194 added it so a published timeline would be draggable. Three device
+      // reports later the scrubber has never tracked, and the owner now reports
+      // the lock screen "goes back to zero by itself" a moment after showing the
+      // right time. An unverified handler that can move the playhead is worse
+      // than no handler: a stray seek request from the system would restart the
+      // audio while the owner was listening. Nothing is lost that worked.
     } catch { /* unsupported action — ignore */ }
   }
 
@@ -7076,20 +7075,10 @@ import {
         mediaSession.setPositionState(position);
         note.publishes += 1;
         note.lastPublished = { ...position, at: new Date().toISOString() };
-        // ---- WS198 (owner, 2026-12-14): ASK FOR THE REFRESH ----
-        // "when pausing on the lock screen and clicking on play sometimes the
-        // time jumps to the right place. but it default always starts at 0"
-        //
-        // That is the mechanism, stated by the owner rather than guessed: the
-        // platform re-reads the timeline on an ACTION and not on
-        // setPositionState alone. Pause and play each run updateMediaSession(),
-        // which assigns playbackState -- and that assignment is the refresh.
-        //
-        // So every publish now re-asserts the state. Assigning the value it
-        // already has is a no-op per the spec, and this is the cheapest way to
-        // ask for the same refresh without inventing an action (a pause/play
-        // toggle would audibly interrupt playback to update a clock).
-        try { mediaSession.playbackState = audioEl.paused ? 'paused' : 'playing'; } catch { /* ignore */ }
+        // WS199: the WS198 re-assert is GONE. It asked the system to re-read a
+        // snapshot on every publish, which is what the owner then saw as the
+        // time appearing and being taken away again. It did not make the clock
+        // track, so it is not worth the churn it caused.
       }
     } catch (err) {
       // Never breaks playback -- but a refusal is now RECORDED rather than

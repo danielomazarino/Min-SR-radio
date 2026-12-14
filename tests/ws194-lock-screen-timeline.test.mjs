@@ -121,19 +121,23 @@ test('WS194: an episode still reports its own length', () => {
   assert.equal(early.published.length, 0, 'no length yet means no claim');
 });
 
-test('WS194: the published timeline is seekable through the player\'s own seek', () => {
-  // A scrubber the platform draws but cannot act on is a control that lies.
-  // The drag must go through seekToWindowFraction -- the SAME function the in-app
-  // bar uses -- so both surfaces move the playhead the same way.
-  const at = src.indexOf("setActionHandler('seekto'");
-  assert.ok(at > -1, 'a seekto handler must exist');
-  // The handler body contains nested `});`, so take a window past it rather than
-  // slicing to the first one.
-  const handler = src.slice(at, at + 900);
-  assert.match(handler, /seekToWindowFraction\(at \/ \(end - start\)\)/,
-    'a live drag maps the window fraction through the player\'s own seek');
-  assert.match(handler, /updateSeekableState\(\);/, 'and reads the window from its one writer');
-  assert.match(handler, /syncMediaPosition\(\);/, 'and republishes the timeline it just moved');
+test('WS199: no handler may move the playhead on the system\'s request', () => {
+  // ---- RESTATED 2026-12-14 (WS199): SUPERSEDED, not weakened ----
+  // WS194 added a `seekto` handler so a published timeline would be draggable.
+  // Three device reports later the scrubber has never tracked, and the owner
+  // reported the lock screen "goes back to zero by itself" a moment after
+  // showing the right time. A handler that can move the playhead, on a request
+  // we cannot see or verify, is worse than no handler: a stray seek would
+  // restart the audio mid-programme.
+  //
+  // The property is now asserted from the other side, and it is the one that
+  // matters: NOTHING may seek the audio on the system's behalf.
+  assert.equal(src.includes("setActionHandler('seekto'"), false,
+    'no seekto handler may exist while the lock screen cannot be verified');
+  const handlers = [...src.matchAll(/setActionHandler\('([a-z]+)'/g)].map((m) => m[1]);
+  assert.ok(handlers.includes('play') && handlers.includes('pause'),
+    'the transport handlers stay: they are how the lock screen controls playback');
+  assert.ok(!handlers.includes('seekto'), 'and only those');
 });
 
 test('WS195: the Settings page shows the lock-screen record as text', () => {
@@ -193,18 +197,23 @@ test('WS195: the panel and the clipboard read the SAME record', () => {
     'the big diagnostics copy must use the same record too');
 });
 
-test('WS198: every publish re-asserts the playback state', () => {
-  // OWNER, 2026-12-14: "when pausing on the lock screen and clicking on play
-  // sometimes the time jumps to the right place. but it default always starts
-  // at 0". The platform re-reads the timeline on an ACTION. Re-assigning the
-  // state is the cheapest way to ask for that refresh without interrupting
-  // playback to update a clock.
+test('WS199: a publish does not poke the session state', () => {
+  // ---- RESTATED 2026-12-14 (WS199): SUPERSEDED, not weakened ----
+  // WS198 re-asserted `playbackState` on every publish to ask the system to
+  // re-read its timeline. The owner then reported the time appearing and being
+  // taken away again ("some tenth of a second later the player goes back to
+  // zero by itself"), which is exactly the churn a repeated refresh produces.
+  // It did not make the clock track, so it is gone.
+  //
+  // The property asserted now: publishing a position must not touch the session
+  // state. The state is set where it belongs — on the real play/pause events, in
+  // updateMediaSession().
   const { published, session } = publish({
     kind: 'episode', currentTime: 1807, duration: 3540,
   });
-  assert.equal(published.length, 1);
-  assert.equal(session.playbackState, 'playing',
-    'the state must be asserted with the publish, so the platform re-reads');
+  assert.equal(published.length, 1, 'the position is still published');
+  assert.equal(session.playbackState, null,
+    'but the publish must not re-assert the playback state');
 });
 
 test('WS198: the playhead drives the publish, throttled to once a second', () => {
