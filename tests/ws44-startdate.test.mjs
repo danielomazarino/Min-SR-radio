@@ -148,15 +148,37 @@ test('getStartDate is guarded by typeof because Chromium has no such method', ()
 });
 
 // ---- 5. wiring: the experiment reaches the metadata lookup ----
-test('the live DVR metadata lookup reads through the experimental timebase', () => {
-  // Reachability (AGENTS.md §7a): a correct, tested, never-executed function
-  // is the most expensive defect in this repo. Assert the call exists at the
-  // production site, not just that the helper exists.
+test('WS205: the metadata lookup uses the edge anchor, and the candidate is measured', () => {
+  // ---- RESTATED 2026-12-14 (WS205): SUPERSEDED, and the reason matters ----
+  // This used to require `playheadWallMs44()` at the production site, to prove
+  // the experiment was REACHABLE. It was not: getStartDate() returns a Date and
+  // ws44PlayheadWallMs() validates a NUMBER, so every call fell back to
+  // `playheadWallMs()` — the edge anchor — and the experiment never ran once.
+  //
+  // With the conversion fixed the candidate becomes real, and a device sample
+  // suggests it may sit a few seconds the other way. Switching production to an
+  // unvalidated value would change what the owner sees, so the split is now
+  // explicit and asserted from both sides: production uses the edge anchor,
+  // and the candidate is computed for the diagnostics where it can be compared.
   const start = APP_JS.indexOf('function resolveMetadataForPosition(');
   assert.notEqual(start, -1, 'resolveMetadataForPosition must exist');
-  const body = APP_JS.slice(start, APP_JS.indexOf('\n  function ', start + 10));
-  assert.match(body, /const atMs = playheadWallMs44\(\);/);
-  assert.doesNotMatch(body, /const atMs = playheadWallMs\(\);/);
+  // CODE, not comments: the body names `playheadWallMs44()` in the note that
+  // explains why it is no longer called, and a matcher over raw text would call
+  // that a violation.
+  const raw = APP_JS.slice(start, APP_JS.indexOf('\n  function ', start + 10));
+  const body = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+  assert.match(body, /const atMs = playheadWallMs\(\);/,
+    'production keeps the edge anchor until the candidate is validated');
+  assert.doesNotMatch(body, /playheadWallMs44\(\)/,
+    'and must not silently adopt the candidate');
+  // The candidate must still be reachable — through the diagnostics.
+  assert.match(APP_JS, /playheadWallMs44: \(cur && cur\.kind === 'live'\) \? playheadWallMs44\(\) : null/,
+    'the candidate must be reported in the snapshot');
+  // And its conversion must be a Date->ms conversion, not a Date handed on.
+  const fn = APP_JS.slice(APP_JS.indexOf('function playheadWallMs44('));
+  const fnBody = fn.slice(0, fn.indexOf('\n  }'));
+  assert.match(fnBody, /typeof d\.getTime === 'function'\s*\) \? d\.getTime\(\) : null/,
+    'getStartDate() returns a Date and must be converted to milliseconds');
 });
 
 test('the seek equation still uses the old cached-edge model as its fallback', () => {

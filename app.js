@@ -5761,7 +5761,16 @@ import {
         // Safari only. Guarded on typeof because the method does not exist on
         // Chromium at all, and calling it there would throw.
         if (typeof audioEl.getStartDate === 'function') {
-          startDateMs = audioEl.getStartDate();
+          // ---- WS205: getStartDate() RETURNS A DATE, NOT MILLISECONDS ----
+          // `ws44PlayheadWallMs` validates its first argument with
+          // `Number.isFinite`, and a Date object is never finite — so from WS44
+          // until now every call fell through to the fallback and the native
+          // timebase was never once exercised. The diagnostic readers
+          // (`readStartDate`, `ws40ReadOrigin`) always converted properly, which
+          // is why the panel could report a raw value while the experiment
+          // reported nothing.
+          const d = audioEl.getStartDate();
+          startDateMs = (d && typeof d.getTime === 'function') ? d.getTime() : null;
         }
       } catch { startDateMs = null; }
     }
@@ -5896,11 +5905,17 @@ import {
   function resolveMetadataForPosition(cur) {
     const track = cur || state.current;
     if (!track || track.kind !== 'live' || !track.id) return;
-    // WS44 EXPERIMENT: read the playhead through the experimental native
-    // timebase. This is the DVR METADATA lookup, which is the four-day
-    // user-visible problem. The seek equation is NOT switched — see
-    // playheadWallMs44().
-    const atMs = playheadWallMs44();
+    // ---- WS205: PRODUCTION STAYS ON THE EDGE ANCHOR UNTIL THE CANDIDATE IS
+    // VALIDATED ----
+    // This read `playheadWallMs44()`. Until WS205 that call always fell back to
+    // `playheadWallMs()` (the Date-versus-number bug above), so the effective
+    // anchor here has always been the seekable edge. Fixing the conversion makes
+    // the candidate real, and a device sample suggests it may run a few seconds
+    // the other way — so switching this call site would change what the owner
+    // sees on a value that has never been measured. It now says what it means:
+    // the edge anchor, today's behaviour, with the candidate exposed in the
+    // diagnostics for comparison.
+    const atMs = playheadWallMs();
 
     // Programme title: the event CONTAINING the playhead, not the one on air.
     const schedule = cur._srSchedule;
@@ -7170,7 +7185,7 @@ import {
       // existing path untouched — the experiment is native-HLS live only.
       const curSong = cur.kind === 'episode'
         ? episodeCurrentTrack
-        : pickByPosition(nowPlaying.timeline, playheadWallMs44());
+        : pickByPosition(nowPlaying.timeline, playheadWallMs());
       // For an episode, cur.title is the EPISODE name and cur.programName is
       // the PODCAST name -- they are swapped relative to a live channel, where
       // cur.title is the channel and _srProgramTitle is the programme.
@@ -8786,6 +8801,13 @@ import {
     L.push('== PLAYHEAD -> WALL-CLOCK MAPPING (the only bridge) ==');
     push('playheadWallMs() result (raw ms)', d.playheadWallMs, 'ms');
     push('playheadWallMs (UTC)', d.playheadWallMs, 'iso');
+    // ---- WS205: the candidate anchor, measured beside the production one ----
+    push('candidate getStartDate+currentTime (raw ms)', d.candidateWallMs, 'ms');
+    push('candidate (UTC)', d.candidateWallMs, 'iso');
+    push('candidate minus production anchor (ms)', d.candidateDeltaMs, 'ms');
+    L.push('READING THIS: production uses the EDGE anchor above. The candidate is');
+    L.push('NOT used anywhere; it is measured so the two can be compared with');
+    L.push("SR's own song timestamps before anything is switched.");
     push('derived from: Date.now() (raw ms)', d.deviceNowMs, 'ms');
     push('cached seekableEnd used (media s)', d.cachedSeekableEnd, 's');
     push('cached seekableEnd writtenAtMs', d.seekableEndWrittenAtMs, 'ms');
@@ -8941,8 +8963,19 @@ import {
     // ---- WS195: the lock-screen record, captured at the SAME instant as
     // everything else and passed IN, so the text stays a pure function of one
     // input (WS40's rule) and two snapshots cannot mix measurement moments.
+    // ---- WS205: the native candidate, beside the production anchor ----
+    // Production uses the seekable edge (see resolveMetadataForPosition). The
+    // candidate is `getStartDate() + currentTime`, now that its Date->ms bug is
+    // fixed, and it is reported here so the owner's next snapshot can compare
+    // the two against SR's own song timestamps before anything is switched.
+    const candidateWallMs = (cur && cur.kind === 'live') ? playheadWallMs44() : null;
+    const candidateDeltaMs = Number.isFinite(candidateWallMs)
+      ? candidateWallMs - playheadWallMs() : null;
+
     const text = ws40SnapshotText({
       snapshotAtMs: nowMs,
+      candidateWallMs,
+      candidateDeltaMs,
       appBuild: APP_BUILD,
       transport: WS40.transport || ws40Transport(),
       channelTitle: cur ? (cur.title || cur.name || null) : null,
