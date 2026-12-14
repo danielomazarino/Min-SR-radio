@@ -63,6 +63,14 @@ const REFUSING_ENV = {
     currentTime: 1, getStartDate: undefined,
   },
   state: { current: { title: 'P2', id: '163' } },
+  // ---- WS195: the copy path now captures the lock-screen record at the same
+  // instant as the rest of the snapshot. Listed here because the harness is
+  // CLOSED: an unlisted name is a ReferenceError, which is the property under
+  // test. Shaped like the real records rather than `{}`.
+  META_DIAG: {
+    positionState: { publishes: 0, lastPublished: null, lastSkip: null, lastError: null },
+  },
+  mediaSession: { playbackState: 'playing', metadata: null },
   APP_BUILD: 'testbuild',
   // Shaped like the real records, not `{}`. The copy path calls
   // `WS40.runs.slice()`, so a bare object fails on a method the real record

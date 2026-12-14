@@ -873,7 +873,7 @@ test('the snapshot contains every section the owner asked for', () => {
   for (const section of ['== BUILD / CONTEXT ==', '== MEDIA / HLS ==',
     '== SAFARI A (getStartDate) ==', '== PLAYLIST WITNESS ==',
     '== INDEPENDENT ORIGIN CHECK ==', '== TARGET DIAGNOSTICS',
-    '== TEST SEEKS RUN', '== SAFETY ==']) {
+    '== TEST SEEKS RUN', '== LOCK SCREEN (what we publish) ==', '== SAFETY ==']) {
     assert.ok(text.includes(section), `missing section: ${section}`);
   }
   // Raw-ms expectations are DERIVED from the same constants the fixture uses.
@@ -911,6 +911,40 @@ test('the snapshot contains every section the owner asked for', () => {
   // And it must repeat the bias warning: a reader pasting this into a chat has
   // none of the surrounding context.
   assert.ok(/31\.5 s/.test(text), 'the snapshot must carry the overshoot warning');
+});
+
+test('WS195: the lock-screen section reports the record it is given', () => {
+  // The owner's question is about the lock screen, and the rest of this dump
+  // describes the stream. Without this section "the app never published" and
+  // "the platform ignored what it published" produce the same screenshot.
+  const h = snapshotHarness();
+  const withRecord = h.ws40SnapshotText({
+    ...h.input,
+    lockScreen: {
+      publishes: 7,
+      timerRunning: true,
+      lastPublished: { currentTime: 612.5, duration: 3540, playbackRate: 1, at: '2026-12-14T16:07:00.000Z' },
+      lastSkip: null,
+      lastError: null,
+      playbackState: 'playing',
+      metadataPresent: true,
+      seekableStart: 1000,
+      seekableEnd: 4540,
+    },
+  });
+  assert.match(withRecord, /publishes this session: 7/, 'the count must be printed');
+  assert.match(withRecord, /refresh timer running: yes/);
+  assert.match(withRecord, /currentTime 612\.5 \/ duration 3540/,
+    'and the values actually sent');
+  // A skip must be named, so a silent app is distinguishable from an ignored one.
+  const withSkip = h.ws40SnapshotText({
+    ...h.input,
+    lockScreen: { publishes: 0, timerRunning: false, lastPublished: null,
+      lastSkip: { reason: 'no-dvr-window', at: '2026-12-14T16:07:00.000Z' },
+      lastError: null, playbackState: 'playing', metadataPresent: true,
+      seekableStart: null, seekableEnd: null },
+  });
+  assert.match(withSkip, /last skip: no-dvr-window/, 'the reason for silence must be printed');
 });
 
 test('unavailable values are spelled out, never derived or zeroed', () => {

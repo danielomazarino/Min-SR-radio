@@ -8888,6 +8888,31 @@ import {
       }
     }
     L.push('');
+    // ---- WS195 (owner, 2026-12-14): what the LOCK SCREEN was told ----
+    // The owner's report is about the lock screen, and the rest of this dump
+    // describes the stream. Without this section the two cannot be compared:
+    // "the app never published" and "the platform ignored what it published"
+    // produce the same screenshot.
+    L.push('== LOCK SCREEN (what we publish) ==');
+    const lk = d.lockScreen || {};
+    L.push(`publishes this session: ${lk.publishes ?? 'not captured'}`);
+    L.push(`refresh timer running: ${lk.timerRunning === undefined ? 'not captured'
+      : (lk.timerRunning ? 'yes' : 'no')}`);
+    L.push(`last publish: ${lk.lastPublished
+      ? `currentTime ${lk.lastPublished.currentTime} / duration ${lk.lastPublished.duration} at ${lk.lastPublished.at}`
+      : (lk.lastPublished === null ? 'none' : 'not captured')}`);
+    L.push(`last skip: ${lk.lastSkip ? `${lk.lastSkip.reason} at ${lk.lastSkip.at}` : 'none'}`);
+    L.push(`last refusal: ${lk.lastError
+      ? `${lk.lastError.name}: ${lk.lastError.message} at ${lk.lastError.at}`
+      : 'none'}`);
+    L.push(`session playbackState: ${lk.playbackState ?? 'not captured'}`);
+    L.push(`session metadata present: ${lk.metadataPresent ?? 'not captured'}`);
+    L.push(`cur.seekableStart / seekableEnd: ${lk.seekableStart ?? 'null'} / ${lk.seekableEnd ?? 'null'}`);
+    L.push('READING THIS: "publishes" climbing with a sensible currentTime means the');
+    L.push('app IS talking to the lock screen, and a lock screen still showing 0:00 is');
+    L.push('the platform ignoring it. "last skip" names why nothing was sent.');
+    L.push('');
+
     L.push('== SAFETY ==');
     L.push('production seek equation: end - (Date.now() - startMs)/1000 — UNCHANGED');
     L.push('this snapshot is diagnostic only; it changed no playback state');
@@ -8927,8 +8952,25 @@ import {
       startDateRaw = 'method absent on this element';
     }
 
+    // ---- WS195: the lock-screen record, captured at the SAME instant as
+    // everything else and passed IN, so the text stays a pure function of one
+    // input (WS40's rule) and two snapshots cannot mix measurement moments.
+    const psRecord = META_DIAG.positionState || {};
+    const lockScreenRecord = {
+      publishes: psRecord.publishes || 0,
+      timerRunning: !!audioEl._srPosTimer,
+      lastPublished: psRecord.lastPublished || null,
+      lastSkip: psRecord.lastSkip || null,
+      lastError: psRecord.lastError || null,
+      playbackState: mediaSession ? mediaSession.playbackState : null,
+      metadataPresent: mediaSession ? !!mediaSession.metadata : null,
+      seekableStart: cur && Number.isFinite(cur.seekableStart) ? cur.seekableStart : null,
+      seekableEnd: cur && Number.isFinite(cur.seekableEnd) ? cur.seekableEnd : null,
+    };
+
     const text = ws40SnapshotText({
       snapshotAtMs: nowMs,
+      lockScreen: lockScreenRecord,
       appBuild: APP_BUILD,
       transport: WS40.transport || ws40Transport(),
       channelTitle: cur ? (cur.title || cur.name || null) : null,
