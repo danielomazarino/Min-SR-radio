@@ -5905,19 +5905,17 @@ import {
   function resolveMetadataForPosition(cur) {
     const track = cur || state.current;
     if (!track || track.kind !== 'live' || !track.id) return;
-    // ---- WS207 (owner, 2026-12-14): THE NATIVE ANCHOR IS NOW PRODUCTION ----
-    // Device measurement on build ed0b7f5, P3, native HLS: the candidate
-    // (getStartDate + currentTime) sat 25.8 s BEHIND the edge anchor, and an
-    // independent server-side reading of SR's own playlist showed the live edge
-    // lagging the wall clock by up to 24 s. Those two agree, and they say what
-    // the edge anchor gets wrong: it treats the buffered edge as "now", so the
-    // playhead is placed ~26 s in the FUTURE and the app names a song the
-    // listener has not heard yet — the owner's original complaint.
-    //
-    // `playheadWallMs44()` returns the native anchor on native HLS and falls back
-    // to the edge anchor everywhere else (hls.js/MSE, or a missing/invalid
-    // start date), so this cannot fabricate a time.
-    const atMs = playheadWallMs44();
+    // ---- WS205: PRODUCTION STAYS ON THE EDGE ANCHOR UNTIL THE CANDIDATE IS
+    // VALIDATED ----
+    // This read `playheadWallMs44()`. Until WS205 that call always fell back to
+    // `playheadWallMs()` (the Date-versus-number bug above), so the effective
+    // anchor here has always been the seekable edge. Fixing the conversion makes
+    // the candidate real, and a device sample suggests it may run a few seconds
+    // the other way — so switching this call site would change what the owner
+    // sees on a value that has never been measured. It now says what it means:
+    // the edge anchor, today's behaviour, with the candidate exposed in the
+    // diagnostics for comparison.
+    const atMs = playheadWallMs();
 
     // Programme title: the event CONTAINING the playhead, not the one on air.
     const schedule = cur._srSchedule;
@@ -7187,7 +7185,7 @@ import {
       // existing path untouched — the experiment is native-HLS live only.
       const curSong = cur.kind === 'episode'
         ? episodeCurrentTrack
-        : pickByPosition(nowPlaying.timeline, playheadWallMs44());
+        : pickByPosition(nowPlaying.timeline, playheadWallMs());
       // For an episode, cur.title is the EPISODE name and cur.programName is
       // the PODCAST name -- they are swapped relative to a live channel, where
       // cur.title is the channel and _srProgramTitle is the programme.

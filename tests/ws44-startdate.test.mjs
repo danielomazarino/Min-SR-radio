@@ -148,7 +148,7 @@ test('getStartDate is guarded by typeof because Chromium has no such method', ()
 });
 
 // ---- 5. wiring: the experiment reaches the metadata lookup ----
-test('WS207: the metadata lookup uses the native anchor, with the edge as its fallback', () => {
+test('WS205: the metadata lookup uses the edge anchor, and the candidate is measured', () => {
   // ---- RESTATED 2026-12-14 (WS205): SUPERSEDED, and the reason matters ----
   // This used to require `playheadWallMs44()` at the production site, to prove
   // the experiment was REACHABLE. It was not: getStartDate() returns a Date and
@@ -167,18 +167,16 @@ test('WS207: the metadata lookup uses the native anchor, with the edge as its fa
   // that a violation.
   const raw = APP_JS.slice(start, APP_JS.indexOf('\n  function ', start + 10));
   const body = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
-  assert.match(body, /const atMs = playheadWallMs44\(\);/,
-    'production selects the programme and song by the native anchor');
-  // The fallback is what makes that safe: on hls.js/MSE, or with no usable start
-  // date, the same function returns the edge anchor rather than a fabricated time.
-  const fn = APP_JS.slice(APP_JS.indexOf('function playheadWallMs44('));
-  const fnBody = fn.slice(0, fn.indexOf('\n  }'));
-  assert.match(fnBody, /const fallback = playheadWallMs\(\);/,
-    'and it must fall back to the edge anchor');
+  assert.match(body, /const atMs = playheadWallMs\(\);/,
+    'production keeps the edge anchor until the candidate is validated');
+  assert.doesNotMatch(body, /playheadWallMs44\(\)/,
+    'and must not silently adopt the candidate');
   // The candidate must still be reachable — through the diagnostics.
   assert.match(APP_JS, /playheadWallMs44: \(cur && cur\.kind === 'live'\) \? playheadWallMs44\(\) : null/,
     'the candidate must be reported in the snapshot');
   // And its conversion must be a Date->ms conversion, not a Date handed on.
+  const fn = APP_JS.slice(APP_JS.indexOf('function playheadWallMs44('));
+  const fnBody = fn.slice(0, fn.indexOf('\n  }'));
   assert.match(fnBody, /typeof d\.getTime === 'function'\s*\) \? d\.getTime\(\) : null/,
     'getStartDate() returns a Date and must be converted to milliseconds');
 });
