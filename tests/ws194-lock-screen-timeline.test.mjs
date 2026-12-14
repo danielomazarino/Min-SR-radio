@@ -41,8 +41,9 @@ function publish({ kind, currentTime, duration, window, rate = 1 }) {
   if (window) { cur.seekableStart = window.start; cur.seekableEnd = window.end; }
   else { cur.seekableStart = null; cur.seekableEnd = null; }
   const body = grab('syncMediaPosition').replace(/^\s{2}/gm, '');
+  const record = { publishes: 0, lastPublished: null, lastError: null, lastSkip: null };
   const factory = new Function('deps', `
-    const { mediaSession, state, audioEl, updateSeekableState } = deps;
+    const { mediaSession, state, audioEl, updateSeekableState, META_DIAG } = deps;
     ${body}
     return { syncMediaPosition };
   `);
@@ -51,13 +52,14 @@ function publish({ kind, currentTime, duration, window, rate = 1 }) {
       setPositionState: (p) => calls.push(p),
     },
     state: { current: cur },
+    META_DIAG: { positionState: record },
     audioEl: { currentTime, duration, playbackRate: rate },
     // The real one writes the two fields; here the fields are already set, so
     // this only proves the function asks that writer to refresh them.
     updateSeekableState: () => { world.refreshed = true; },
   });
   world.syncMediaPosition();
-  return { published: calls, refreshed: !!world.refreshed };
+  return { published: calls, refreshed: !!world.refreshed, record };
 }
 
 test('WS194: a live channel publishes the DVR window, not Infinity', () => {
@@ -89,10 +91,26 @@ test('WS194: a live playhead is clamped inside its window', () => {
 test('WS194: an unknown window publishes nothing at all', () => {
   // The first seconds of a connection have no window. Publishing a guess would
   // assert a timeline that is about to change, and the platform would keep it.
-  const { published } = publish({ kind: 'live', currentTime: 42, window: null });
+  const { published, record } = publish({ kind: 'live', currentTime: 42, window: null });
   assert.equal(published.length, 0, 'nothing may be published without a window');
+  assert.equal(record.lastSkip && record.lastSkip.reason, 'no-dvr-window',
+    'and the skip is recorded, so a device pass can tell "never published" from '
+    + '"published and ignored"');
   const zero = publish({ kind: 'live', currentTime: 42, window: { start: 100, end: 100 } });
   assert.equal(zero.published.length, 0, 'a zero-length window is not a timeline');
+});
+
+test('WS195: every publish is recorded for the device pass', () => {
+  // The lock screen is invisible from inside the app: a refused publish looks
+  // exactly like a successful one. The record is what makes the next device
+  // report read evidence instead of a theory.
+  const { record } = publish({
+    kind: 'live', currentTime: 1600, window: { start: 1000, end: 4600 },
+  });
+  assert.equal(record.publishes, 1, 'the publish must be counted');
+  assert.equal(record.lastPublished.duration, 3600);
+  assert.equal(record.lastPublished.currentTime, 600);
+  assert.ok(typeof record.lastPublished.at === 'string', 'and timestamped');
 });
 
 test('WS194: an episode still reports its own length', () => {

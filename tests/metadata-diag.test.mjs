@@ -1655,11 +1655,11 @@ test('WS3 Part 3: setPositionState is used safely, with no new leak', () => {
     'live must never publish an infinite duration — iOS rejects the whole call');
   assert.ok(/const duration = end - start;/.test(sync),
     'the published duration must be the DVR window length');
-  assert.ok(/if \(!Number\.isFinite\(start\) \|\| !Number\.isFinite\(end\) \|\| end <= start\) return;/.test(sync),
+  assert.ok(/if \(!Number\.isFinite\(start\) \|\| !Number\.isFinite\(end\) \|\| end <= start\) \{ skip\('no-dvr-window'\); return; \}/.test(sync),
     'and an unknown window must publish nothing rather than a guess');
   assert.ok(/const duration = audioEl\.duration;/.test(sync),
     'episodes must report their real duration');
-  assert.ok(/Number\.isFinite\(duration\) \|\| duration <= 0\) return;/.test(sync),
+  assert.ok(/Number\.isFinite\(duration\) \|\| duration <= 0\) \{ skip\('no-length-yet'\); return; \}/.test(sync),
     'and an episode whose length is not known yet must publish nothing');
   assert.ok(sync.includes('playbackRate'), 'playbackRate must be reported');
   assert.ok(/typeof mediaSession\.setPositionState === 'function'/.test(sync),

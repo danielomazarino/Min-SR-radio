@@ -2608,6 +2608,20 @@ import {
     // so the shape is fixed rather than created on first assignment.
     clearedAt: null,
     lockScreen: null,
+    // ---- WS195 (owner, 2026-12-14): what the LOCK SCREEN was TOLD ----
+    // "on the version on the phone attached it doesn't sync", on build 21d198c.
+    //
+    // The published timeline is invisible from inside the app: a rejection is
+    // swallowed by the guard that keeps playback safe, and the platform then
+    // describes something else. This records every publish, the reason for every
+    // skip, and any refusal -- so the next device pass reads what the OS was
+    // handed instead of re-deriving a theory.
+    positionState: {
+      publishes: 0,
+      lastPublished: null,   // { duration, currentTime, playbackRate, at }
+      lastError: null,       // { name, message, at }
+      lastSkip: null,        // { reason, at }
+    },
     // Captured at RECEPTION, before any parsing, because the parsed fields are
     // lossy: `nowPlaying.song` keeps only title/artist/startMs/stopMs, and the
     // seek path's entries keep only absolute ms. If the raw payload ever grows
@@ -7031,12 +7045,14 @@ import {
     const cur = state.current;
     if (!cur) return;
     const rate = audioEl.playbackRate || 1;
+    const note = META_DIAG.positionState;
+    const skip = (reason) => { note.lastSkip = { reason, at: new Date().toISOString() }; };
     let position;
     if (cur.kind === 'live') {
       updateSeekableState();
       const start = cur.seekableStart;
       const end = cur.seekableEnd;
-      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) { skip('no-dvr-window'); return; }
       const duration = end - start;
       const now = Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : start;
       position = {
@@ -7046,7 +7062,7 @@ import {
       };
     } else {
       const duration = audioEl.duration;
-      if (!Number.isFinite(duration) || duration <= 0) return;
+      if (!Number.isFinite(duration) || duration <= 0) { skip('no-length-yet'); return; }
       position = {
         duration,
         playbackRate: rate,
@@ -7056,8 +7072,19 @@ import {
     try {
       if (typeof mediaSession.setPositionState === 'function') {
         mediaSession.setPositionState(position);
+        note.publishes += 1;
+        note.lastPublished = { ...position, at: new Date().toISOString() };
       }
-    } catch { /* throws on some platforms — must never break playback */ }
+    } catch (err) {
+      // Never breaks playback -- but a refusal is now RECORDED rather than
+      // discarded, because a rejected publish is exactly what leaves the lock
+      // screen describing the element's timeline instead of ours.
+      note.lastError = {
+        name: err && err.name ? err.name : 'Error',
+        message: err && err.message ? String(err.message).slice(0, 200) : '',
+        at: new Date().toISOString(),
+      };
+    }
   }
 
   function startPositionSync() {
@@ -19008,6 +19035,19 @@ function seekMeasureRecordText() {
         // card cannot be ours — which settles the question without a device.
         apiMetadataPresent: mediaSession ? !!mediaSession.metadata : null,
         apiPlaybackState: mediaSession ? mediaSession.playbackState : null,
+        // WS195: the timeline we publish, and whether the platform took it.
+        // `timerRunning` separates "the app stopped publishing" from "the
+        // platform ignored what it published" -- two different defects.
+        positionState: {
+          ...META_DIAG.positionState,
+          timerRunning: !!audioEl._srPosTimer,
+          elementTimeline: {
+            currentTime: audioEl.currentTime,
+            duration: Number.isFinite(audioEl.duration) ? audioEl.duration : null,
+            seekableStart: cur && Number.isFinite(cur.seekableStart) ? cur.seekableStart : null,
+            seekableEnd: cur && Number.isFinite(cur.seekableEnd) ? cur.seekableEnd : null,
+          },
+        },
       },
 
       audioEl: {
