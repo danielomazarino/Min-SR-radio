@@ -13320,6 +13320,8 @@ function seekMeasureRecordText() {
     {
       month: 'December 2026',
       items: [
+        // WS185 (owner, 2026-12-14): a share that opens the app itself.
+        'Dela en länk som öppnar appen direkt på avsnittet — knappen bredvid den vanliga delningsknappen.',
         // WS178 (owner, 2026-12-13): rearrange the home icons in place.
         'Långtryck på rubriken KANALER eller PODDAR för att flytta ikonerna direkt på hemskärmen — tryck på den blåmarkerade rubriken när du är klar. Ordningen gäller även i Inställningar.',
         // WS169 (owner, 2026-12-11): the Save button is retired and the
@@ -15884,6 +15886,130 @@ function seekMeasureRecordText() {
   }
 
   /** The share icon for an episode card header. */
+  /**
+   * WS185 (owner, 2026-12-14): "create a sharing icon specifically for this pwa
+   * app that shares a card that opens in the pwa app or web player for the
+   * github page as a complement to the sharing button that is sharing the
+   * general podcast link. to be clear i want the existing icon to stay as is".
+   *
+   * So there are now TWO shares on an episode card, and they answer different
+   * questions: the existing one hands over the episode's own page (SR or the
+   * podcast's site), and this one hands over a link that OPENS THIS APP on the
+   * episode. The link is built from the page's own origin and path, so it works
+   * on the GitHub Pages build and on any other host the app is served from.
+   */
+  function appEpisodeLink(provider, programId, episodeId) {
+    // `Number(null)` is 0, and 0 is finite — so both ids are required to be
+    // POSITIVE integers, or a show without an episode would produce a link.
+    const ep = Number(episodeId);
+    const prog = Number(programId);
+    if (!Number.isInteger(ep) || ep <= 0) return null;
+    if (!Number.isInteger(prog) || prog <= 0) return null;
+    let base = '';
+    try {
+      base = `${location.origin}${location.pathname}`;
+    } catch { return null; }
+    const kind = provider === 'itunes' ? 'itunes' : 'sr';
+    const ids = `${prog}:${ep}`;
+    return `${base}?ep=${kind}:${ids}`;
+  }
+
+  function appSharePayload(share, provider, programId, episodeId) {
+    const url = appEpisodeLink(provider, programId, episodeId);
+    if (!url || !share) return null;
+    // WS149 guard: no sentence with a value inside it. The message reuses the
+    // episode's own line, and the URL is what makes this share different from
+    // the existing one.
+    return { title: share.title, text: share.text || share.title, url };
+  }
+
+  /** The app-link share, LEFT of the existing one. Same size, same slot rules. */
+  const APP_SHARE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M10 8.5v5l4-2.5z"/><path d="M8 21h8"/></svg>';
+
+  function buildAppShareButton(payload) {
+    return el('button', {
+      class: 'pod-share-btn pod-share-app-btn', type: 'button',
+      'aria-label': 'Dela länk som öppnar appen',
+      title: 'Dela länk som öppnar appen',
+      html: APP_SHARE_SVG,
+      onclick: () => { shareEpisode(payload); },
+    });
+  }
+
+  /**
+   * WS185: ONE description of an SR episode row, used by the list AND by the
+   * link that opens the app on that episode. A second copy of the track shape
+   * would be a second answer to "what is this episode", which is the defect this
+   * repo pays for repeatedly.
+   */
+  function srEpisodeCardArgs(ep, pod) {
+    const { audioUrl, duration } = episodeAudioFields(ep);
+    const playArgs = audioUrl ? () => ({
+      kind: 'episode', id: ep.id,
+      title: ep.title || pod.name,
+      subtitle: pod.name,
+      audioUrl, duration,
+      artwork: pod.image,
+      programId: pod.id ?? null,
+      provider: pod.provider || 'sr',
+      description: ep.description || null,
+      url: ep.url || null,
+    }) : null;
+    const info = {
+      title: ep.title || pod.name,
+      description: ep.description || null,
+      publishDateUtc: parseSrDate(ep.publishdateutc),
+      duration,
+      artwork: pod.image,
+      url: ep.url || null,
+    };
+    return { audioUrl, duration, playArgs, info };
+  }
+
+  /** The `?ep=` link an app share carries, parsed once at boot. */
+  function readAppEpisodeLink() {
+    let raw = null;
+    try { raw = new URLSearchParams(location.search).get('ep'); } catch { return null; }
+    if (!raw) return null;
+    const m = /^(sr|itunes):(\d+):(\d+)$/.exec(raw);
+    if (!m) return null;
+    return { kind: m[1], programId: Number(m[2]), episodeId: Number(m[3]) };
+  }
+
+  /**
+   * Open the card a shared app link names. The URL is cleaned FIRST, so a
+   * reload of the app does not reopen a card the owner has already dismissed.
+   */
+  async function openAppEpisodeLink(link) {
+    if (!link) return;
+    try { history.replaceState({}, '', `${location.pathname}${location.hash || ''}`); } catch { /* private mode */ }
+    try {
+      if (link.kind === 'itunes') {
+        // The external catalogue lives in the saved store; find the show by id.
+        const pod = loadExternalPodcasts().find((p) => p.id === link.programId)
+          || { id: link.programId, name: '' };
+        if (!pod.name) { showToast('Poddavsnittet hittades inte.'); return; }
+        openExternalPodcastCard(pod);
+        return;
+      }
+      const data = await apiFetch(`${SR_API}/episodes/index?format=json&programid=${link.programId}&pagination=false`);
+      const eps = Array.isArray(data?.episodes) ? data.episodes : [];
+      const ep = eps.find((e) => e.id === link.episodeId);
+      if (!ep) { showToast('Avsnittet hittades inte.'); return; }
+      const prog = ep.program || {};
+      const pod = {
+        id: link.programId,
+        name: prog.name || 'Sveriges Radio',
+        image: sizedImage(ep.imageurl || ep.socialimageurl || '', 'api-default-square') || null,
+        provider: 'sr',
+      };
+      const args = srEpisodeCardArgs(ep, pod);
+      openEpisodeInfoCard(args.info, pod, args.playArgs);
+    } catch {
+      showToast('Kunde inte öppna länken.');
+    }
+  }
+
   function buildShareButton(payload) {
     return el('button', {
       class: 'pod-share-btn', type: 'button',
@@ -16146,6 +16272,16 @@ function seekMeasureRecordText() {
           // share sits LEFT of it, not below the title block.
           const row = header.querySelector('.sheet-header-row') || header;
           const closeBtn = row.querySelector('.sheet-close');
+          const provider = isItunes ? 'itunes' : 'sr';
+          const programId = track?.programId ?? pod?.id ?? null;
+          // WS185: the app link sits LEFT of the existing share, so the two
+          // read as a pair and the existing icon keeps its place.
+          const appShare = appSharePayload(share, provider, programId, episodeId);
+          if (appShare) {
+            const appBtn = buildAppShareButton(appShare);
+            if (closeBtn) row.insertBefore(appBtn, closeBtn);
+            else row.appendChild(appBtn);
+          }
           if (closeBtn) row.insertBefore(buildShareButton(share), closeBtn);
           else row.appendChild(buildShareButton(share));
         }
@@ -16348,7 +16484,7 @@ function seekMeasureRecordText() {
           const list = el('div', { class: 'card-list', role: 'list' });
           const entries = [];
           for (const ep of eps) {
-            const { audioUrl, duration } = episodeAudioFields(ep);
+            const { audioUrl, duration, playArgs, info } = srEpisodeCardArgs(ep, pod);
             const row = el('button', {
               class: `card-row${audioUrl ? '' : ' no-audio'}`,
               type: 'button', role: 'listitem',
@@ -16374,22 +16510,6 @@ function seekMeasureRecordText() {
               description: ep.description || null,
               url: ep.url || null,
             }));
-            const playArgs = audioUrl ? () => ({
-                kind: 'episode', id: ep.id,
-                title: ep.title || pod.name,
-                subtitle: pod.name,
-                audioUrl, duration,
-                artwork: pod.image,
-                // WS100: the show's id, for the title-tap card.
-                programId: pod.id ?? null,
-                provider: pod.provider || 'sr',
-                // WS88: the EPISODE's description travels with the track, so
-                // the player's preview describes THIS episode, not the series.
-                description: ep.description || null,
-                // WS95: the episode's own page, so a share from the player
-                // names the episode.
-                url: ep.url || null,
-              }) : null;
             if (audioUrl) {
               row.onclick = () => {
                 closeAllCards();
@@ -16402,16 +16522,7 @@ function seekMeasureRecordText() {
             // ⓘ to the right of the bookmark, so the card is discoverable
             // without holding the row. One callback, so the two paths cannot
             // describe different episodes.
-            const openInfo = () => openEpisodeInfoCard({
-              title: ep.title || pod.name,
-              description: ep.description || null,
-              publishDateUtc: parseSrDate(ep.publishdateutc),
-              duration,
-              artwork: pod.image,
-              // WS95: SR's own episode address, from the same row the tap
-              // plays — so the card shares the episode it describes.
-              url: ep.url || null,
-            }, pod, playArgs);
+            const openInfo = () => openEpisodeInfoCard(info, pod, playArgs);
             addLongPress(row, openInfo);
             row.appendChild(buildEpisodeInfoButton(openInfo));
             list.appendChild(row);
@@ -20086,6 +20197,10 @@ function seekMeasureRecordText() {
     if (failed) showToast('Kunde inte hämta allt innehåll just nu.');
 
     renderHome();
+    // WS185: a shared app link opens the card it names, on top of the home.
+    // Runs after the first render so the card has something behind it.
+    const deepLink = readAppEpisodeLink();
+    if (deepLink) openAppEpisodeLink(deepLink);
     // WS119b: the home is fully rendered with its fixed section order; the
     // remembered track is restored into the player and the pop-up goes on top.
     restoreLastPlaybackPrompt();

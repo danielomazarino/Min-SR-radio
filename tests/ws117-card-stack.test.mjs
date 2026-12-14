@@ -239,6 +239,13 @@ function makeCardWorld() {
     ${grab('savedEpisodesForPod')}
     ${grab('groupSavedByPodcast')}
     ${grab('openSavedEpisodesCard')}
+    // WS185: the episode card now also offers the app link, so the harness
+    // supplies that share's three pieces and a fixed origin.
+    const location = { origin: 'https://example.test', pathname: '/Min-SR-radio/', search: '' };
+    const APP_SHARE_SVG = '';
+    ${grab('appEpisodeLink')}
+    ${grab('appSharePayload')}
+    ${grab('buildAppShareButton')}
     ${grab('openEpisodeInfoCard')}
     ${grab('savedRow')}
     ${grab('descriptionParagraphs')}

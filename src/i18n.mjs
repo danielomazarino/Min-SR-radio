@@ -174,6 +174,12 @@ export const COPY_EN = {
   'Hämtar tablå…': 'Fetching the schedule…',
   'Inställningar': 'Settings',
   'Visa nyheten': 'Show the news item',
+  'Dela länk som öppnar appen': 'Share a link that opens the app',
+  'Dela en länk som öppnar appen direkt på avsnittet — knappen bredvid den vanliga delningsknappen.':
+    'Share a link that opens the app on the episode — the button beside the usual share.',
+  'Poddavsnittet hittades inte.': 'The podcast episode could not be found.',
+  'Avsnittet hittades inte.': 'The episode could not be found.',
+  'Kunde inte öppna länken.': 'The link could not be opened.',
   'Inga avsnitt hittades.': 'No episodes found.',
   'Inga avsnitt matchar filtret.': 'No episodes match the filter.',
   'Inga nyheter just nu.': 'No news right now.',

@@ -5215,6 +5215,14 @@ body.player-gesture-lock {
  * card types: every pair reads 26.8px, the disc included.
  */
 .sheet-header-row .epi-bookmark-btn { margin-left: -4.7px; margin-right: 8.8px; }
+/* ---- WS185: TWO shares in a row ------------------------------------------
+ * The margin arithmetic above solves for the neighbour each icon usually has.
+ * With the app link inserted, the existing share's left neighbour is another
+ * 44px share (glyph inset 13.5 each side), and the generic -13.5px pulled the
+ * two boxes 5px INTO each other (measured). Solving the same equation for this
+ * pair — 8 + margin = 26.8 - 13.5 - 13.5 — gives -8.2px, so the discs sit edge
+ * to edge with the app's one air between the glyphs. */
+.pod-share-app-btn + .pod-share-btn { margin-left: -8.2px; }
 
 /* ---------- WS84: episode info card body ---------- */
 .epi-info { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 12px; }

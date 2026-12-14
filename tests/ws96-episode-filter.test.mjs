@@ -263,6 +263,10 @@ function makeSrCardWorld({ episodes, onFetch }) {
     ${grab('foldForSearch')}
     ${grab('mountEpisodeFilter')}
     ${grab('episodeAudioFields')}
+    // WS185: the card's rows now come from ONE builder, shared with the link
+    // that opens the app on an episode. Injecting it keeps this harness testing
+    // the card's structure rather than a copy of the row.
+    ${grab('srEpisodeCardArgs')}
     const safeStr = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
     const SR_API = 'https://api.sr.se/api/v2';
     const formatTime = () => '1 jan';

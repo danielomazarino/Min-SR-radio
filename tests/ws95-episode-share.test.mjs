@@ -113,6 +113,15 @@ function makeWorld({ share = true, shareRejects = null } = {}) {
     ${grab('episodeSharePayload')}
     const SHARE_SVG = ${SHARE_SVG_SRC};
     ${grab('buildShareButton')}
+    // WS185: the card carries a SECOND share (a link that opens this app on the
+    // episode), so the harness must supply its three pieces and the origin the
+    // link is built from.
+    const location = { origin: 'https://example.test', pathname: '/Min-SR-radio/', search: '' };
+    const APP_SHARE_SVG = '';
+    ${grab('appEpisodeLink')}
+    ${grab('appSharePayload')}
+    ${grab('buildAppShareButton')}
+
     ${grab('shareEpisode')}
     ${grab('descriptionParagraphs')}
     const formatTime = () => '12:34';

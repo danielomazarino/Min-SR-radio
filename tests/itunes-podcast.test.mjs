@@ -5290,7 +5290,15 @@ test('WS67: the card delegates to openContextCard and rows open a playable card'
   assert.match(op, /pod\?\.provider === 'itunes'\) return openExternalPodcastCard\(pod\)/,
     'openPodcastCard must still split the two providers -- the freshness card depends on this');
   assert.match(op, /playTrack\(playArgs\(\)\)/, 'the SR episode rows must still call playTrack');
-  assert.match(op, /kind: 'episode'/, 'the SR rows must still play as episodes');
+  // ---- RESTATED 2026-12-14 (WS185): the row's track shape moved into
+  // `srEpisodeCardArgs`, shared with the app link that opens an episode. The
+  // property is kept and strengthened: the row must use that builder, and the
+  // builder must declare an episode track with the episode's own id.
+  assert.match(op, /srEpisodeCardArgs\(ep, pod\)/,
+    'the SR rows must build their track through the one shared builder');
+  assert.match(region('function srEpisodeCardArgs', 'function readAppEpisodeLink', src),
+    /kind: 'episode', id: ep\.id/,
+    'the shared builder must still produce an episode track for that episode');
   const opx = region('function openExternalPodcastCard', 'function closeSheet', src);
   assert.match(opx, /playTrack\(playArgs\(\)\)/,
     'the iTunes episode rows must still call playTrack');
