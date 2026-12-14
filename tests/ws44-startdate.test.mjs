@@ -137,14 +137,20 @@ test('the experimental accessor always evaluates the fallback first', () => {
   // The fallback is an argument, not an `||`. That ordering is what guarantees
   // the old answer exists even when getStartDate() throws.
   assert.match(body, /const fallback = playheadWallMs\(\);/);
-  assert.match(body, /typeof audioEl\.getStartDate === 'function'/);
+  // WS209: the method check and the Date conversion moved into ONE helper, so
+  // every consumer shares them. The accessor must go through it.
+  assert.match(body, /startDateMs = startDateMsOf\(audioEl\);/);
   assert.match(body, /ws44PlayheadWallMs\(startDateMs, audioEl\.currentTime, transport, fallback\)/);
 });
 
 test('getStartDate is guarded by typeof because Chromium has no such method', () => {
-  const body = grab('playheadWallMs44');
+  // WS209: the guard lives in the shared conversion helper now.
+  const body = grab('startDateMsOf');
+  assert.match(body, /typeof el\.getStartDate !== 'function'\) return null;/);
   assert.match(body, /try\s*\{/);
-  assert.match(body, /catch \{ startDateMs = null; \}/);
+  assert.match(body, /catch \{ return null; \}/);
+  assert.match(body, /typeof d\.getTime !== 'function'/,
+    'and a non-Date must be rejected, not handed on');
 });
 
 // ---- 5. wiring: the experiment reaches the metadata lookup ----
@@ -177,7 +183,8 @@ test('WS205: the metadata lookup uses the edge anchor, and the candidate is meas
   // And its conversion must be a Date->ms conversion, not a Date handed on.
   const fn = APP_JS.slice(APP_JS.indexOf('function playheadWallMs44('));
   const fnBody = fn.slice(0, fn.indexOf('\n  }'));
-  assert.match(fnBody, /typeof d\.getTime === 'function'\s*\) \? d\.getTime\(\) : null/,
+  // The conversion itself now lives in the shared helper.
+  assert.match(grab('startDateMsOf'), /const ms = d\.getTime\(\);/,
     'getStartDate() returns a Date and must be converted to milliseconds');
 });
 

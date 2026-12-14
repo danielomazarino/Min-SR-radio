@@ -5752,6 +5752,21 @@ import {
   // evaluated EAGERLY as the fallback argument, so the fallback is always the
   // app's established answer and never depends on whether the native read
   // happened to be taken.
+  /**
+   * `getStartDate()` as milliseconds, or null. The ONE conversion: it returns a
+   * Date, and every consumer here validates a NUMBER, so a raw Date silently
+   * fails every check it meets (that bug made the WS44 experiment inert).
+   */
+  function startDateMsOf(el) {
+    try {
+      if (!el || typeof el.getStartDate !== 'function') return null;
+      const d = el.getStartDate();
+      if (!d || typeof d.getTime !== 'function') return null;
+      const ms = d.getTime();
+      return Number.isFinite(ms) && ms > 0 ? ms : null;
+    } catch { return null; }
+  }
+
   function playheadWallMs44() {
     const fallback = playheadWallMs();
     const transport = ws40Transport();
@@ -5760,18 +5775,12 @@ import {
       try {
         // Safari only. Guarded on typeof because the method does not exist on
         // Chromium at all, and calling it there would throw.
-        if (typeof audioEl.getStartDate === 'function') {
-          // ---- WS205: getStartDate() RETURNS A DATE, NOT MILLISECONDS ----
-          // `ws44PlayheadWallMs` validates its first argument with
-          // `Number.isFinite`, and a Date object is never finite — so from WS44
-          // until now every call fell through to the fallback and the native
-          // timebase was never once exercised. The diagnostic readers
-          // (`readStartDate`, `ws40ReadOrigin`) always converted properly, which
-          // is why the panel could report a raw value while the experiment
-          // reported nothing.
-          const d = audioEl.getStartDate();
-          startDateMs = (d && typeof d.getTime === 'function') ? d.getTime() : null;
-        }
+        // ---- WS205: getStartDate() RETURNS A DATE, NOT MILLISECONDS ----
+        // `ws44PlayheadWallMs` validates its first argument with
+        // `Number.isFinite`, and a Date object is never finite — so from WS44
+        // until now every call fell through to the fallback and the native
+        // timebase was never once exercised.
+        startDateMs = startDateMsOf(audioEl);
       } catch { startDateMs = null; }
     }
     return ws44PlayheadWallMs(startDateMs, audioEl.currentTime, transport, fallback);
@@ -9731,6 +9740,19 @@ function seekMeasureRecordText() {
   // manifest parse, or after a fatal error tore the instance down) there is no
   // anchor and the caller falls back explicitly.
   function seekAnchorForProgramme() {
+    // ---- WS209 (owner, 2026-12-14): THE NATIVE ANCHOR, FOR THE SEEK ----
+    // "skipping back on P3 to the hourly news showed a delay ... of 29 seconds",
+    // then ~28 s on the reverted build — the SAME number whichever metadata
+    // anchor was in use, because this function never had a native branch. It
+    // reads `hlsInstance`, which iOS never creates, so on native HLS every
+    // programme skip fell through to the legacy equation — which takes the
+    // buffered edge as "now" and therefore lands one edge-lag early. That is the
+    // 28 s: the news simply had not started yet when the playhead arrived.
+    //
+    // `getStartDate()` is the element's own statement of when media time 0 was,
+    // so the target is an exact inverse of the same mapping the metadata uses.
+    const startDateMs = startDateMsOf(audioEl);
+    if (startDateMs !== null) return { kind: 'startDate', startDateMs };
     try {
       const inst = hlsInstance;
       if (!inst || !inst.levels || !inst.levels.length) return null;
@@ -9762,6 +9784,13 @@ function seekMeasureRecordText() {
   function seekTargetFromAnchor(programmeStartMs, anchor) {
     if (!anchor) return null;
     if (!Number.isFinite(programmeStartMs)) return null;
+    // The native anchor: media position = wall time minus the origin. No segment
+    // arithmetic, no offset constant — this is the inverse of
+    // `startDate + currentTime`, the mapping the metadata already uses.
+    if (anchor.kind === 'startDate') {
+      const target = (programmeStartMs - anchor.startDateMs) / 1000;
+      return Number.isFinite(target) ? target : null;
+    }
     const startS = programmeStartMs / 1000;
     const fragStartSharedS = SEG_S * anchor.sn;
     if (!Number.isFinite(fragStartSharedS)) return null;
@@ -9901,7 +9930,9 @@ function seekMeasureRecordText() {
     const legacyTarget = effectiveEndS - behindMs / 1000;
     const target = anchoredTarget === null ? legacyTarget : anchoredTarget;
     noteSeekProgrammeMode(anchoredTarget === null ? 'legacy' : 'anchored', target,
-      anchor, anchor ? startMs / 1000 - (SEG_S * anchor.sn - SR_ID3_OFFSET_S) : null);
+      anchor, !anchor ? null
+        : anchor.kind === 'startDate' ? startMs / 1000 - anchor.startDateMs / 1000
+          : startMs / 1000 - (SEG_S * anchor.sn - SR_ID3_OFFSET_S));
     const start = Number.isFinite(cur.seekableStart) ? cur.seekableStart : 0;
     if (target < start) {
       showToast('Programmet ligger utanför spolbart område (3 timmar).');

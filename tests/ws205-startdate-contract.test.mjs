@@ -32,8 +32,10 @@ function grab(name) {
 function candidate({ startDate, hasMethod = true, transport = 'native-hls', currentTime = 100, throws = false }) {
   const body = grab('playheadWallMs44').replace(/^\s{2}/gm, '');
   const ws44 = grab('ws44PlayheadWallMs').replace(/^\s{2}/gm, '');
+  const convert = grab('startDateMsOf').replace(/^\s{2}/gm, '');
   const factory = new Function('deps', `
     const { audioEl, ws40Transport, playheadWallMs, WS44_CANARY } = deps;
+    ${convert}
     ${ws44}
     ${body}
     return { playheadWallMs44 };
