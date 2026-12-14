@@ -594,8 +594,12 @@ function productionPrevHarness({ nowMs, seekableEnd, currentTime, schedule }) {
     .replace(/const posMs = \(\) => (?!\{)/, 'const posMs = () => (canary.posMs += 1, ')
     .replace('function programBoundary(schedule, positionMs, direction) {',
       'function programBoundary(schedule, positionMs, direction) { canary.programBoundary += 1;');
+  // ---- WS210: the production seed delegates to playheadWallMs44() ----
+  // This harness exists to drive posMs/goPrev, not the anchor, so the anchor is
+  // injected with the EDGE formula it falls back to. That keeps every property
+  // these tests assert while letting production choose the native anchor on iOS.
   const fn = new Function('schedule', 'cur', 'audioEl', 'clock', 'recordSkipPress',
-    'seekToProgramTime', 'canary',
+    'seekToProgramTime', 'canary', 'playheadWallMs44',
     `const Date = { now: () => clock.now };
      ${srcWithCanary}`);
   // ONE clock object, shared by every extracted function that is created here.
@@ -606,7 +610,9 @@ function productionPrevHarness({ nowMs, seekableEnd, currentTime, schedule }) {
   const api = fn(schedule, { seekableEnd }, { currentTime }, clock,
     (ms) => { canary.recordSkipPress += 1; recorded.push(ms); },
     (ms) => { canary.seekToProgramTime += 1; sought.push(ms); },
-    canary);
+    canary,
+    // The edge fallback, verbatim: `now - (edge - currentTime)`.
+    () => clock.now - (seekableEnd - currentTime) * 1000);
   return {
     ...api, recorded, sought, canary,
     get clockNow() { return clock.now; },
@@ -874,7 +880,7 @@ test('TASK 09: the bind block EXECUTES and really assigns the previous handler',
       'function programBoundary(schedule, positionMs, direction) { canary.programBoundary += 1;');
 
   const run = new Function('schedule', 'cur', 'audioEl', 'clock', 'META_DIAG',
-    'prevProgramBtn', 'recordSkipPress', 'seekToProgramTime', 'canary',
+    'prevProgramBtn', 'recordSkipPress', 'seekToProgramTime', 'canary', 'playheadWallMs44',
     `const Date = { now: () => clock.now };
      ${src}`);
 
@@ -884,7 +890,10 @@ test('TASK 09: the bind block EXECUTES and really assigns the previous handler',
     { now: 3_000_000 }, META_DIAG, prevProgramBtn,
     (ms) => { canary.recordSkipPress += 1; recorded.push(ms); },
     (ms) => { canary.seekToProgramTime += 1; sought.push(ms); },
-    canary);
+    canary,
+    // WS210: the production seed delegates to this. The harness supplies the
+    // edge fallback, which is what these tests were built around.
+    () => 3_000_000 - (1000 - 1000) * 1000);
 
   // 1. The block ran the production selection code.
   assert.ok(canary.programBoundary > 0,
@@ -954,13 +963,14 @@ test('TASK 09 NEGATIVE CONTROL: the TASK 06 defect makes the block throw', () =>
     return { goPrev: prevProgramBtn.onclick };
   `;
   const run = new Function('schedule', 'cur', 'audioEl', 'clock', 'META_DIAG',
-    'prevProgramBtn', 'recordSkipPress', 'seekToProgramTime', 'canary',
+    'prevProgramBtn', 'recordSkipPress', 'seekToProgramTime', 'canary', 'playheadWallMs44',
     `const Date = { now: () => clock.now };
      ${src}`);
 
   assert.throws(
     () => run(schedule, { seekableEnd: 1000 }, { currentTime: 1000 },
-      { now: 3_000_000 }, META_DIAG, prevProgramBtn, () => {}, () => {}, canary),
+      { now: 3_000_000 }, META_DIAG, prevProgramBtn, () => {}, () => {}, canary,
+      () => 3_000_000),
     /bindPosMs is not defined/,
     'the TASK 06 defect must throw, which is why the button was never wired');
   assert.equal(prevProgramBtn.onclick, null,

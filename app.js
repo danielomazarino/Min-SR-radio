@@ -11227,12 +11227,24 @@ function seekMeasureRecordText() {
         // drifts would put every programme in the future, making every press
         // dead. So the schedule's own notion of now is used, derived by
         // assuming the event containing the playhead is the current one.
-        const liveEdgeWallMs = () => {
-          const end = cur.seekableEnd;
-          if (!Number.isFinite(end)) return Date.now();
-          // The live edge is, by construction, ~now. Use it only to seed.
-          return Date.now() - (end - (audioEl.currentTime || 0)) * 1000;
-        };
+        // ---- WS210 (owner, 2026-12-14): THE SAME ANCHOR THE SEEK USES ----
+        // "back skipping back just works one programme back, so i had to drag the
+        // slider manually and skip forward to the 22 news and then to the 23
+        // news."
+        //
+        // MEASURED cause, and it is this line. The skip now lands exactly on a
+        // programme boundary (WS209). But the boundary lookups then estimated the
+        // playhead from the BUFFERED EDGE, which on iOS sits ~25 s behind the wall
+        // clock — so the estimate said "25 s BEFORE the boundary we just landed
+        // on". The containing programme was therefore still the previous one, and
+        // pressing back again resolved the SAME boundary: no movement. Forward
+        // had the mirror image, which is why the buttons appeared to ping-pong.
+        //
+        // `playheadWallMs44()` is the anchor the metadata and the seek already
+        // use, and it falls back to exactly this edge formula when there is no
+        // native start date — so the fallback behaviour is unchanged, byte for
+        // byte, and only the iOS answer improves.
+        const liveEdgeWallMs = () => playheadWallMs44();
         // The schedule's own clock: the start of the event the playhead sits
         // in, corrected by how far into that event the playhead is. Falls back
         // to the wall clock when the schedule cannot place the playhead.

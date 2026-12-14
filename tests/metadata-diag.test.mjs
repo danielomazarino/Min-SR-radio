@@ -2852,8 +2852,16 @@ test('WS6 Part 2: the position no longer depends on seekableEnd', () => {
   // The stale edge may still SEED the estimate (it must -- the playhead\'s own
   // offset is needed to know which event it is in) but it is never compared
   // against a programme start.
-  assert.ok(/const end = cur\.seekableEnd;/.test(SCHED_FETCH),
-    'the seed estimate may still use seekableEnd to locate the playhead');
+  // ---- RESTATED 2026-12-14 (WS210): the seed reads the SHARED anchor ----
+  // The seed used to read `cur.seekableEnd` inline. That is exactly what put the
+  // estimate ~25 s before the boundary a skip had just landed on, so a second
+  // press resolved the same boundary and the button appeared stuck. The seed now
+  // delegates to `playheadWallMs44()`, which returns the native anchor where one
+  // exists and THIS edge formula as its fallback — so the fallback is unchanged
+  // and only the iOS answer improves. The property asserted is that the seed is
+  // still anchored (never the device clock alone).
+  assert.ok(/const liveEdgeWallMs = \(\) => playheadWallMs44\(\);/.test(SCHED_FETCH),
+    'the seed estimate must use the shared playhead anchor');
   assert.ok(!/Date\.now\(\) - \(cur\.seekableEnd - \(audioEl\.currentTime \|\| 0\)\) \* 1000;/.test(SCHED_FETCH)
     || /posMs/.test(SCHED_FETCH),
     'the raw one-liner must no longer BE the position used for lookup');
@@ -3112,7 +3120,8 @@ test('WS9: out of scope -- every seek function and the DVR constants are byte-id
     'the programme-skip lookup must be byte-identical (not fixed in WS9)');
   // posMs and liveEdgeWallMs unchanged.
   assert.ok(/const posMs = \(\) => \{/.test(APP_CODE), 'posMs must still exist');
-  assert.ok(/const liveEdgeWallMs = \(\) => \{/.test(APP_CODE), 'liveEdgeWallMs must still exist');
+  assert.ok(/const liveEdgeWallMs = \(\) =>/.test(APP_CODE),
+    'liveEdgeWallMs must still exist (WS210 changed only its anchor)');
   assert.ok(PREV_LOOKUP_REQUIREMENT.test(APP_CODE),
     'the backwards lookup must be unchanged in behaviour (WS42: named position arg)');
   // The read-only contract.

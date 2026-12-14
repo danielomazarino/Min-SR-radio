@@ -81,3 +81,26 @@ test('WS209: the programme skip still falls back to the legacy equation', () => 
   assert.match(body, /const target = anchoredTarget === null \? legacyTarget : anchoredTarget;/,
     'and the anchored target wins only when it exists');
 });
+
+test('WS210: the skip estimate uses the same anchor as the seek', () => {
+  // OWNER, 2026-12-14: "back skipping back just works one programme back, so i
+  // had to drag the slider manually and skip forward to the 22 news and then to
+  // the 23 news."
+  //
+  // The skip now lands exactly ON a boundary. If the boundary lookups then
+  // estimate the playhead from the buffered edge — which on iOS sits ~25 s
+  // behind the wall clock — the estimate says "still before the boundary", so a
+  // second press resolves the SAME boundary and nothing moves. The two buttons
+  // appeared to ping-pong.
+  const at = src.indexOf('const liveEdgeWallMs = () =>');
+  assert.ok(at > -1, 'the skip seed must exist');
+  const body = src.slice(at, at + 90);
+  assert.match(body, /playheadWallMs44\(\)/,
+    'the seed must use the shared anchor, not the raw edge');
+  assert.equal(/seekableEnd - \(audioEl\.currentTime/.test(body), false,
+    'and must not compute its own edge estimate');
+  // The fallback is unchanged: playheadWallMs44 returns the edge formula when
+  // there is no native start date, so nothing outside iOS changes.
+  const fb = grab('playheadWallMs44');
+  assert.match(fb, /const fallback = playheadWallMs\(\);/);
+});
