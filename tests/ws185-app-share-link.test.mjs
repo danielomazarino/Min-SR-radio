@@ -73,8 +73,20 @@ test('the card offers both shares, the existing one untouched and to the right',
 });
 
 test('a shared link opens that episode in the app and cleans the address', () => {
-  assert.match(src, /const deepLink = readAppEpisodeLink\(\);\s*if \(deepLink\) openAppEpisodeLink\(deepLink\);/,
-    'boot must honour the link, or the shared card never appears');
+  // ---- RESTATED 2026-12-14 (WS188, owner): the link is read BEFORE any early
+  // return. MEASURED: a fresh browser session (no favourites) showed the welcome
+  // screen and returned, so the card never appeared.
+  const bootAt = src.indexOf('async function boot(');
+  const readAt = src.indexOf('const sharedLink = readAppEpisodeLink();', bootAt);
+  const welcomeAt = src.indexOf("Välkommen! Välj dina favoritkanaler", bootAt);
+  const renderHomeAt = src.indexOf('renderHome();', bootAt);
+  assert.ok(readAt > -1, 'boot must read the link');
+  assert.ok(readAt < welcomeAt,
+    'the read must come BEFORE the welcome early-return, or a fresh session '
+    + 'never reaches it');
+  assert.ok(readAt < renderHomeAt, 'and before the first home render');
+  assert.match(src.slice(readAt, readAt + 120), /openAppEpisodeLink\(sharedLink\)/,
+    'and it must open the card it names');
   const open = src.slice(src.indexOf('async function openAppEpisodeLink('));
   assert.match(open, /history\.replaceState\(\{\}, '', `\$\{location\.pathname\}/,
     'the query must be removed first, so a reload does not reopen a dismissed card');

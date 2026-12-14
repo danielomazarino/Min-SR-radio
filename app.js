@@ -20202,6 +20202,18 @@ function seekMeasureRecordText() {
     setLang(loadLang());
     translateStaticChrome();
     renderSkeletons();
+    // ---- WS188 (owner, 2026-12-14): THE LINK MUST BE READ ON EVERY PATH ----
+    // "the new sharing function ... does not open the shared content. instead an
+    // app start page in a new session in default browser safari."
+    //
+    // MEASURED cause: the link was read AFTER the welcome branch, and a fresh
+    // browser session has no favourites -- so the app showed "Välkommen! Välj
+    // dina favoritkanaler" and RETURNED, never reaching the link. The card the
+    // link names needs no favourites (it fetches its own episode), so the read
+    // now happens here, before any early return, and the card sits over whatever
+    // the screen shows.
+    const sharedLink = readAppEpisodeLink();
+    if (sharedLink) openAppEpisodeLink(sharedLink);
     // Fire-and-forget: the header must never wait on a GPS fix. It paints the
     // cached reading synchronously via renderWeatherChip and updates later.
     initWeather();
@@ -20264,10 +20276,6 @@ function seekMeasureRecordText() {
     if (failed) showToast('Kunde inte hämta allt innehåll just nu.');
 
     renderHome();
-    // WS185: a shared app link opens the card it names, on top of the home.
-    // Runs after the first render so the card has something behind it.
-    const deepLink = readAppEpisodeLink();
-    if (deepLink) openAppEpisodeLink(deepLink);
     // WS119b: the home is fully rendered with its fixed section order; the
     // remembered track is restored into the player and the pop-up goes on top.
     restoreLastPlaybackPrompt();
