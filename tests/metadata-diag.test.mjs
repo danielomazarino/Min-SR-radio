@@ -1635,11 +1635,32 @@ test('WS3 Part 3: setPositionState is used safely, with no new leak', () => {
     'setPositionState must actually be called');
   assert.ok(/try \{[\s\S]*setPositionState[\s\S]*\} catch/.test(sync),
     'setPositionState must be wrapped in try/catch — it throws on some platforms');
-  // Live streams have no meaningful duration; episodes report the real one.
-  assert.ok(/isLive \? Infinity/.test(sync),
-    'live streams must report duration: Infinity');
-  assert.ok(/Number\.isFinite\(audioEl\.duration\) \? audioEl\.duration/.test(sync),
+  // ---- RESTATED 2026-12-14 (WS194, owner): SUPERSEDED, not weakened ----
+  // OWNER: "the lock screen player doesn't sync at all times with the timing of
+  // the pwa player ... the timing restarts from the beginning of the lock
+  // screen."
+  //
+  // This used to assert `duration: Infinity` for live, on the reasoning that a
+  // live stream has no meaningful duration. MEASURED consequence of doing that:
+  // the spec requires a finite positive duration, so iOS rejected the whole
+  // call inside the catch below, and the lock screen fell back to the ELEMENT's
+  // timeline -- which starts at the beginning of the playlist. Infinity was not
+  // a safe way to say "live"; it was the defect.
+  //
+  // The property is now asserted from the other side, at least as strongly:
+  // live must publish a FINITE duration derived from the DVR window's one
+  // writer, must never publish Infinity, and must publish nothing at all when
+  // the window is not known yet.
+  assert.ok(!/Infinity/.test(sync),
+    'live must never publish an infinite duration — iOS rejects the whole call');
+  assert.ok(/const duration = end - start;/.test(sync),
+    'the published duration must be the DVR window length');
+  assert.ok(/if \(!Number\.isFinite\(start\) \|\| !Number\.isFinite\(end\) \|\| end <= start\) return;/.test(sync),
+    'and an unknown window must publish nothing rather than a guess');
+  assert.ok(/const duration = audioEl\.duration;/.test(sync),
     'episodes must report their real duration');
+  assert.ok(/Number\.isFinite\(duration\) \|\| duration <= 0\) return;/.test(sync),
+    'and an episode whose length is not known yet must publish nothing');
   assert.ok(sync.includes('playbackRate'), 'playbackRate must be reported');
   assert.ok(/typeof mediaSession\.setPositionState === 'function'/.test(sync),
     'setPositionState must be feature-detected');
@@ -3788,11 +3809,26 @@ test('WS11 Part C: the session is REFRESHED when the metadata changes', () => {
   // mid-function silently produces an empty slice, and an assertion over an
   // empty slice is either trivially true or misleadingly red. This one was
   // misleadingly red -- the duration IS reported, it was just above my anchor.
+  // ---- RESTATED 2026-12-14 (WS194, owner): SUPERSEDED, not weakened ----
+  // The old pair here asserted `duration: Infinity` and FORBADE the position
+  // state from touching `seekableEnd` -- the guard existed to stop WS11's
+  // metadata work from quietly turning the lock screen into a second DVR
+  // measurement channel. The owner then reported the consequence of that
+  // design: a lock-screen timeline that restarts at zero while the panel is mid
+  // programme.
+  //
+  // The new rule keeps the intent (one writer, no second measurement) and
+  // changes the source: the window is READ from `updateSeekableState`'s fields,
+  // never measured here from `audioEl.seekable`, so there is still exactly one
+  // writer of those two numbers.
   const PS = stripComments(region('function syncMediaPosition()', 'function startPositionSync()', APP_JS));
-  assert.ok(/duration: isLive \? Infinity/.test(PS),
-    'the position state must still report a live duration of Infinity');
-  assert.ok(!/windowSeconds|seekableEnd/.test(PS),
-    'the position state must not gain a DVR-window field');
+  assert.ok(/const start = cur\.seekableStart;/.test(PS)
+    && /const end = cur\.seekableEnd;/.test(PS),
+    'the published window must be READ from the one writer\'s fields');
+  assert.ok(!/audioEl\.seekable/.test(PS),
+    'and must never measure the element a second way');
+  assert.ok(/updateSeekableState\(\);/.test(PS),
+    'the fields must be refreshed through that one writer before being read');
 });
 
 test('WS11: out of scope -- every seek and position function is byte-identical', () => {

@@ -1,0 +1,120 @@
+/**
+ * WS194 — the lock screen's timeline.
+ *
+ * OWNER (2026-12-14): "the lock screen player doesn't sync at all times with the
+ * timing of the pwa player. the song attached is mid programme but the timing
+ * restarts from the beginning of the lock screen."
+ *
+ * The failure this must catch, stated so a wrong implementation fails it: the
+ * app published `duration: Infinity` for a live channel. The spec requires a
+ * finite positive duration, so the platform rejected the call and fell back to
+ * the audio element's own timeline, which starts at the beginning of the loaded
+ * playlist — hence 0:00 on the lock screen while the panel was mid programme.
+ *
+ * The position state is DRIVEN here, not pattern-matched: the real
+ * syncMediaPosition() is extracted from app.js and run against stubs, so the
+ * arithmetic is checked on asymmetric inputs rather than asserted as source
+ * text. This cannot run on a real DVR stream in Node (the stream is
+ * device-only), which is why the input is constructed rather than played.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const src = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+
+function grab(name) {
+  const start = src.indexOf(`function ${name}(`);
+  assert.notEqual(start, -1, `${name} must exist in app.js`);
+  let depth = 0;
+  for (let i = start; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}') { depth--; if (depth === 0) return src.slice(start, i + 1); }
+  }
+  throw new Error(`${name} is not balanced`);
+}
+
+/** Run the real function against stubs and return what it published. */
+function publish({ kind, currentTime, duration, window, rate = 1 }) {
+  const calls = [];
+  const cur = { kind };
+  if (window) { cur.seekableStart = window.start; cur.seekableEnd = window.end; }
+  else { cur.seekableStart = null; cur.seekableEnd = null; }
+  const body = grab('syncMediaPosition').replace(/^\s{2}/gm, '');
+  const factory = new Function('deps', `
+    const { mediaSession, state, audioEl, updateSeekableState } = deps;
+    ${body}
+    return { syncMediaPosition };
+  `);
+  const world = factory({
+    mediaSession: {
+      setPositionState: (p) => calls.push(p),
+    },
+    state: { current: cur },
+    audioEl: { currentTime, duration, playbackRate: rate },
+    // The real one writes the two fields; here the fields are already set, so
+    // this only proves the function asks that writer to refresh them.
+    updateSeekableState: () => { world.refreshed = true; },
+  });
+  world.syncMediaPosition();
+  return { published: calls, refreshed: !!world.refreshed };
+}
+
+test('WS194: a live channel publishes the DVR window, not Infinity', () => {
+  // A one-hour window whose start is not zero, so an implementation that forgets
+  // to subtract the start fails: 1600 must publish as 600, not 1600.
+  const { published } = publish({
+    kind: 'live', currentTime: 1600, duration: Infinity,
+    window: { start: 1000, end: 4600 },
+  });
+  assert.equal(published.length, 1, 'exactly one position state must be published');
+  const p = published[0];
+  assert.equal(p.duration, 3600, 'the duration is the window length, and it is FINITE');
+  assert.equal(p.currentTime, 600, 'the position is measured from the window start');
+  assert.ok(Number.isFinite(p.duration), 'Infinity is what the platform rejected');
+  assert.equal(p.playbackRate, 1);
+});
+
+test('WS194: a live playhead is clamped inside its window', () => {
+  // At the live edge the bar sits at the end; a stale element clock can read past
+  // it, and a position outside its own duration is rejected by the platform.
+  const atEdge = publish({ kind: 'live', currentTime: 4600, window: { start: 1000, end: 4600 } });
+  assert.equal(atEdge.published[0].currentTime, 3600);
+  const past = publish({ kind: 'live', currentTime: 5000, window: { start: 1000, end: 4600 } });
+  assert.equal(past.published[0].currentTime, 3600, 'never beyond the duration');
+  const before = publish({ kind: 'live', currentTime: 900, window: { start: 1000, end: 4600 } });
+  assert.equal(before.published[0].currentTime, 0, 'and never below zero');
+});
+
+test('WS194: an unknown window publishes nothing at all', () => {
+  // The first seconds of a connection have no window. Publishing a guess would
+  // assert a timeline that is about to change, and the platform would keep it.
+  const { published } = publish({ kind: 'live', currentTime: 42, window: null });
+  assert.equal(published.length, 0, 'nothing may be published without a window');
+  const zero = publish({ kind: 'live', currentTime: 42, window: { start: 100, end: 100 } });
+  assert.equal(zero.published.length, 0, 'a zero-length window is not a timeline');
+});
+
+test('WS194: an episode still reports its own length', () => {
+  const { published } = publish({ kind: 'episode', currentTime: 300, duration: 1200 });
+  assert.equal(published[0].duration, 1200);
+  assert.equal(published[0].currentTime, 300);
+  // An episode whose metadata has not loaded yet has no length to report.
+  const early = publish({ kind: 'episode', currentTime: 3, duration: Infinity });
+  assert.equal(early.published.length, 0, 'no length yet means no claim');
+});
+
+test('WS194: the published timeline is seekable through the player\'s own seek', () => {
+  // A scrubber the platform draws but cannot act on is a control that lies.
+  // The drag must go through seekToWindowFraction -- the SAME function the in-app
+  // bar uses -- so both surfaces move the playhead the same way.
+  const at = src.indexOf("setActionHandler('seekto'");
+  assert.ok(at > -1, 'a seekto handler must exist');
+  // The handler body contains nested `});`, so take a window past it rather than
+  // slicing to the first one.
+  const handler = src.slice(at, at + 900);
+  assert.match(handler, /seekToWindowFraction\(at \/ \(end - start\)\)/,
+    'a live drag maps the window fraction through the player\'s own seek');
+  assert.match(handler, /updateSeekableState\(\);/, 'and reads the window from its one writer');
+  assert.match(handler, /syncMediaPosition\(\);/, 'and republishes the timeline it just moved');
+});

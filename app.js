@@ -6967,6 +6967,27 @@ import {
       mediaSession.setActionHandler('stop', () => stopAndClosePlayer());
       mediaSession.setActionHandler('seekbackward', () => safeSeek(() => { audioEl.currentTime = Math.max(0, audioEl.currentTime - 10); }));
       mediaSession.setActionHandler('seekforward', () => safeSeek(() => { audioEl.currentTime = audioEl.currentTime + 10; }));
+      // ---- WS194: a published timeline must be seekable ----
+      // syncMediaPosition() now publishes the DVR window for a live channel, so
+      // the lock screen draws a scrubber. Without this handler that scrubber is a
+      // control that does nothing. The drag is mapped the SAME way the in-app bar
+      // maps it -- through seekToWindowFraction, which is also what recomputes
+      // the live/DVR state the rest of the app reads.
+      mediaSession.setActionHandler('seekto', (details) => {
+        const cur = state.current;
+        const at = details && details.seekTime;
+        if (!cur || !Number.isFinite(at)) return;
+        if (cur.kind === 'live') {
+          updateSeekableState();
+          const start = cur.seekableStart;
+          const end = cur.seekableEnd;
+          if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
+          seekToWindowFraction(at / (end - start));
+        } else {
+          safeSeek(() => { audioEl.currentTime = at; });
+        }
+        syncMediaPosition();
+      });
     } catch { /* unsupported action — ignore */ }
   }
 
@@ -6981,20 +7002,56 @@ import {
   // for _srUpd / _srDvrUpd / _srGestureHandlers, after two listener-leak
   // defects of exactly this shape. COSMETIC ONLY: it fixes the --:-- display
   // and has nothing to do with which app iOS launches.
+  /**
+   * ---- WS194 (owner, 2026-12-14): THE LOCK SCREEN'S TIMELINE ----
+   * "the lock screen player doesn't sync at all times with the timing of the pwa
+   * player. the song attached is mid programme but the timing restarts from the
+   * beginning of the lock screen. quite annoying but not severe"
+   *
+   * WHAT IT PUBLISHED, and why that produced a restart at zero: for a live
+   * channel it sent `duration: Infinity`. The spec requires a finite, positive
+   * duration, so iOS rejected the whole call -- silently, inside the catch at the
+   * bottom -- and the lock screen fell back to the ELEMENT's own media timeline,
+   * which begins at the start of the loaded playlist. That is why it read 0:00
+   * while the panel was mid programme, and why nothing the app did moved it.
+   *
+   * A live channel is now published as the DVR WINDOW: the distance from the
+   * window's start, over the window's length. That is exactly the timeline the
+   * player's own seek bar draws (seekToWindowFraction), so the two surfaces
+   * describe one timeline instead of two. `updateSeekableState()` is the ONE
+   * writer of those two numbers, so this reads them rather than measuring the
+   * element a second way.
+   *
+   * When the window is not known yet (the first seconds of a connection) it
+   * publishes NOTHING, which leaves the lock screen alone rather than asserting
+   * a timeline that is about to change.
+   */
   function syncMediaPosition() {
     if (!mediaSession) return;
     const cur = state.current;
     if (!cur) return;
-    const isLive = cur.kind === 'live';
-    const position = {
-      duration: isLive ? Infinity : (Number.isFinite(audioEl.duration) ? audioEl.duration : undefined),
-      playbackRate: audioEl.playbackRate || 1,
-    };
-    if (!isLive) position.currentTime = audioEl.currentTime || 0;
-    else {
-      // For a live stream currentTime is the position inside the DVR window;
-      // reporting it is still better than reporting nothing.
-      position.currentTime = audioEl.currentTime || 0;
+    const rate = audioEl.playbackRate || 1;
+    let position;
+    if (cur.kind === 'live') {
+      updateSeekableState();
+      const start = cur.seekableStart;
+      const end = cur.seekableEnd;
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
+      const duration = end - start;
+      const now = Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : start;
+      position = {
+        duration,
+        playbackRate: rate,
+        currentTime: Math.min(Math.max(now - start, 0), duration),
+      };
+    } else {
+      const duration = audioEl.duration;
+      if (!Number.isFinite(duration) || duration <= 0) return;
+      position = {
+        duration,
+        playbackRate: rate,
+        currentTime: Math.min(Math.max(audioEl.currentTime || 0, 0), duration),
+      };
     }
     try {
       if (typeof mediaSession.setPositionState === 'function') {
