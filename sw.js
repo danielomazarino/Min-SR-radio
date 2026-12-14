@@ -47,9 +47,30 @@ self.addEventListener('fetch', (event) => {
   // cross-origin requests pass through untouched.
   if (url.origin !== self.location.origin) return;
 
+  // ---- WS193 (owner, 2026-12-14): "i clicked on the pwa app icon a minute ago,
+  // and it opened like attached" -- a header and nothing else.
+  //
+  // MEASURED cause: this handler cached WHATEVER the network returned, including
+  // a 404, and it let the browser's HTTP cache answer for the shell. GitHub
+  // Pages publishes a deploy's files over several minutes, and the hashed
+  // bundle's name changes with every build. A client could therefore hold an
+  // index.html from before the deploy (GitHub serves HTML with a ten-minute
+  // max-age) that named a bundle this repository had just DELETED: the script
+  // 404'd, the static header still painted, and the cached 404 kept the app
+  // broken even after the file existed again.
+  //
+  // Two rules now:
+  //   1. a navigation always asks the NETWORK for the shell, so the HTML can
+  //      never be older than the bundle it names (offline still falls back);
+  //   2. a response that is not ok is NEVER cached, and a cached copy is served
+  //      instead when one exists -- so a bad minute heals on the next open.
+  const isNavigation = event.request.mode === 'navigate';
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, isNavigation ? { cache: 'no-store' } : undefined)
       .then((res) => {
+        if (!res.ok) {
+          return caches.match(event.request).then((cached) => cached || res);
+        }
         const copy = res.clone();
         caches.open(CACHE_NAME).then((c) => c.put(event.request, copy));
         return res;
