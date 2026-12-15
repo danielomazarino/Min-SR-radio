@@ -30,16 +30,22 @@ function grab(name) {
 }
 
 function world({ startDate = null, hls = null } = {}) {
+  // WS215: the seek anchor now goes through correctedStartDateMs(); the harness
+  // supplies a "no skew measured" STREAM_CLOCK so these tests still assert the
+  // raw inverse mapping.
   const factory = new Function('deps', `
-    const { audioEl, hlsInstance, SEG_S, SR_ID3_OFFSET_S } = deps;
+    const { audioEl, hlsInstance, SEG_S, SR_ID3_OFFSET_S, STREAM_CLOCK, activeHlsMasterUrl } = deps;
     ${grab('startDateMsOf').replace(/^\s{2}/gm, '')}
+    ${grab('streamSkewFor').replace(/^\s{2}/gm, '')}
+    ${grab('correctedStartDateMs').replace(/^\s{2}/gm, '')}
     ${grab('seekAnchorForProgramme').replace(/^\s{2}/gm, '')}
     ${grab('seekTargetFromAnchor').replace(/^\s{2}/gm, '')}
     return { seekAnchorForProgramme, seekTargetFromAnchor };
   `);
   const el = {};
   if (startDate !== null) el.getStartDate = () => startDate;
-  return factory({ audioEl: el, hlsInstance: hls, SEG_S: 6.4, SR_ID3_OFFSET_S: 0 });
+  return factory({ audioEl: el, hlsInstance: hls, SEG_S: 6.4, SR_ID3_OFFSET_S: 0,
+    STREAM_CLOCK: { masterUrl: null, skewMs: 0 }, activeHlsMasterUrl: () => null });
 }
 
 test('WS209: a native element supplies the anchor', () => {

@@ -66,6 +66,8 @@ const REFUSING_ENV = {
   // WS211: the copy path now reads the last REAL programme skip. Listed here
   // because the harness is CLOSED — an unlisted name is a ReferenceError.
   META_DIAG: { lastProgramSeek: null },
+  // WS215: the snapshot now carries the measured per-channel clock skew.
+  STREAM_CLOCK: { masterUrl: null, rawSkewMs: null, thresholdMs: null, skewMs: 0, measuredAtMs: null },
   APP_BUILD: 'testbuild',
   // Shaped like the real records, not `{}`. The copy path calls
   // `WS40.runs.slice()`, so a bare object fails on a method the real record

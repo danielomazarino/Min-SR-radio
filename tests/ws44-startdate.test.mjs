@@ -139,7 +139,9 @@ test('the experimental accessor always evaluates the fallback first', () => {
   assert.match(body, /const fallback = playheadWallMs\(\);/);
   // WS209: the method check and the Date conversion moved into ONE helper, so
   // every consumer shares them. The accessor must go through it.
-  assert.match(body, /startDateMs = startDateMsOf\(audioEl\);/);
+  // WS215: and the helper it calls is now correctedStartDateMs(), which applies
+  // the channel's measured skew (zero on a normal stream) before the same check.
+  assert.match(body, /startDateMs = correctedStartDateMs\(\);/);
   assert.match(body, /ws44PlayheadWallMs\(startDateMs, audioEl\.currentTime, transport, fallback\)/);
 });
 

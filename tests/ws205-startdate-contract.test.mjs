@@ -33,8 +33,14 @@ function candidate({ startDate, hasMethod = true, transport = 'native-hls', curr
   const body = grab('playheadWallMs44').replace(/^\s{2}/gm, '');
   const ws44 = grab('ws44PlayheadWallMs').replace(/^\s{2}/gm, '');
   const convert = grab('startDateMsOf').replace(/^\s{2}/gm, '');
+  // WS215: the anchor now goes through correctedStartDateMs(), which subtracts
+  // this channel's measured skew. Extracted from app.js; the harness supplies a
+  // "no skew measured" STREAM_CLOCK, so these tests still assert the raw
+  // conversion.
   const factory = new Function('deps', `
-    const { audioEl, ws40Transport, playheadWallMs, WS44_CANARY } = deps;
+    const { audioEl, ws40Transport, playheadWallMs, WS44_CANARY, STREAM_CLOCK, activeHlsMasterUrl } = deps;
+    ${grab('streamSkewFor').replace(/^\s{2}/gm, '')}
+    ${grab('correctedStartDateMs').replace(/^\s{2}/gm, '')}
     ${convert}
     ${ws44}
     ${body}
@@ -52,6 +58,8 @@ function candidate({ startDate, hasMethod = true, transport = 'native-hls', curr
     ws40Transport: () => transport,
     playheadWallMs: () => 1000,   // the fallback, distinguishable from any real answer
     WS44_CANARY: null,
+    STREAM_CLOCK: { masterUrl: null, skewMs: 0 },
+    activeHlsMasterUrl: () => null,
   });
   return w.playheadWallMs44();
 }

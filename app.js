@@ -5556,6 +5556,95 @@ import {
   // used by apiFetch and fetchNewsFlashes, not a new invention. A fetch with
   // no timeout can hang the panel on a phone indefinitely, which on the
   // Info sheet looks like a frozen app.
+  // ---- WS215 (owner, 2026-12-15): PER-CHANNEL CLOCK SKEW, MEASURED AT RUNTIME ----
+  // "we need a working dynamic solution for multiple channels."
+  //
+  // MEASURED from the server, no device involved: at the same instant, four of
+  // SR's five HLS channels declare a playlist edge about 30 seconds AHEAD of
+  // the wall clock (p1 +29.5, p2 +28..34, p2sm +31.5, p4gbg +30.4), while P3
+  // reads -4..-10. A live playlist's last segment cannot end 30 seconds in the
+  // future, so on those channels the stream's own date stamps run ahead of the
+  // content, and the anchor derived from them (getStartDate) lands early by the
+  // same amount. That is the ~30 s the owner measured on P1's hourly news.
+  //
+  // The correction is DERIVED, not fitted: for the channel that is playing, the
+  // declared edge is compared with the clock in the same request, and only a
+  // skew larger than two segments is subtracted. A normal stream (P3) gets zero,
+  // and a missing reading gets zero. Nothing is stored between channels.
+  //
+  // CORS note: the CDN does not expose its HTTP Date header, so the device clock
+  // is the "now" operand — the same clock the existing playlist witness uses.
+  const STREAM_CLOCK = {
+    masterUrl: null,      // the stream this reading belongs to
+    rawSkewMs: null,      // declared edge minus now, as measured
+    thresholdMs: null,    // two segments
+    skewMs: 0,            // what is actually subtracted from the anchor
+    measuredAtMs: null,
+  };
+  const STREAM_CLOCK_MIN_INTERVAL_MS = 20000;
+  let streamClockInFlight = false;
+
+  // PURE: given the playlist's declared edge, the clock, and the segment
+  // length, decide the correction. Two segments ahead is the most a healthy
+  // live edge can be (the segment being broadcast); anything more is a skew.
+  function streamClockSkew(edgeWallMs, nowMs, segmentDurationS) {
+    if (!Number.isFinite(edgeWallMs) || !Number.isFinite(nowMs)) return null;
+    const rawMs = edgeWallMs - nowMs;
+    const segS = Number.isFinite(segmentDurationS) && segmentDurationS > 0 ? segmentDurationS : 6.4;
+    const thresholdMs = segS * 1000 * 2;
+    return { rawMs, thresholdMs, skewMs: rawMs > thresholdMs ? rawMs : 0 };
+  }
+
+  async function refreshStreamSkew() {
+    const masterUrl = activeHlsMasterUrl();
+    if (!masterUrl || streamClockInFlight) return;
+    if (STREAM_CLOCK.masterUrl === masterUrl && STREAM_CLOCK.measuredAtMs !== null
+      && Date.now() - STREAM_CLOCK.measuredAtMs < STREAM_CLOCK_MIN_INTERVAL_MS) return;
+    streamClockInFlight = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    try {
+      const masterRes = await fetch(masterUrl, { signal: controller.signal });
+      if (!masterRes.ok) return;
+      const variants = parseMasterVariants(await masterRes.text(), masterUrl);
+      if (!variants.length) return;
+      let best = variants[0];
+      for (const v of variants) if (v.bandwidth > best.bandwidth) best = v;
+      const res = await fetch(best.url, { signal: controller.signal });
+      if (!res.ok) return;
+      const parsed = parseVariantEdge(await res.text());
+      if (!parsed) return;
+      const edge = trueEdgeWallMs(parsed);
+      const now = Date.now();
+      const verdict = streamClockSkew(edge, now, parsed.segmentDurationS);
+      if (!verdict) return;
+      // The reading belongs to the stream it came from. If the channel changed
+      // while the playlist was in flight, this number describes a stream that is
+      // no longer playing and must not be applied to the new one.
+      if (activeHlsMasterUrl() !== masterUrl) return;
+      STREAM_CLOCK.masterUrl = masterUrl;
+      STREAM_CLOCK.rawSkewMs = verdict.rawMs;
+      STREAM_CLOCK.thresholdMs = verdict.thresholdMs;
+      STREAM_CLOCK.skewMs = verdict.skewMs;
+      STREAM_CLOCK.measuredAtMs = now;
+    } catch { /* a failed read is not a reading: keep what we have */ }
+    finally { clearTimeout(timer); streamClockInFlight = false; }
+  }
+
+  function streamSkewFor(masterUrl) {
+    if (!masterUrl || STREAM_CLOCK.masterUrl !== masterUrl) return 0;
+    return STREAM_CLOCK.skewMs || 0;
+  }
+
+  // The native start date with this channel's measured skew removed. Returns
+  // null when the element has no usable start date — the caller then falls back
+  // to the edge anchor, exactly as before.
+  function correctedStartDateMs() {
+    const raw = startDateMsOf(audioEl);
+    if (raw === null) return null;
+    return raw - streamSkewFor(activeHlsMasterUrl());
+  }
+
   async function sampleStreamEdgeClock() {
     const masterUrl = activeHlsMasterUrl();
     if (!masterUrl) {
@@ -5780,7 +5869,7 @@ import {
         // `Number.isFinite`, and a Date object is never finite — so from WS44
         // until now every call fell through to the fallback and the native
         // timebase was never once exercised.
-        startDateMs = startDateMsOf(audioEl);
+        startDateMs = correctedStartDateMs();
       } catch { startDateMs = null; }
     }
     return ws44PlayheadWallMs(startDateMs, audioEl.currentTime, transport, fallback);
@@ -6812,6 +6901,9 @@ import {
     }
     setBadgeBuffering(false);
     renderPlayer();
+    // WS215: measure this channel's clock skew once it is actually playing.
+    // Throttled inside; a failed read leaves the previous/zero correction.
+    if (cur && cur.kind === 'live' && cur.transport === 'hls') refreshStreamSkew();
   });
 
   // ---- WS83: apply the remembered stop location ----
@@ -8919,6 +9011,17 @@ import {
     L.push('');
 
     // ---- WS211: the last REAL programme skip, not a test ----
+    L.push('== STREAM CLOCK SKEW (per channel, measured at runtime) ==');
+    const sc = d.streamClock || {};
+    L.push(`measured for: ${sc.masterUrl || 'none yet'}`);
+    L.push(`raw edge minus now (ms): ${sc.rawSkewMs === null || sc.rawSkewMs === undefined ? 'unavailable' : Math.round(sc.rawSkewMs)}`);
+    L.push(`threshold, two segments (ms): ${sc.thresholdMs ?? 'unavailable'}`);
+    L.push(`skew subtracted from the anchor (ms): ${sc.skewMs ?? 0}`);
+    L.push(`measured at: ${sc.measuredAtMs ? new Date(sc.measuredAtMs).toISOString() : 'never'}`);
+    L.push('READING THIS: 0 means a normal stream, or no reading yet. A large');
+    L.push('positive value means the stream stamps ran ahead and were removed.');
+    L.push('');
+
     L.push('== LAST PROGRAMME SKIP (a real press, not a test) ==');
     const lps = d.lastProgramSeek;
     if (!lps) {
@@ -9007,6 +9110,7 @@ import {
       snapshotAtMs: nowMs,
       candidateWallMs,
       candidateDeltaMs,
+      streamClock: { ...STREAM_CLOCK },
       lastProgramSeek: META_DIAG.lastProgramSeek || null,
       appBuild: APP_BUILD,
       transport: WS40.transport || ws40Transport(),
@@ -9774,7 +9878,7 @@ function seekMeasureRecordText() {
     //
     // `getStartDate()` is the element's own statement of when media time 0 was,
     // so the target is an exact inverse of the same mapping the metadata uses.
-    const startDateMs = startDateMsOf(audioEl);
+    const startDateMs = correctedStartDateMs();
     if (startDateMs !== null) return { kind: 'startDate', startDateMs };
     try {
       const inst = hlsInstance;
