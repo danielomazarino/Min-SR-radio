@@ -271,7 +271,7 @@ import {
   // ---------------- SR data layer (direct, static-host friendly) ----------------
   // WS216: P2 Musik's own icon (SR supplies the plain P2 mark for both P2s).
   const P2_MUSIK_CHANNEL_ID = 2562;
-  const P2_MUSIK_ICON_PATH = 'icons/p2-musik-3.png';
+  const P2_MUSIK_ICON_PATH = 'icons/p2-musik-4.png';
   const SR_API = 'https://api.sr.se/api/v2';
   // Now-playing poll interval: 45 s — well within reason, and the song's
   // stoptimeutc usually gives natural alignment anyway (a song change is

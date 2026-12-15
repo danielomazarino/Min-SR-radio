@@ -55,7 +55,7 @@ for (const file of ['app.js', 'styles.css']) {
   const text = fs.readFileSync(target, 'utf8');
   fs.writeFileSync(target, normalizeLineEndings(text));
 }
-for (const icon of ['favicon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png', 'p2-musik-3.png']) {
+for (const icon of ['favicon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png', 'p2-musik-4.png']) {
   const source = path.join(root, 'icons', icon);
   if (!fs.existsSync(source)) throw new Error(`Missing PWA icon: icons/${icon}`);
   copyFile(path.posix.join('icons', icon));

@@ -45,11 +45,11 @@ test('WS216: the P2 Musik channel gets the local icon, P2 keeps SR\'s', () => {
     sizedImage: (u, preset) => `${u}?preset=${preset}`,
     safeStr: (v) => (typeof v === 'string' ? v : ''),
     P2_MUSIK_CHANNEL_ID: 2562,
-    P2_MUSIK_ICON_PATH: 'icons/p2-musik-3.png',
+    P2_MUSIK_ICON_PATH: 'icons/p2-musik-4.png',
   });
   return fetchChannels().then((list) => {
     const byId = Object.fromEntries(list.map((c) => [c.id, c]));
-    assert.equal(byId[2562].image, 'icons/p2-musik-3.png', 'P2 Musik must use the local icon');
+    assert.equal(byId[2562].image, 'icons/p2-musik-4.png', 'P2 Musik must use the local icon');
     assert.equal(byId[163].image, 'https://static-cdn.sr.se/images/163/a.jpg?preset=api-default-square',
       'P2 must keep SR\'s own image');
     assert.equal(byId[164].image, 'https://static-cdn.sr.se/images/164/c.jpg?preset=api-default-square',
@@ -58,9 +58,9 @@ test('WS216: the P2 Musik channel gets the local icon, P2 keeps SR\'s', () => {
 });
 
 test('WS216: the icon file exists and is precached', () => {
-  const file = new URL('../icons/p2-musik-3.png', import.meta.url);
-  assert.ok(fs.existsSync(file), 'icons/p2-musik-3.png must exist');
+  const file = new URL('../icons/p2-musik-4.png', import.meta.url);
+  assert.ok(fs.existsSync(file), 'icons/p2-musik-4.png must exist');
   const head = fs.readFileSync(file).subarray(0, 8);
   assert.deepEqual([...head.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47], 'it must be a real PNG');
-  assert.ok(sw.includes("'./icons/p2-musik-3.png'"), 'the service worker must precache it');
+  assert.ok(sw.includes("'./icons/p2-musik-4.png'"), 'the service worker must precache it');
 });
