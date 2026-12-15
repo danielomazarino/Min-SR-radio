@@ -25,26 +25,26 @@ function body(name) {
   throw new Error(`${name} is not balanced`);
 }
 
-test('WS223: the wiggle mode shows an icon pill on the heading line', () => {
-  // OWNER (2026-12-15): "the pill positions got wrong. names of pills can show
-  // instead a cog wheel and up and down arrows to save space."
+test('WS224: the pill is two arrows beside the heading word, not a cog at the edge', () => {
+  // OWNER (2026-12-15): "make the pill a pill by arrows next to each other with
+  // the same design as on the settings page. place the pill where i proposed
+  // earlier to the right of kanaler and podcasts. i don't like the position now
+  // as it moves the existing icons to the left."
   const start = body('startHomeReorder');
-  assert.match(start, /class: 'reorder-open'/, 'the pill class must exist');
-  assert.match(start, /html: REORDER_ICON/, 'it is an icon, not a word pill');
-  assert.match(start, /const REORDER_ICON = '<svg/);
-  assert.match(start, /M19 2l3 3\.5h-2V10/, 'with an up arrow');
-  assert.match(start, /<path d="M19 22l-3-3\.5h2V14h2v4\.5h2z"/, 'and a down arrow');
-  assert.match(start, /title: 'Ändra ordning'/, 'the accessible title still names the action');
-  // The heading is wrapped in a flex row for the mode, so the pill sits beside
-  // it and costs no vertical space; unwrapped in finish().
-  assert.match(start, /const reorderHead = el\('div', \{ class: 'reorder-head' \}\);/);
-  assert.match(start, /heading\.parentNode\.insertBefore\(reorderHead, heading\);/);
-  assert.match(start, /reorderHead\.appendChild\(heading\);/);
+  assert.match(start, /class: 'reorder-open'/, 'the pill class exists');
+  // Two chevrons side by side, the same two paths the settings rows use.
+  assert.match(start, /<path d="M7 14l5-5 5 5z"\/>/, 'up chevron (settings row up arrow)');
+  assert.match(start, /<path d="M7 10l5 5 5-5z"\/>/, 'down chevron (settings row down arrow)');
+  assert.doesNotMatch(start, /M19\.14 12\.94/, 'the cog is gone');
+  assert.match(start, /title: 'Ändra ordning'/);
+  // Podcast heading: inserted inside the existing flex row, right after the
+  // title, so the bookmark and bolt do not move.
+  assert.match(start, /if \(heading\.classList && heading\.classList\.contains\('podcast-section-heading'\)\)/);
+  assert.match(start, /heading\.insertBefore\(openList, titleEl \? titleEl\.nextSibling : heading\.firstChild\);/);
   assert.match(start, /reorderHead\.appendChild\(openList\);/);
-  assert.match(start, /reorderHead\.parentNode\.insertBefore\(heading, reorderHead\);\s*reorderHead\.remove\(\);/,
-    'finish() must unwrap the heading');
-  assert.match(start, /finish\(\); openSheet\(\{ reorderOnly: kind, onDone: \(\) => renderHome\(\) \}\)/,
-    'the pill opens the reorder card for that kind and refreshes home when it closes');
+  assert.match(start, /if \(openList\.parentNode\) openList\.remove\(\);/,
+    'finish() removes the pill wherever it was inserted');
+  assert.match(start, /finish\(\); openSheet\(\{ reorderOnly: kind, onDone: \(\) => renderHome\(\) \}\)/);
 });
 
 test('WS222: the reorder card is the settings reorder list, reduced to one row', () => {
@@ -68,11 +68,14 @@ test('WS222: the reorder card is the settings reorder list, reduced to one row',
   assert.match(sheet, /if \(sheet\.querySelector\('\.sheet-actions'\)\) \{/);
 });
 
-test('WS223: the pill is a round icon button and the heading row is flex', () => {
+test('WS224: the pill is a rounded two-arrow pill placed right after the heading', () => {
   assert.match(css, /\.reorder-head \{[^}]*display: flex;/);
   assert.match(css, /\.reorder-open \{[^}]*border-radius: 999px;/);
   assert.match(css, /\.reorder-open \{[^}]*background: var\(--accent\);/);
-  assert.match(css, /\.reorder-open \{[^}]*width: 36px;/, 'icon-sized, not a word pill');
+  assert.match(css, /\.reorder-open \{[^}]*display: inline-flex;/, 'the two arrows sit side by side');
+  // In the podcast heading the auto margin absorbs the free space AFTER the pill,
+  // so the existing bookmark/bolt stay on the right where they were.
+  assert.match(css, /\.podcast-section-heading \.reorder-open \{ margin-right: auto; \}/);
 });
 
 test('WS223: an arrow press swaps the two rows in place instead of rebuilding the list', () => {

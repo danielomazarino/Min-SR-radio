@@ -13229,11 +13229,20 @@ function seekMeasureRecordText() {
     // (unlike an absolute position on iOS 27) cannot sit on an icon. It opens
     // openSheet in reorderOnly mode: the settings sheet's own reorder list for
     // this row, so the two stay in sync.
-    const REORDER_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">'
-      + '<g transform="translate(-1 5) scale(0.62)"><path d="M19.14 12.94c.04-.3.06-.62.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.61 3.61 0 0 1 8.4 12c0-1.98 1.62-3.6 3.6-3.6s3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></g>'
-      + '<path d="M19 2l3 3.5h-2V10h-2V5.5h-2z"/>'
-      + '<path d="M19 22l-3-3.5h2V14h2v4.5h2z"/>'
-      + '</svg>';
+    // ---- WS224 (owner, 2026-12-15): TWO ARROWS IN A PILL, BESIDE THE WORD ----
+    // "make the pill a pill by arrows next to each other with the same design as
+    // on the settings page. place the pill where i proposed earlier to the right
+    // of kanaler and podcasts. i don't like the position now as it moves the
+    // existing icons to the left."
+    //
+    // Two chevrons side by side, copied from the settings rows' up/down buttons
+    // (same paths), inside one round pill that sits immediately after the
+    // heading word. Nothing else moves: for the podcast heading the pill is
+    // inserted inside the existing flex row right after the title, with
+    // `margin-right: auto` so the bookmark and bolt stay exactly where they are;
+    // the channels heading gets a flex wrapper just for the mode.
+    const REORDER_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M7 14l5-5 5 5z"/></svg>'
+      + '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M7 10l5 5 5-5z"/></svg>';
     const openList = el('button', {
       class: 'reorder-open', type: 'button',
       html: REORDER_ICON,
@@ -13241,10 +13250,16 @@ function seekMeasureRecordText() {
       'aria-label': `Öppna sorteringslistan för ${kind === 'channels' ? 'kanaler' : 'poddar'}`,
       onclick: () => { finish(); openSheet({ reorderOnly: kind, onDone: () => renderHome() }); },
     });
-    const reorderHead = el('div', { class: 'reorder-head' });
-    heading.parentNode.insertBefore(reorderHead, heading);
-    reorderHead.appendChild(heading);
-    reorderHead.appendChild(openList);
+    let reorderHead = null;
+    if (heading.classList && heading.classList.contains('podcast-section-heading')) {
+      const titleEl = heading.querySelector('.section-title');
+      heading.insertBefore(openList, titleEl ? titleEl.nextSibling : heading.firstChild);
+    } else {
+      reorderHead = el('div', { class: 'reorder-head' });
+      heading.parentNode.insertBefore(reorderHead, heading);
+      reorderHead.appendChild(heading);
+      reorderHead.appendChild(openList);
+    }
 
     // ---- WS180 (owner, 2026-12-13): NO DONE BUTTON, NO CONFIRMATION ------
     // "i also realised that the klar buttons are not needed. this as the
@@ -13312,7 +13327,8 @@ function seekMeasureRecordText() {
       document.removeEventListener('pointerdown', onDocDown, true);
       document.removeEventListener('keydown', onKey);
       heading.removeEventListener('click', onHeadingTap);
-      if (reorderHead.parentNode) {
+      if (openList.parentNode) openList.remove();
+      if (reorderHead && reorderHead.parentNode) {
         reorderHead.parentNode.insertBefore(heading, reorderHead);
         reorderHead.remove();
       }

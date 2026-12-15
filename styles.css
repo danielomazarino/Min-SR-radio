@@ -283,27 +283,27 @@ a:focus-visible {
 .reorder-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
   margin-bottom: 12px;
 }
 .reorder-head .section-title { margin-bottom: 0; }
-.reorder-head .podcast-section-heading { flex: 1; margin-bottom: 0; }
+/* WS224: the pill sits immediately right of the heading word — never at the far
+ * right, where it pushed the podcast heading's own icons to the left. */
 .reorder-open {
   flex: none;
-  width: 36px;
-  height: 36px;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  padding: 0;
+  gap: 2px;
+  height: 30px;
+  padding: 0 10px;
   border: 0;
   border-radius: 999px;
   background: var(--accent);
   color: #fff;
   cursor: pointer;
 }
-.reorder-open svg { width: 20px; height: 20px; display: block; }
+.reorder-open svg { width: 18px; height: 18px; display: block; }
+.podcast-section-heading .reorder-open { margin-right: auto; }
 .section.reordering { position: relative; }
 /* ---- WS179 (owner, 2026-12-13): the long-pressed heading reads as SELECTED,
  * the way iOS marks text -- a blue mark on the words themselves. It is OUR
