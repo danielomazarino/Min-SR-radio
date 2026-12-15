@@ -303,7 +303,10 @@ a:focus-visible {
   cursor: pointer;
 }
 .reorder-open svg { width: 18px; height: 18px; display: block; }
-.podcast-section-heading .reorder-open { margin-right: auto; }
+/* WS226 (owner, 2026-12-15): "also look at the spacing between header and pill".
+ * Measured: the channel pill had 10px to the heading, the podcast pill 0px (it
+ * touched the heading word). The same 10px on both. */
+.podcast-section-heading .reorder-open { margin-left: 10px; margin-right: auto; }
 .section.reordering { position: relative; }
 /* ---- WS179 (owner, 2026-12-13): the long-pressed heading reads as SELECTED,
  * the way iOS marks text -- a blue mark on the words themselves. It is OUR

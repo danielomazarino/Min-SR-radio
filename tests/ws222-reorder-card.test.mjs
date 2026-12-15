@@ -76,7 +76,9 @@ test('WS224: the pill is a rounded two-arrow pill placed right after the heading
   assert.match(css, /\.reorder-open \{[^}]*display: inline-flex;/, 'the two arrows sit side by side');
   // In the podcast heading the auto margin absorbs the free space AFTER the pill,
   // so the existing bookmark/bolt stay on the right where they were.
-  assert.match(css, /\.podcast-section-heading \.reorder-open \{ margin-right: auto; \}/);
+  // WS226: 10px gap on the podcast heading too (it measured 0px while the
+  // channel heading measured 10px), with auto on the right so the actions stay put.
+  assert.match(css, /\.podcast-section-heading \.reorder-open \{ margin-left: 10px; margin-right: auto; \}/);
 });
 
 test('WS223: an arrow press swaps the two rows in place instead of rebuilding the list', () => {
