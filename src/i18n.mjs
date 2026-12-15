@@ -454,6 +454,11 @@ Object.assign(COPY_EN, {
   'Oktober 2026': 'October 2026',
 });
 
+// ---- WS222 (owner, 2026-12-15): the reorder pill / card ----
+Object.assign(COPY_EN, {
+  'Ändra ordning': 'Reorder',
+});
+
 // ---- WS191 (owner, 2026-12-14): the shared-link note ----
 Object.assign(COPY_EN, {
   'Du öppnar en delad länk i webbläsaren. Öppna Min Radio från hemskärmen för dina egna favoriter och sparade avsnitt.':

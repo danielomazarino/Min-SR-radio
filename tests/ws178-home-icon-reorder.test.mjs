@@ -40,8 +40,18 @@ test('a long-press on either section heading arms the reorder mode', () => {
   // elsewhere in the app." The mode now ends on an outside tap, and carries no
   // chrome of its own — asserted here, the same strength in the other direction.
   const start = body('startHomeReorder');
-  assert.doesNotMatch(start, /reorder-done|reorder-bar/,
-    'no done button and no bar: the owner showed the mode does not need one');
+  // ---- RESTATED 2026-12-15 (WS222, owner): a PILL, but not a done button ----
+  // The owner first removed the Klar button ("the klar buttons are not needed"),
+  // then asked for "a pill that opens a new card ... with the respective part for
+  // reordering in the settings page". So the bar is back for a different job: its
+  // pill OPENS the reorder card. What must stay true is that it is not a done
+  // button and the mode still ends on an outside tap.
+  assert.doesNotMatch(start, /reorder-done|text: 'Klar'/,
+    'no done button: the owner showed the mode does not need one');
+  assert.match(start, /class: 'reorder-open'/,
+    'the pill exists and opens the reorder card');
+  assert.match(start, /onclick: \(\) => \{ finish\(\); openSheet\(\{ reorderOnly: kind, onDone: \(\) => renderHome\(\) \}\); \}/,
+    'the pill opens the reorder card (and refreshes home on close), it does not merely end the mode');
   assert.match(start, /document\.addEventListener\('pointerdown', onDocDown, true\)/,
     'and an outside tap must end the mode, or the row stays a rearrangement surface');
   // ---- WS181 (owner, 2026-12-14): "add so that tapping on the bluemarked

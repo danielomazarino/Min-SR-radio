@@ -275,6 +275,27 @@ a:focus-visible {
   z-index: 2;
   touch-action: none;
 }
+/* ---- WS222 (owner, 2026-12-15): the pill that opens the reorder card while a
+ * home row wiggles. It sits in a flow bar between the heading and the row (the
+ * same place the old Klar pill used), so it can never cover an icon. ---- */
+.reorder-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin: 2px 0 8px;
+}
+.reorder-open {
+  padding: 6px 16px;
+  min-height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
 .section.reordering { position: relative; }
 /* ---- WS179 (owner, 2026-12-13): the long-pressed heading reads as SELECTED,
  * the way iOS marks text -- a blue mark on the words themselves. It is OUR

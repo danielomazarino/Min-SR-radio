@@ -13217,6 +13217,21 @@ function seekMeasureRecordText() {
     const shield = el('div', { class: 'reorder-shield', 'aria-hidden': 'true' });
     scroller.appendChild(shield);
 
+    // ---- WS222 (owner, 2026-12-15): THE PILL THAT OPENS THE REORDER CARD ----
+    // "add when channels or podcasts wiggles a pill that opens a new card with
+    // the latest design that we've used." It sits in a flow bar between the
+    // heading and the row (the position the old Klar pill used), so it cannot
+    // cover an icon, and it opens openSheet in reorderOnly mode: the settings
+    // sheet's own reorder list for this row, so the two stay in sync.
+    const openList = el('button', {
+      class: 'reorder-open', type: 'button',
+      text: 'Ändra ordning',
+      'aria-label': `Öppna sorteringslistan för ${kind === 'channels' ? 'kanaler' : 'poddar'}`,
+      onclick: () => { finish(); openSheet({ reorderOnly: kind, onDone: () => renderHome() }); },
+    });
+    const reorderBar = el('div', { class: 'reorder-bar' }, openList);
+    sec.insertBefore(reorderBar, scroller);
+
     // ---- WS180 (owner, 2026-12-13): NO DONE BUTTON, NO CONFIRMATION ------
     // "i also realised that the klar buttons are not needed. this as the
     // rearranged radio channels i did sticked without pushing klar when i
@@ -13283,6 +13298,7 @@ function seekMeasureRecordText() {
       document.removeEventListener('pointerdown', onDocDown, true);
       document.removeEventListener('keydown', onKey);
       heading.removeEventListener('click', onHeadingTap);
+      reorderBar.remove();
       homeReorderEnd = null;
     };
     // Wiggling is an iOS idiom, so the escape hatches match it: a press outside
@@ -17541,8 +17557,18 @@ function seekMeasureRecordText() {
     }
   }
 
-  function openSheet({ initialTab, onDone }) {
-    let tab = initialTab || 'channels';
+  function openSheet({ initialTab, onDone, reorderOnly }) {
+    // ---- WS222 (owner, 2026-12-15): THE REORDER CARD IS THE SETTINGS LIST ----
+    // "when channels or podcasts wiggles a pill that opens a new card with the
+    // latest design that we've used. the card should show a synced and exact
+    // copy of the respective part for reordering in the settings page (which
+    // stays as is)".
+    //
+    // reorderOnly ('channels' | 'podcasts') opens this SAME sheet reduced to the
+    // one "Valda favoriter" group for that row: the exact list the settings
+    // page uses to rearrange, built by the same function from the same stores,
+    // so the two cannot drift apart. The settings page itself is unchanged.
+    let tab = reorderOnly || initialTab || 'channels';
     const favs = loadFavorites();
     const picks = { channels: [...favs.channels], podcasts: [...favs.podcasts] };
 
@@ -17926,7 +17952,7 @@ function seekMeasureRecordText() {
     // from DOM). Users could only close via swipe or overlay tap.
 
     function setTitle() {
-      title.textContent = tr('Inställningar');
+      title.textContent = reorderOnly ? tr('Ändra ordning') : tr('Inställningar');
     }
 
     const tabChannels = el('button', { class: 'tab', type: 'button', text: 'Kanaler',
@@ -18113,16 +18139,17 @@ function seekMeasureRecordText() {
       onclick: () => {
         const sameTab = tab;
         switchLanguage(nextLang);
-        openSheet({ initialTab: sameTab });
+        openSheet(reorderOnly ? { reorderOnly } : { initialTab: sameTab });
       },
     });
     sheet.appendChild(el('div', { class: 'sheet-header sheet-header-stacked' },
-      el('div', { class: 'sheet-header-actions' }, headSearch, headSort, langBtn, closeBtn),
+      el('div', { class: 'sheet-header-actions' },
+        ...(reorderOnly ? [] : [headSearch, headSort]), langBtn, closeBtn),
       title));
     // OWNER (2026-12-09): "i also want a short presentation text introducing
     // the functionalities in the settings page." Two sentences, naming what the
     // page does and where the sorting lives, above the controls it introduces.
-    sheet.appendChild(el('p', { class: 'sheet-intro',
+    if (!reorderOnly) sheet.appendChild(el('p', { class: 'sheet-intro',
       text: 'Här väljer du vilka kanaler och poddar som visas på hemskärmen, antal nyheter och nyhetskälla. Ordningen ändrar du i Valda favoriter.' }));
     // ---- WS153 (owner, 2026-12-10): "add the missing header to flashes
     // settings for both languages". The two flash settings (how many, and which
@@ -18132,13 +18159,13 @@ function seekMeasureRecordText() {
     // for flashes and not as two different", and "the number of flashes shown
     // should be put under the selections". One group; sources first, then how
     // many are shown.
-    sheet.appendChild(el('h3', { class: 'section-title', text: 'Flashar' }));
+    if (!reorderOnly) sheet.appendChild(el('h3', { class: 'section-title', text: 'Flashar' }));
     // ---- WS186 (owner, 2026-12-14): "the vertical space to Välj favoriter is
     // too cramped. doesn't look logical compared to design of section on the
     // card". The controls were appended bare, so they had no bottom air of their
     // own — every other group on this card sits inside a `.setting-section`,
     // which is where the card's section rhythm lives.
-    sheet.appendChild(el('div', { class: 'setting-section flashes-group' },
+    if (!reorderOnly) sheet.appendChild(el('div', { class: 'setting-section flashes-group' },
       flashes.row, flashes.panel));
 
     // Selected favorites with custom sorting — order here = order on the
@@ -18685,8 +18712,12 @@ function seekMeasureRecordText() {
 
     function rebuildSelected() {
       selectedWrap.textContent = '';
-      selectedWrap.appendChild(buildSelectedGroup('channels', 'Kanaler', state.channels));
-      selectedWrap.appendChild(buildSelectedGroup('podcasts', 'Poddar', state.podcasts));
+      if (!reorderOnly || reorderOnly === 'channels') {
+        selectedWrap.appendChild(buildSelectedGroup('channels', 'Kanaler', state.channels));
+      }
+      if (!reorderOnly || reorderOnly === 'podcasts') {
+        selectedWrap.appendChild(buildSelectedGroup('podcasts', 'Poddar', state.podcasts));
+      }
     }
     rebuildSelected();
     selectedSection.appendChild(selectedWrap);
@@ -18697,11 +18728,13 @@ function seekMeasureRecordText() {
     // the very bottom of the sheet and drew the arrow to the spot under the
     // news-source toggle. The "Valda favoriter" section now follows the
     // selection UI, so the sheet reads: settings → pick → what is picked.
-    sheet.appendChild(el('h3', { class: 'section-title', text: 'Välj favoriter' }));
-    sheet.appendChild(counter);
-    sheet.appendChild(el('div', { class: 'tabs' }, tabChannels, tabPodcasts));
-    sheet.appendChild(searchInput);
-    sheet.appendChild(listWrap);
+    if (!reorderOnly) {
+      sheet.appendChild(el('h3', { class: 'section-title', text: 'Välj favoriter' }));
+      sheet.appendChild(counter);
+      sheet.appendChild(el('div', { class: 'tabs' }, tabChannels, tabPodcasts));
+      sheet.appendChild(searchInput);
+      sheet.appendChild(listWrap);
+    }
     sheet.appendChild(selectedSection);
     // ---- WS169 (owner, 2026-12-11) --------------------------------------
     // "can we put the test diagnostic button last on the card under a
@@ -18720,9 +18753,10 @@ function seekMeasureRecordText() {
     //     They are last, under their own heading, where a reader who wants the
     //     timing readout looks for it and a reader who does not is never
     //     invited to press it.
-    sheet.appendChild(el('h3', { class: 'section-title', text: 'Tekniskt' }));
-    sheet.appendChild(el('div', { class: 'setting-section' },
-      el('div', { class: 'sheet-actions' },
+    if (!reorderOnly) {
+      sheet.appendChild(el('h3', { class: 'section-title', text: 'Tekniskt' }));
+      sheet.appendChild(el('div', { class: 'setting-section' },
+        el('div', { class: 'sheet-actions' },
         // E4 (2026-10-03): the button opens the TESTS page, and the label says
         // so. It does NOT mean the diagnostics became unreachable: the readout
         // stays inside this same panel. What changed is that the button no
@@ -18736,6 +18770,7 @@ function seekMeasureRecordText() {
           'aria-label': 'Tester och tidsdiagnostik',
           text: 'Tests',
         }))));
+    }
     overlay.appendChild(sheet);
     mountTopLevelSurface(overlay); // no page scroll behind the sheet
     // BUG 1 FIX (2026-09-22, user lead: "scrolling works first time, fails
@@ -18780,8 +18815,13 @@ function seekMeasureRecordText() {
       { axis: 'y', move: sheet });
     enableSwipeToClose(overlay, sheet.querySelector('.sheet-header'), closeWithDone,
       { axis: 'y', move: sheet });
-    enableSwipeToClose(overlay, sheet.querySelector('.sheet-actions'), closeWithDone,
-      { axis: 'y', move: sheet });
+    // WS222: the reorder-only card has no `.sheet-actions` block (no Tekniskt
+    // section), so this must skip when the node is absent — otherwise the build
+    // throws here, before setTitle(), and the card opens with an empty title.
+    if (sheet.querySelector('.sheet-actions')) {
+      enableSwipeToClose(overlay, sheet.querySelector('.sheet-actions'), closeWithDone,
+        { axis: 'y', move: sheet });
+    }
     // WS61: the owner's specification — the gesture area is HALF THE SCREEN and
     // every control inside it stays clickable. This is a LISTENER binding, not an
     // overlay: nothing is painted over the list, nothing is intercepted, and
@@ -18809,8 +18849,10 @@ function seekMeasureRecordText() {
     setSearchTab(tab);
     setTitle();
     clearSearch();
-    loadItems(tab);
-    renderList();
+    if (!reorderOnly) {
+      loadItems(tab);
+      renderList();
+    }
   }
 
   // ================= WS0: metadata diagnostics hook =================
