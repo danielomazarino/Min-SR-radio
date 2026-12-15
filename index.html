@@ -56,6 +56,38 @@
   <div id="sheet-root"></div>
   <div id="toast-root" role="status" aria-live="polite"></div>
 
+  <!-- WS221 (owner, 2026-12-15): a blank header-only screen appeared a second
+       time after a deploy. The page and its hashed script are published
+       together but can reach the phone at different moments: GitHub Pages
+       serves the new index.html while the new bundle is not there yet, the
+       module 404s, and the static header paints over an empty body. Reload
+       after a short wait, a bounded number of times, with back-off. The budget
+       is cleared once the app has actually rendered, so a real visiting user
+       is never stuck in a reload loop and a working launch costs nothing. -->
+  <script>
+    (function () {
+      var KEY = 'minradio.scriptRetry.v1';
+      var MAX = 6;
+      var tries = 0;
+      try { tries = Number(sessionStorage.getItem(KEY)) || 0; } catch (e) { /* private mode */ }
+      window.addEventListener('error', function (ev) {
+        var t = ev && ev.target;
+        if (!t || t.tagName !== 'SCRIPT' || t.type !== 'module') return;
+        if (tries >= MAX) return;
+        tries += 1;
+        try { sessionStorage.setItem(KEY, String(tries)); } catch (e) { /* private mode */ }
+        setTimeout(function () { location.reload(); }, Math.min(8000, 1000 * Math.pow(2, tries - 1)));
+      }, true);
+      window.addEventListener('load', function () {
+        setTimeout(function () {
+          var main = document.getElementById('main');
+          if (main && main.childElementCount > 0) {
+            try { sessionStorage.removeItem(KEY); } catch (e) { /* private mode */ }
+          }
+        }, 1500);
+      });
+    })();
+  </script>
   <script type="module" src="app.11529aef.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
