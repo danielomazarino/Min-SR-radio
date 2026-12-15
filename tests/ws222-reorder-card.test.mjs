@@ -122,3 +122,15 @@ test('WS227: the reorder card carries the search box and results, without explan
     /if \(!reorderOnly\) \{\s*sheet\.appendChild\(el\('h3', \{ class: 'section-title', text: 'Välj favoriter' \}\)\);/,
     'and the heading/tabs stay settings-only');
 });
+
+test('WS228: the reorder card puts the search box ABOVE the existing list', () => {
+  // OWNER (2026-12-15): "place search just above all existing podcasts or
+  // channels for both cards". Source order: the reorderOnly search block comes
+  // before selectedSection is appended.
+  const at = src.indexOf('function openSheet(');
+  const sheet = src.slice(at, src.indexOf('\n  function ', at + 10));
+  const searchAt = sheet.indexOf("if (reorderOnly) {\n      sheet.appendChild(el('div', { class: 'setting-section reorder-add' }, searchInput, listWrap));");
+  const listAt = sheet.indexOf('sheet.appendChild(selectedSection);');
+  assert.ok(searchAt > -1, 'the reorder-only search block must exist');
+  assert.ok(searchAt < listAt, 'search must come before the existing list');
+});

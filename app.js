@@ -18807,17 +18807,18 @@ function seekMeasureRecordText() {
       sheet.appendChild(searchInput);
       sheet.appendChild(listWrap);
     }
-    sheet.appendChild(selectedSection);
-    // ---- WS227 (owner, 2026-12-15): ADD FROM THE REORDER CARD TOO ----
+    // ---- WS227/WS228 (owner, 2026-12-15): ADD FROM THE REORDER CARD TOO ----
     // "on the reorder cards add the search box without explanation texts so users
-    // can add new podcasts or channels too". The SAME search box and result list
-    // as the settings sheet, with no heading, counter or tabs — placed under the
-    // reorder list so adding happens right where the card already is. A result
-    // is ticked through the existing togglePick/rebuild path, so the reorder list
-    // above updates at once.
+    // can add new podcasts or channels too", then "place search just above all
+    // existing podcasts or channels for both cards". The SAME search box and
+    // result list as the settings sheet, with no heading, counter or tabs, placed
+    // ABOVE the chosen list — the same order the settings sheet uses. A result is
+    // ticked through the existing togglePick/rebuild path, so the list below
+    // updates at once.
     if (reorderOnly) {
       sheet.appendChild(el('div', { class: 'setting-section reorder-add' }, searchInput, listWrap));
     }
+    sheet.appendChild(selectedSection);
     // ---- WS169 (owner, 2026-12-11) --------------------------------------
     // "can we put the test diagnostic button last on the card under a
     // technical section header? and remove the Save button and make all
