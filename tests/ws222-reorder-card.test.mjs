@@ -109,3 +109,16 @@ test('WS223: an active row drag owns the gesture and never reaches the sheet', (
   assert.equal((drag.match(/if \(touchState\.started\) e\.stopPropagation\(\);/g) || []).length, 2,
     'both touchmove and touchend must be stopped once the drag is active');
 });
+
+test('WS227: the reorder card carries the search box and results, without explanation', () => {
+  // OWNER (2026-12-15): "on the reorder cards add the search box without
+  // explanation texts so users can add new podcasts or channels too".
+  const at = src.indexOf('function openSheet(');
+  const sheet = src.slice(at, src.indexOf('\n  function ', at + 10));
+  assert.match(sheet,
+    /if \(reorderOnly\) \{\s*sheet\.appendChild\(el\('div', \{ class: 'setting-section reorder-add' \}, searchInput, listWrap\)\);/,
+    'the reorder card gets the same search box and result list');
+  assert.match(sheet,
+    /if \(!reorderOnly\) \{\s*sheet\.appendChild\(el\('h3', \{ class: 'section-title', text: 'Välj favoriter' \}\)\);/,
+    'and the heading/tabs stay settings-only');
+});
