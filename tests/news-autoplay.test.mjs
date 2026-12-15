@@ -283,6 +283,49 @@ test('advance plays the next clip in order and only on a normal finish', () => {
   assert.deepEqual(h.canary.played, [2, 3]);
 });
 
+// ---------------------------------------------------------------------------
+// 4b. WS231 — the coming flash is resolved BEFORE the current one ends
+// ---------------------------------------------------------------------------
+// OWNER, 2026-12-15: "sounds disappears when a new flash starts to play when
+// the screen is locked". The next clip used to be looked up only AFTER the
+// current one finished (two SR API round-trips), so the new playback started
+// after an idle gap while the phone was locked. startNewsSequence() now
+// resolves the coming clips while the current one plays; advance then starts
+// the next clip synchronously from the already-resolved URL — from inside the
+// `ended` handler — with no lookup in between.
+
+test('starting a sequence resolves the coming clips ahead of time', async () => {
+  const news = [
+    { id: 1, audioDbId: 'd1', audioUrl: 'u1' },
+    { id: 2, audioDbId: 'd2' },
+    { id: 3, audioDbId: 'd3' },
+    { id: 4, audioDbId: 'd4' },
+    { id: 5, audioDbId: 'd5' },
+  ];
+  const lookups = [];
+  const h = loadSequenceHarness({
+    autoplay: true, count: 3, news,
+    playNewsTrack: () => {},
+    resolveNewsAudio: async (item) => {
+      lookups.push(item.id);
+      await Promise.resolve(); // model the real network round-trip: URL arrives later
+      item.audioUrl = `u${item.id}`;
+      return item.audioUrl;
+    },
+  });
+  h.start(news[0]); // queue = [1, 2, 3]; clip 1 was already resolved by playNews()
+  assert.deepEqual(lookups.slice().sort(), [2, 3],
+    'the coming clips in the queue must be resolved while the current one plays');
+  await new Promise((r) => setTimeout(r, 0));
+  h.state.current = news[0];
+  const before = lookups.length;
+  assert.equal(h.advance(), true,
+    'advance must start the already-resolved next clip synchronously');
+  assert.deepEqual(h.canary.played, [2], 'clip 2 must be the one started');
+  assert.equal(lookups.length, before,
+    'starting the next clip must not wait for another lookup');
+});
+
 test('the sequence ends at the limit and leaves the player in its normal state', () => {
   const h = loadSequenceHarness({
     autoplay: true, count: 3, news: NEWS_FIXTURE,

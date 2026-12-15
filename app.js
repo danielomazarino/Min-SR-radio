@@ -12489,6 +12489,23 @@ function seekMeasureRecordText() {
     // The selected clip counts as item 1; at most the configured number of
     // clips total. No wrap: the slice simply ends at the list's end.
     newsAutoplayQueue = list.slice(idx, idx + loadNewsCount());
+    // ---- WS231 (owner, 2026-12-15): "sounds disappears when a new flash
+    // starts to play when the screen is locked".
+    //
+    // The coming clips in the queue have no audioUrl yet, so the first
+    // advance after a natural finish could only start the next clip AFTER
+    // resolveNewsAudio() had made its two network round-trips. By then the
+    // old clip has ended and the audio session has sat idle for that whole
+    // lookup — on a locked iPhone the next clip then advances with no sound.
+    // Resolving the coming clips NOW, while the current one is still playing,
+    // lets advanceNewsSequence() take the already-resolved path and call
+    // playNewsTrack() synchronously inside the `ended` handler, with no
+    // lookup between the two clips. A miss (SR's search index lag) leaves
+    // audioUrl unset, so the existing async fallback in advanceNewsSequence
+    // still handles it unchanged.
+    for (const next of newsAutoplayQueue.slice(1)) {
+      if (!next.audioUrl) resolveNewsAudio(next);
+    }
   }
 
   // Advance on a NORMAL finish only. Returns true when the next clip was
