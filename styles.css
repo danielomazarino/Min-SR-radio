@@ -275,27 +275,35 @@ a:focus-visible {
   z-index: 2;
   touch-action: none;
 }
-/* ---- WS222 (owner, 2026-12-15): the pill that opens the reorder card while a
- * home row wiggles. It sits in a flow bar between the heading and the row (the
- * same place the old Klar pill used), so it can never cover an icon. ---- */
-.reorder-bar {
+/* ---- WS223 (owner, 2026-12-15): icon pill on the heading line ----
+ * "the pill positions got wrong. names of pills can show instead a cog wheel and
+ * up and down arrows to save space." The heading is wrapped in a flex row while
+ * the mode is on, so the pill sits beside the heading and costs no vertical
+ * space — and, unlike an absolute position, it cannot land on an icon. */
+.reorder-head {
   display: flex;
-  justify-content: flex-end;
   align-items: center;
-  margin: 2px 0 8px;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
 }
+.reorder-head .section-title { margin-bottom: 0; }
+.reorder-head .podcast-section-heading { flex: 1; margin-bottom: 0; }
 .reorder-open {
-  padding: 6px 16px;
-  min-height: 32px;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   border: 0;
   border-radius: 999px;
   background: var(--accent);
   color: #fff;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
   cursor: pointer;
 }
+.reorder-open svg { width: 20px; height: 20px; display: block; }
 .section.reordering { position: relative; }
 /* ---- WS179 (owner, 2026-12-13): the long-pressed heading reads as SELECTED,
  * the way iOS marks text -- a blue mark on the words themselves. It is OUR

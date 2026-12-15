@@ -13217,20 +13217,34 @@ function seekMeasureRecordText() {
     const shield = el('div', { class: 'reorder-shield', 'aria-hidden': 'true' });
     scroller.appendChild(shield);
 
-    // ---- WS222 (owner, 2026-12-15): THE PILL THAT OPENS THE REORDER CARD ----
-    // "add when channels or podcasts wiggles a pill that opens a new card with
-    // the latest design that we've used." It sits in a flow bar between the
-    // heading and the row (the position the old Klar pill used), so it cannot
-    // cover an icon, and it opens openSheet in reorderOnly mode: the settings
-    // sheet's own reorder list for this row, so the two stay in sync.
+    // ---- WS222/WS223 (owner, 2026-12-15): ICON PILL ON THE HEADING LINE ----
+    // "add when channels or podcasts wiggles a pill that opens a new card ...";
+    // then "the pill positions got wrong. names of pills can show instead a cog
+    // wheel and up and down arrows to save space."
+    //
+    // The first version was a word pill in its own row, which pushed the icons
+    // down. Now it is an icon-only button (cog + up/down arrows) placed on the
+    // heading line: the heading is wrapped in a flex row for the duration of the
+    // mode and unwrapped in finish(), so the pill costs no vertical space and
+    // (unlike an absolute position on iOS 27) cannot sit on an icon. It opens
+    // openSheet in reorderOnly mode: the settings sheet's own reorder list for
+    // this row, so the two stay in sync.
+    const REORDER_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">'
+      + '<g transform="translate(-1 5) scale(0.62)"><path d="M19.14 12.94c.04-.3.06-.62.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.61 3.61 0 0 1 8.4 12c0-1.98 1.62-3.6 3.6-3.6s3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></g>'
+      + '<path d="M19 2l3 3.5h-2V10h-2V5.5h-2z"/>'
+      + '<path d="M19 22l-3-3.5h2V14h2v4.5h2z"/>'
+      + '</svg>';
     const openList = el('button', {
       class: 'reorder-open', type: 'button',
-      text: 'Ändra ordning',
+      html: REORDER_ICON,
+      title: 'Ändra ordning',
       'aria-label': `Öppna sorteringslistan för ${kind === 'channels' ? 'kanaler' : 'poddar'}`,
       onclick: () => { finish(); openSheet({ reorderOnly: kind, onDone: () => renderHome() }); },
     });
-    const reorderBar = el('div', { class: 'reorder-bar' }, openList);
-    sec.insertBefore(reorderBar, scroller);
+    const reorderHead = el('div', { class: 'reorder-head' });
+    heading.parentNode.insertBefore(reorderHead, heading);
+    reorderHead.appendChild(heading);
+    reorderHead.appendChild(openList);
 
     // ---- WS180 (owner, 2026-12-13): NO DONE BUTTON, NO CONFIRMATION ------
     // "i also realised that the klar buttons are not needed. this as the
@@ -13298,7 +13312,10 @@ function seekMeasureRecordText() {
       document.removeEventListener('pointerdown', onDocDown, true);
       document.removeEventListener('keydown', onKey);
       heading.removeEventListener('click', onHeadingTap);
-      reorderBar.remove();
+      if (reorderHead.parentNode) {
+        reorderHead.parentNode.insertBefore(heading, reorderHead);
+        reorderHead.remove();
+      }
       homeReorderEnd = null;
     };
     // Wiggling is an iOS idiom, so the escape hatches match it: a press outside
@@ -18336,6 +18353,27 @@ function seekMeasureRecordText() {
          * own storage in that provider's own relative order. Neither provider's
          * membership changes -- only the sequence the row is displayed in.
          */
+        // ---- WS223 (owner, 2026-12-15): "clicking on a row in the reorder card
+        // is a bit flaky and the card 'jumps'." ----
+        // Pressing an arrow called rebuildSelected(), which emptied and rebuilt
+        // the whole list: the content-sized sheet collapsed and re-grew (the
+        // jump) and the button under the finger was replaced (the flakiness).
+        // Moving adjacent rows only swaps two nodes, renumbers them and updates
+        // the end-arrows — nothing is rebuilt.
+        const swapRowInDom = (direction) => {
+          const sib = direction === 'up' ? rowEl.previousElementSibling : rowEl.nextElementSibling;
+          if (!sib || !sib.classList || !sib.classList.contains('selected-item')) return;
+          const parent = rowEl.parentNode;
+          if (direction === 'up') parent.insertBefore(rowEl, sib);
+          else parent.insertBefore(sib, rowEl);
+          const rowsArr = [...parent.querySelectorAll('.selected-item')];
+          rowsArr.forEach((r, i) => {
+            const posEl = r.querySelector('.selected-pos');
+            if (posEl) posEl.textContent = String(i + 1);
+            if (r._upBtn) r._upBtn.disabled = i === 0;
+            if (r._downBtn) r._downBtn.disabled = i === rowsArr.length - 1;
+          });
+        };
         const move = (direction) => {
           // WS69: a Bauer row swaps within the unified CHANNEL order, then
           // each provider's slice is written back to its own store -- the
@@ -18363,14 +18401,14 @@ function seekMeasureRecordText() {
               .filter((x) => intlIds.has(x))
               .map((x) => intlList.find((p) => p.id === x)));
             persistChannelRowOrder(next);
-            rebuildSelected();
+            swapRowInDom(direction);
             return;
           }
           if (kind !== 'podcasts') {
             const favs = loadFavorites();
             if (moveFavorite(favs, kind, id, direction)) {
               saveFavorites(favs);
-              rebuildSelected();
+              swapRowInDom(direction);
             }
             return;
           }
@@ -18390,22 +18428,26 @@ function seekMeasureRecordText() {
             .filter((x) => extIds.has(x))
             .map((x) => extList.find((p) => p.id === x)));
           persistPodcastRowOrder(next);
-          rebuildSelected();
+          swapRowInDom(direction);
         };
-        controls.appendChild(el('button', {
+        const upBtn = el('button', {
           class: 'selected-btn', type: 'button',
           'aria-label': `Flytta ${item.name} uppåt`,
           disabled: pos === 0 ? '' : null,
           html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 14l5-5 5 5z"/></svg>',
           onclick: () => move('up'),
-        }));
-        controls.appendChild(el('button', {
+        });
+        controls.appendChild(upBtn);
+        rowEl._upBtn = upBtn;
+        const downBtn = el('button', {
           class: 'selected-btn', type: 'button',
           'aria-label': `Flytta ${item.name} nedåt`,
           disabled: pos === list.length - 1 ? '' : null,
           html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>',
           onclick: () => move('down'),
-        }));
+        });
+        controls.appendChild(downBtn);
+        rowEl._downBtn = downBtn;
         // The NON-GESTURE equivalent of the swipe, and deliberately not hidden
         // behind one: swipe is undiscoverable, unreachable by keyboard, and
         // impossible with a screen reader. This button is the same removal with
@@ -18543,6 +18585,15 @@ function seekMeasureRecordText() {
       }, { passive: true });
       group.addEventListener('touchmove', (e) => {
         if (!touchState) return;
+        // ---- WS223 (owner, 2026-12-15): "with the card row press i meant that
+        // i testing longpress" and "the card 'jumps'". ----
+        // The sheet's swipe-to-close listens on the whole sheet in the BUBBLE
+        // phase. Once a row drag has started its touchmove used to keep
+        // bubbling to that listener, which translated the sheet down under the
+        // finger (the jump) and made the row drop targets move with it (the
+        // flakiness). An active row drag owns the gesture; the sheet never sees
+        // its move.
+        if (touchState.started) e.stopPropagation();
         const y = e.touches[0].clientY;
         const x = e.touches[0].clientX;
         if (!touchState.started) {
@@ -18571,8 +18622,9 @@ function seekMeasureRecordText() {
           rowsArr.forEach((r, i) => r.querySelector('.selected-pos').textContent = String(i + 1));
         }
       }, { passive: false });
-      group.addEventListener('touchend', () => {
+      group.addEventListener('touchend', (e) => {
         if (!touchState) return;
+        if (touchState.started) e.stopPropagation();
         clearTimeout(touchState.timer);
         rows().forEach(r => r.classList.remove('dragging'));
         if (touchState.started) persist();
