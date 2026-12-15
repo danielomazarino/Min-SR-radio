@@ -1,3 +1,11 @@
+# Min Radio — agent instructions (superseded)
+
+> **SUPERSEDED — last updated 2026-09-30.** This file is an old copy of the
+> standing instructions and has drifted from the root file (old status table,
+> old process rules, old test counts). The authoritative instructions are in
+> [`AGENTS.md`](../../AGENTS.md) in the repository root — read that instead.
+> The text below is kept only as history.
+
 # AGENTS.md — Min Radio PWA
 
 Standing instructions for any agent working on this repository. These are the

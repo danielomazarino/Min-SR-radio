@@ -1,4 +1,18 @@
-# Min Radio — Fresh Chat Handoff (2026-09-28, end of day)
+# Min Radio — Fresh Chat Handoff (historical, 2026-09-28)
+
+> **SUPERSEDED — historical record.** This handoff was written at the end of
+> 2026-09-28 (with a 2026-09-30 correction at the end) and is kept as history.
+> Its state facts — 201 tests, `ed95719`, live bundle `app.ac2dc64a.js`, the open
+> items, "no CI" vs the old Pages-workflow claim — describe that day and no
+> longer describe the repository.
+>
+> The current authorities are:
+>
+> - **`AGENTS.md`** — standing rules, the owner's specification (§12) and the deploy bar (§15).
+> - **`SESSION-STATUS.md`** — the latest workstream log (local, git-ignored).
+> - **`README.md`** — what the app is today, and how to run, test, build and deploy it.
+>
+> Everything below this line is the original handoff text, unchanged.
 
 **READ THIS FIRST, then the `## START HERE` block at the top of
 `ENHANCEMENTS.md`, which is the current authority. The full solved/open/process

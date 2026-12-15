@@ -4,132 +4,191 @@ En liten, personlig radiostartskärm byggd på Sveriges Radios öppna data. Inst
 
 - **Version:** 1.5.0
 
-  `package.json` is the **single** version source (WS11). The app no longer
-  carries its own `APP_VERSION` literal: a version that is frozen in source and
-  shown in the UI is a lie. The About overlay and the build line show the
-  **build id** instead, which moves with the code, per build.
+  `package.json` är den enda versionskällan. Appen visar ingen fast versionssträng; i stället visar **Om Min Radio** en **build-id** — kortformen av den senaste commit som rörde `app.js` eller `styles.css` — så att man alltid kan se vilken kod telefonen kör.
 
 - **Utvecklare:** Danielo Mazarino
 - **Status:** Personlig app, ej affilierad med Sveriges Radio
+- **Språk:** Svenska och engelska (EN/SV-knappen i inställningarna)
 
 ---
 
 ## Funktioner
 
-### Hemskärm — tre områden, inget annat
+### Hemskärm
 
 | Område | Beskrivning |
 |---|---|
-| **Kanaler** | Exakt 4 favoritkanaler som rena logotypikoner i en rad. Tryck = spela/stoppa direkt sändning. |
-| **Poddar** | Exakt 4 favoritpoddar som omslagsikoner i en rad. Tryck = spela senaste avsnittet. |
-| **Nyheter** | Senaste nyheterna från Ekot (text), nyaste först. Rullbar lista — 4 synliga, upp till 20 (inställbart). Tryck = läs artikeln i appen. |
+| **Kanaler** | Dina favoritkanaler som logotypikoner i en vågrät rad: Sveriges Radios kanaler, Bauer-stationerna (Mix Megapol, Rockklassiker, NRJ, Radio Nostalgi) och internationella (BBC World Service, FIP, NPR News). Tryck = spela/stoppa. Långtryck = öppna kanalkortet med tablå och låtlista. |
+| **Poddar** | Dina favoritpoddar som omslagsikoner: SR-program och externa poddar via Apples iTunes-sökning. Tryck = spela senaste avsnittet. Långtryck = öppna poddkortet med alla avsnitt och sparade avsnitt. |
+| **Flashar / Nyheter** | Senaste nyhetsflasharna, nyaste först. Välj en eller flera källor: Ekot, Radiosporten, Kulturnytt och Vetenskapsradion. Tryck = spela flashen; långtryck (eller ⓘ på kortet) = öppna artikelkortet med inledning och länk till Sveriges Radio. Upprepa-knappen bredvid rubriken spelar flasharna i följd. Rubriken fälls ihop/ut med ett tryck och hålls ihop under uppspelning. |
+| **Vädret** | Temperaturen och platsen visas bredvid appnamnet. Frågar om platsen en gång och följer sedan med när du flyttar på dig. |
+
+Rubrikerna **KANALER** och **PODDAR** kan långtryckas för att flytta ikonerna direkt på hemskärmen. En rund knapp med kugghjul och pilar bredvid rubriken öppnar sorteringskortet, där du också kan söka och lägga till nya kanaler och poddar.
 
 ### Spelare
-- Tydlig mini-spelare längst ned när något spelas.
-- Pausa/fortsätt för alla ljudtyper.
-- **Spola ±15 sekunder** och tryckbar tidslinje för on-demand-ljud (poddavsnitt, nyhetssändningar).
-- Direktsänd radio: pausa/fortsätt (spolning saknas — direktsändning kan inte spolas).
-- Stäng spelaren med ✕.
+- En spelare längst ned som kan fällas ut och minimeras med svep; ljudet fortsätter när den minimeras.
+- **Direktsänd radio med DVR:** spola tillbaka i sändningen (SR:s fönster är cirka 3 timmar), tryckbara tidslinjer, ±15 sekunder, hoppa mellan program (tablå för igår och idag) och en genväg tillbaka till direktsändning.
+- **Poddar och inspelade program:** pausa/fortsätt, spola med tidslinjen och ±15 sekunder, uppspelningshastighet 0,8–1,2 och viloläge (15/30/60/120 min).
+- **Flashar:** spela, pausa och hoppa mellan flashar i spelaren; repetera en hel lista i följd.
+- **Låtlista och låtsökning:** i kanal- och programkort finns låtlistan (igår + idag); varje låt kan sökas på YouTube eller Spotify.
+- **Bild i fullskärm:** tryck på omslaget i spelaren.
+- **Låsskärm och mediasession:** titel, artist, omslag och uppspelningsposition skickas till systemets mediasession (Web Media Session API).
+- **Dela:** varje avsnittskort har en delningsknapp (systemets delningsmeny eller kopierad länk) och en knapp som delar en länk som öppnar denna app direkt på avsnittet (`?ep=…`).
+- **Fortsätt där du var:** appen minns senaste uppspelningen (och positionen för avsnitt) och erbjuder *Fortsätt* när du öppnar appen igen.
+- **Sparade avsnitt:** bokmärk ett avsnitt och hitta det under PODDAR.
+- **Stäng spelaren med ✕.**
 
-### Val av favoriter
-- Första starten: guidad val av exakt 4 kanaler + 4 poddar.
-- Sök bland poddar — filtrering sker **i appen** mot hela katalogen (SR:s eget sökfilter är trasigt och returnerade fel program; därför görs sökningen klient-sidigt).
-- Max 4 per kategori — överskridelse blockeras med tydligt meddelande.
-- Enskilda favoriter kan bytas när som helst (ta bort en, välj en ny) — ingen återställning behövs.
+### Val av favoriter och inställningar (kugghjulet)
+- Inställningarna sparas direkt vid tryck — ingen Spara-knapp.
+- **Flashar:** välj nyhetskällor (flera samtidigt) och antal 4–20.
+- **Välj favoriter:** flikar för Kanaler och Poddar med sökfält; sökningen täcker SR:s kanaler och program, Bauer- och internationella kanaler samt externa poddar.
+- **Valda favoriter:** byt ordning med drag eller pilar, ta bort med ✕ eller svep; ångra-toast. Ordningen gäller både här och på hemskärmen.
+- **Sidhuvudet:** genvägar för att söka bland favoriter och hoppa till Valda favoriter, samt språkpillret **EN/SV** som byter språk direkt.
+- **Tekniskt → Tests:** tidsdiagnostik och mätverktyg; diagnostiken är avstängd som standard.
 
-### Inställningar (under **Ändra**)
-- **Antal nyheter:** 4–20 (reglage, sparas direkt).
-- **Om appen · version & hjälp:** öppnas som ett native-lager i appen (ingen ny flik) med versionsnummer, utvecklare och hjälp.
+### Om Min Radio (ⓘ i sidhuvudet)
+- Build-id och utvecklare: `<build> · Utvecklad av Danielo Mazarino`.
+- **Det här är nytt:** kort med de senaste månadernas nya funktioner.
+- Vad appen kan göra, bra att veta, hur långtryck fungerar, en teknisk förklaring och datakällor/villkor.
 
 ### Integritet & persistens
-- Favoriter och inställningar sparas lokalt i `localStorage` — inga konton, ingen databas, ingen spårning.
+- Favoriter, inställningar, sparade avsnitt, positioner, språk och väder sparas lokalt i `localStorage` — inga konton, ingen databas, ingen spårning, inga kakor.
 - Valet överlever omstart, uppdatering och appinstallation.
-- Skadad localStorage återställs automatiskt till First-run-guiden.
+- Skadad eller saknad lagring återställs automatiskt till förstagångsvyn.
 
 ### Felhantering
-- Alla anrop har tidsgräns (10 s) och svenska, vänliga felmeddelanden.
-- Tre dataområden (kanaler/poddar/nyheter) laddas oberoende — ett fel stoppar inte de andra.
-- Skelettladdning — UI ser aldrig sönder under loading.
+- Alla anrop har tidsgräns (10 s) och vänliga felmeddelanden på valt språk.
+- Kanaler, poddar och nyheter laddas oberoende av varandra; ett fel stoppar inte de andra.
+- Skelettladdning under laddning; en vakt i `index.html` laddar om sidan med backoff om den hashade modulen inte hinner publiceras efter en deploy.
+- Service workern cachar aldrig felaktiga svar; navigering hämtar alltid skalet från nätet först (med cache-fallback offline).
 
 ---
 
-## Teknisk build
+## Teknisk arkitektur
 
-### Arkitektur — 100 % statisk
-
-```
-Telefon/dator (PWA, vanilla JS/CSS)
-    │  fetch direkt till:
-    ├─ SR Open API v2 (api.sr.se/api/v2)  ← kanaler, poddar, avsnitt, ljud (CORS öppet)
-    └─ Ekot Atom-flöde (api.sr.se/api/rss/program/83)  ← nyheter + ingertext
-    │
-    ▼
-localStorage (favoriter, antal nyheter)
-```
-
-**Ingen backend.** api.sr.se har CORS aktiverat, så webbläsaren pratar direkt med SR:s API. Sveriges.Radio-MCP-projektet (referensintegrationen) wrappar exakt samma endpoints men som stdio/HTTP-JSON-RPC — inte konsumerbart från en webbläsare och överflödigt här. Däremot ersättes en sak som en backend tidigare löste: **full artikeltext** på sverigesradio.se saknar CORS och kan inte hämtas av en statisk app. Läsaren visar därför flödets ingress + bild, med länk "Läs hela artikeln på sverigesradio.se".
-
-### Katalogstruktur
+Helt statisk vanilla JS/CSS/HTML. Ingen backend och inga byggberoenden (Node ≥ 18 används bara för bygget och testerna).
 
 ```
-├── index.html            # app-skal
-├── app.js                # all logik: data, favoriter, spelare, vy
-├── styles.css
-├── manifest.webmanifest  # relativa sökvägar (fungerar under /repo-namn/)
-├── sw.js                 # service worker (relativa sökvägar)
-├── icons/                # genererade PNG-ikoner + SVG
-├── build.mjs             # produktionsbuild: ikoner + cache-busting
-├── scripts/generate-icons.mjs  # ren-JS PNG-rasterizer (ingen dependency)
-├── server.js             # VALFRI lokal preview-server (npm start)
-├── src/favorites.mjs     # favoritlogik (testbar)
-└── tests/favorites.test.mjs
+Telefon/dator (PWA, vanilla JS/CSS + små ES-moduler)
+   │  fetch direkt till:
+   ├─ SR Open API v2 (api.sr.se/api/v2) ... kanaler, program, avsnitt, tablå, låtlistor, rightnow
+   ├─ SR RSS/Atom-flöden (Ekot 83, Radiosporten 179, Kulturnytt 478, Vetenskapsradion 406)
+   ├─ SR:s webbspelar-API (web-api.sr.se/v1/player/ondemand, /v1/search/article) ... flashljud, arkivljud, låtmetadata
+   ├─ SR HLS-strömmar (ljud1-cdn.sr.se/lc/<slug>.m3u8) + hls.js (lazy-laddad från jsDelivr)
+   ├─ Bauer-strömmar, BBC World Service, FIP, NPR News
+   ├─ Apples iTunes Search API (externa poddar, avsnitt, låtsökning)
+   ├─ MusicBrainz / Cover Art Archive (omslag fallback)
+   └─ Open-Meteo + BigDataCloud (väder och ort)
+   │
+   ▼
+localStorage (favoriter, ordning, inställningar, språk, sparade avsnitt, positioner, väder)
 ```
 
-### SR-API-mappning (verifierad live 2026-09-20)
+**Ingen backend.** api.sr.se och de andra tjänsterna har CORS öppet, så webbläsaren pratar direkt med dem. Full artikeltext på sverigesradio.se saknar CORS; artikelkortet visar flödets inledning och en länk till SR:s sökning efter originalartikeln.
 
-| Funktion | Endpoint |
+### Datakällor
+
+| Funktion | Källa |
 |---|---|
-| Kanallista + logotyper + liveaudio | `GET /api/v2/channels` |
-| Poddkatalog (494 program) | `GET /api/v2/programs/index?filter=program.haspod&filtervalue=true&size=500` |
-| Senaste avsnittet per podd | `GET /api/v2/episodes/index?programid=X&size=1` |
-| Nyheter (text) | `GET api.sr.se/api/rss/program/83?format=145` (Atom) |
+| Kanaler + logotyper + live-ljud | `GET https://api.sr.se/api/v2/channels` |
+| Poddkatalog | `GET https://api.sr.se/api/v2/programs/index?filter=program.haspod&filtervalue=true&size=500` |
+| Senaste avsnitt per podd | `GET https://api.sr.se/api/v2/episodes/index?programid=X&size=1` |
+| Avsnittsdetaljer | `GET https://api.sr.se/api/v2/episodes/get?id=X` |
+| Tablå | `GET https://api.sr.se/api/v2/scheduledepisodes?channelid=X&date=YYYY-MM-DD` |
+| Låtlista per kanal | `GET https://api.sr.se/api/v2/playlists/getplaylistbychannelid?id=X` |
+| Spelas nu | `GET https://api.sr.se/api/v2/playlists/rightnow?channelid=X` |
+| Nyhetsflashar (Atom) | `https://api.sr.se/api/rss/program/{83,179,478,406}?format=145` |
+| Flashljud och artikel | `https://web-api.sr.se/v1/search/article`, `https://web-api.sr.se/v1/player/ondemand?id=…&type=article` |
+| Låtmetadata för arkivavsnitt | `https://web-api.sr.se/v1/player/ondemand?id=…&type=episode` |
+| Externa poddar och avsnitt | `https://itunes.apple.com/search` / `lookup` |
+| Omslag (fallback) | MusicBrainz + Cover Art Archive |
+| Väder | `https://api.open-meteo.com/v1/forecast` + `https://api.bigdatacloud.net/data/reverse-geocode-client` |
 
 **Ljudkällor i prioritetsordning** (helper `episodeAudioFields`):
 1. `listenpodfile.url` — podd-MP3
 2. `broadcast.broadcastfiles[0].url` — direkt M4A (t.ex. lokala P4-nyheter)
 3. `broadcast.playlist.url` — streammanifest
 
-### PWA
-- `manifest.webmanifest`: standalone, porträtt, **relativa sökvägar** (`./`, `icons/…`) — fungerar både på `användare.github.io/min-radio/` och egen domän.
-- iOS: `apple-touch-icon`, `viewport-fit=cover`, safe-area CSS, 16 px inputs (hindrar iOS-zoom).
-- Service worker: network-first för appskal med cache-fallback (offline-start), same-origin only — SR-trafik berörs aldrig.
-- Ikoner genereras av en egen ren-JS PNG-rasterizer — original design (equalizer bars), inte SR:s logotyp.
+**Livekanalernas DVR:** SR:s HLS-playlistor har `#EXT-X-PROGRAM-DATE-TIME` och en rullande sökruta på cirka 3 timmar (mätt: 1700 × 6,4 s = 3,02 h). Appen läser playheaden mot den, kompenserar per kanal för kanalens utsändningsfördröjning (härledd ur spellistans kant minus lokal tid; P1, P2, P2 Musik och P4 Göteborg har uppmätt ~30 s förskjutning, P3 inget) och skickar uppspelningspositionen till mediasessionen.
 
-### Integritet
-- Ingen autentisering, ingen databas, ingen analys, ingen tredjepartskod, ingen server.
-- SR:s webbskript laddas aldrig → deras cookie-dialog visas aldrig.
-- Attribuering: "Data från Sveriges Radio" + länk, enligt API-villkoren.
+### Katalogstruktur
+
+```
+├── index.html              # appskal (header, main, script-vakt, SW-registrering)
+├── app.js                  # all logik: data, favoriter, spelare, kort, vyer, i18n-anrop
+├── styles.css              # all stil
+├── src/
+│   ├── favorites.mjs       # favoritlogik (ren, testbar)
+│   ├── episode-seek.mjs    # pekhantering för avsnittets tidslinje
+│   └── i18n.mjs            # språk (sv/en), månadsnamn, datum- och tidsformat
+├── manifest.webmanifest    # relativa sökvägar (fungerar under /repo-namn/)
+├── sw.js                   # service worker (relativa sökvägar)
+├── icons/                  # appikoner, favicon och P2 Musik-ikonen
+├── scripts/
+│   ├── build-pages.mjs     # produktionsbuild: hash, build-id, SW-cache, dist + root
+│   ├── cdp-eval.mjs        # CDP-klient för Chrome på port 9222 (testrigg)
+│   ├── generate-icons.mjs  # ren-JS PNG-ritare (inga beroenden)
+│   ├── i18n-inventory.mjs  # kopia-inventering för språkguarden
+│   └── normalize-line-endings.mjs
+├── tests/                  # node:test-sviter
+├── server.js               # valfri lokal förhandsvisningsserver (npm start)
+├── package.json            # skript, version (enda versionskällan), node >= 18
+├── DESIGN-HLS-DVR.md       # historisk designdokumentation (HLS/DVR, sep 2026)
+├── ENHANCEMENTS.md         # historisk logg (t.o.m. WS92, nov 2026)
+├── SESSION-HANDOFF.md      # historisk överlämning (sep 2026)
+└── AGENTS.md               # stående regler, specifikation och deploy-krav
+```
+
+> `AGENTS.md` är den aktuella regelboken. `SESSION-STATUS.md` (lokal, git-ignorerad) loggar det senaste arbetspasset. `ENHANCEMENTS.md`, `DESIGN-HLS-DVR.md`, `SESSION-HANDOFF.md` och `WS*-PROMPT.md` är historiska dokument.
+
+### PWA och service worker
+- `manifest.webmanifest`: standalone, porträtt, relativa sökvägar (`./`, `icons/…`) — fungerar både under en repo-underkatalog och på egen domän.
+- iOS: `apple-touch-icon`, `viewport-fit=cover`, safe-area CSS, 16 px inputs (hindrar iOS-zoom).
+- Service worker: network-first för appskalet med cache-fallback offline; same-origin endast — SR-trafik berörs aldrig. Navigeringar går alltid mot nätet (utan HTTP-cache) så att HTML och hashade filer hör ihop. Svarskoder som inte är 2xx cachas aldrig.
+- `index.html` har en vakt som lyssnar på att modulskriptet misslyckas laddas och laddar om sidan med backoff (1–8 s, högst 6 försök; budgeten rensas när appen renderat) — för stunden då GitHub Pages publicerar nya filer över några minuter.
+- Bygget behåller den föregående hashade bundlen så att en klient som fortfarande har den gamla HTML:en inte möts av 404.
+- Ikoner: genererad PNG-uppsättning (equalizer-streck, inte SR:s logotyp) samt en lokal P2 Musik-ikon (SR publicerar ingen egen sådan).
+
+### Språk
+- Standardspråk svenska; EN/SV-knappen i inställningarnas sidhuvud växlar till engelska och tillbaka utan omladdning.
+- Datum, relativa ord (`idag`/`igår`, `today`/`yesterday`) och månadsnamn räknas ut för hand i `src/i18n.mjs` — inte med `toLocaleString` — så att stilen blir densamma på alla enheter.
+- Alla synliga texter går genom `COPY_EN`-tabellen; en guard-test läser källkoden och fäller om en sträng saknar engelsk översättning eller om en översättning blir oanvänd.
 
 ---
 
-## Köra & bygga
+## Köra, testa & bygga
 
 ```bash
-npm test          # tracked node:test suite and regression tests
-npm run build     # dist/ from tracked root; hashes app/CSS, updates SW cache
-npm start         # local preview; serves dist/ if built, else tracked root
+npm test          # node:test-sviten i tests/
+npm run build     # syntaxkontroll + scripts/build-pages.mjs → dist/ och root
+npm start         # lokal förhandsvisning på http://localhost:3000 (dist/ om byggd, annars root)
 ```
 
-**GitHub Pages källa:** GitHub Pages publicerar repositoryts root från `main`
-(`gh api repos/danielomazarino/Min-SR-radio/pages` bekräftade branch `main`,
-path `/`). `app.js`/`styles.css` är redigerbara källor. `npm run build` bygger
-från tracked root, genererar cache-bustade runtime bundles till root plus
-`dist/`, uppdaterar `index.html`/`sw.js` och lägger till lokala ES-moduler i
-service-worker-cachen. Commit + push av build-output är den befintliga Pages-
-deploymentmekanismen; ignored `public/` används inte. Kontrollera Pages
-deploymentstatus efter push.
+**Vad `npm run build` gör:**
+1. Kör `node --check` på `app.js`, `src/episode-seek.mjs`, `sw.js` och `tests/fixpass.test.mjs`.
+2. Kopierar källfiler och ikoner till `dist/`, sätter in build-id (kort git-SHA för senaste commit som rörde `app.js` eller `styles.css`) i `APP_BUILD`.
+3. Hashar `app.js` och `styles.css`, skriver om `index.html` och `sw.js` till de hashade namnen, uppdaterar service workerns cache-namn och shell-lista (inkl. lokala moduler).
+4. Kopierar `index.html`, `sw.js` och de hashade filerna till repo-roten och behåller en tidigare hash per filtyp.
+
+**GitHub Pages:** Pages publicerar repositoryts **root** från `main` (branch `main`, path `/`). Det finns inget CI-flöde — en push är en deploy. Ordningen är: källkod + tester i en commit, `npm run build`, artefaktcommit, `git push origin main`. Build-id:t som telefonen visar ska matcha källcommittens short-SHA.
 
 Alla referenser i appen är relativa, så den fungerar under vilken basväg som helst.
+
+---
+
+## Utveckling & verifiering
+
+**Testerna** (`npm test`, `node --test`) är i huvudsak källkodstester och drivna modultester: de extraherar och kör riktiga funktioner ur `app.js`, läser DOM-strängar och kontrollerar byggets artefakter. De bevisar form och logik; de bevisar inte hur appen ser ut eller beter sig på en telefon. Varje ny fix ska ha ett test som kan bli rött när fixen tas bort.
+
+**Webbläsar-riggen:** en headless Google Chrome på **port 9222** i iPhone-storlek (390×844) kan ladda SR:s HLS/DVR-ström och används för tillståndsfrågor — panelens två halvor, vilken gren som körs, renderad text och attribut. Drive med:
+
+```bash
+node scripts/cdp-eval.mjs 'document.querySelector(".section-title")?.textContent'
+```
+
+Appen exponerar några felsökningshandtag på `window` för riggen (t.ex. `__srSeekable()`, `__srFoldProbe()`, `__srCardStack()`). Riggen saknar ljudutgång, kan inte låta `currentTime` ticka och kan inte simulera riktiga touchgester.
+
+**Telefonen är referens för:** ljud, riktiga HLS-seeks på iOS, touch, låsskärm och iOS Safari. En fix som rör DVR är inte klar förrän den är provad på enheten. Vilken build som körs ser du i **Om Min Radio** (ⓘ i sidhuvudet): `<build> · Utvecklad av Danielo Mazarino`. Det står **inte** under NYHETER längre.
 
 ---
 
@@ -137,26 +196,29 @@ Alla referenser i appen är relativa, så den fungerar under vilken basväg som 
 
 Appen körs direkt från GitHub Pages — inget nätverk att konfigurera, ingen server som måste köras:
 
-1. Öppna `https://<användare>.github.io/min-radio/` i Safari (iPhone) eller Chrome (Android).
+1. Öppna `https://danielomazarino.github.io/Min-SR-radio/` i Safari (iPhone) eller Chrome (Android).
 2. **iPhone:** Dela-knappen → *Lägg till på hemskärmen* → Lägg till.
    **Android:** Menyn (⋮) → *Lägg till på startskärmen* → Installera.
 3. Appen öppnas helskärm från hemskärmens ikon.
 
 **Checklista:**
-- [ ] First-run: välj 4 kanaler + 4 poddar (max 4 blockeras)
-- [ ] Tryck kanalikon → ljud spelas, ikon-markering visas; tryck igen → stopp
-- [ ] Tryck poddikon → senaste avsnittet spelas; pausa/spola ±15 s fungerar
-- [ ] Nyheter: rulla i listan, tryck → artikel läses i appen (ingen cookie-banner)
-- [ ] Sök podd "radiokorrespondenterna" → visar exakt de 3 Radiokorrespondenterna-programmen
-- [ ] Ändra → Om appen öppnas i appen (inte ny flik); version + utvecklare syns
-- [ ] Stäng appen helt → öppna igen: favoriter + antal nyheter kvar
+- [ ] Första start: välkommen-skärmen → *Kom igång* → välj kanaler/poddar, sök och lägg till
+- [ ] Tryck kanalikon → ljud spelas, ikonmarkering visas; tryck igen → stopp
+- [ ] Långtryck kanal → tablå (igår + idag) och låtlista; långtryck podd → avsnittslista
+- [ ] Direktsändning: spola tillbaka, ±15 s, hoppa mellan program, tillbaka till live
+- [ ] Podd: pausa/spola, hastighet 0,8–1,2, viloläge, spara avsnitt
+- [ ] Flashar: tryck spelar, långtryck/ⓘ öppnar artikelkortet; repetera-knappen och hopp mellan flashar
+- [ ] Kugghjulet: källor och antal flashar, välj/ordna favoriter, EN/SV
+- [ ] Stäng appen helt → öppna igen: favoriter, ordning, språk och inställningar kvar; *Fortsätt* erbjuds
+- [ ] ⓘ → Om Min Radio visar rätt build-id
 
-> Lokal preview utan deploy: `npm start` och öppna `http://localhost:3000` (eller datorns LAN-IP från telefonen på samma Wi-Fi).
+> Lokal förhandsvisning utan deploy: `npm start` och öppna `http://localhost:3000` (eller datorns LAN-IP från telefonen på samma Wi-Fi).
 
 ---
 
 ## Kända begränsningar
 
-- Direktsänd radio kan inte spolas (teknisk begränsning i direktsändning).
-- Nyhetsläsaren visar flödets ingress + bild; full artikeltext kräver backend (sverigesradio.se saknar CORS) — "Läs hela artikeln"-länken tar användaren vidare.
+- Nyhetsartikelkortet visar flödets inledning och länkar till SR:s sökning efter originalartikeln; hela texten hämtas inte (sverigesradio.se saknar CORS).
+- En del poddar saknar låtmetadata från SR (arkivavsnittens `ondemand`-svar kan sakna spår); omslag för låtar slås upp via iTunes/MusicBrainz och kan saknas.
+- Android Chrome är inte verifierad på enhet; arbetet är gjort och testat mot iPhone.
 - SR:s öppna API underhålls inte längre ("tillsvidare") men fungerar stabilt.

@@ -2,6 +2,13 @@
 
 Running notes on improvements to pick up later.
 
+> **HISTORICAL LOG — WS0–WS92 (last entry 2026-11-19).**
+> This log is kept as written. Later workstreams (WS93 onward) are recorded in
+> `SESSION-STATUS.md` (local, git-ignored). Standing rules and the owner's
+> specification live in `AGENTS.md`; `README.md` describes the app as it is
+> today. The "START HERE" block below was written on 2026-09-28 and describes
+> the state on that day (201 tests); it is history, not current status.
+
 ---
 
 ## START HERE (written 2026-09-28 late, for the next session)

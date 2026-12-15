@@ -1,5 +1,11 @@
 # Design: HLS live playback + ~3 h DVR/time-shift i Min Radio
 
+> **Design record — September 2026.** This document records the original HLS
+> live + DVR design and its first implementation (last updated 2026-09-23). The
+> app has changed since; see `README.md` for what it does today, and `AGENTS.md`
+> / `SESSION-STATUS.md` for current rules and the latest workstream. Kept for
+> the design rationale and the measured facts.
+
 Status: **IMPLEMENTERAD (Fas 1–5 + episod-metadata) — verifierad på riktig Edge 153 + iPhone (delvis).**
 Ursprunglig design 2026-09-21; implementerad och utökad 2026-09-21/22;
 utökad med tablå (scheduledepisodes), spelar-gester, låt/artist/artwork och
