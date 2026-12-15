@@ -35,7 +35,8 @@ test('WS224: the pill is two arrows beside the heading word, not a cog at the ed
   // Two chevrons side by side, the same two paths the settings rows use.
   assert.match(start, /<path d="M7 14l5-5 5 5z"\/>/, 'up chevron (settings row up arrow)');
   assert.match(start, /<path d="M7 10l5 5 5-5z"\/>/, 'down chevron (settings row down arrow)');
-  assert.doesNotMatch(start, /M19\.14 12\.94/, 'the cog is gone');
+  // WS225 (owner): the cog is BACK, left of the two arrows, so the pill is wider.
+  assert.match(start, /M19\.14 12\.94/, 'the cog from the settings button is present');
   assert.match(start, /title: 'Ändra ordning'/);
   // Podcast heading: inserted inside the existing flex row, right after the
   // title, so the bookmark and bolt do not move.
