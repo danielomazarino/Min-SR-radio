@@ -175,8 +175,6 @@ export const COPY_EN = {
   'Inställningar': 'Settings',
   'Visa nyheten': 'Show the news item',
   'Dela länk som öppnar appen': 'Share a link that opens the app',
-  'Dela en länk som öppnar appen direkt på avsnittet — knappen bredvid den vanliga delningsknappen.':
-    'Share a link that opens the app on the episode — the button beside the usual share.',
   'Poddavsnittet hittades inte.': 'The podcast episode could not be found.',
   'Avsnittet hittades inte.': 'The episode could not be found.',
   'Kunde inte öppna länken.': 'The link could not be opened.',
@@ -259,8 +257,6 @@ export const COPY_EN = {
   'Tester och tidsdiagnostik': 'Tests and time diagnostics',
   'Tests': 'Tests',
   'Tekniskt': 'Technical',
-  'Långtryck på rubriken KANALER eller PODDAR för att flytta ikonerna direkt på hemskärmen — tryck på den blåmarkerade rubriken när du är klar. Ordningen gäller även i Inställningar.':
-    'Long-press the CHANNELS or PODCASTS heading to move the icons on the home screen — tap the blue-marked heading when you are done. The order also applies in Settings.',
   'Inställningarna sparas direkt när du trycker — Spara-knappen är borta och diagnostiken ligger sist under Tekniskt.':
     'Settings are saved the moment you tap — the Save button is gone and the diagnostics sit last under Technical.',
   'Till föregående programs start': 'To the start of the previous programme',
@@ -454,6 +450,16 @@ Object.assign(COPY_EN, {
   'Oktober 2026': 'October 2026',
 });
 
+// ---- WS230 (owner, 2026-12-15): What's new, December bullets ----
+Object.assign(COPY_EN, {
+  'Dela en länk som öppnar appen direkt på avsnittet — knappen bredvid den vanliga delningsknappen. Den som saknar appen öppnar avsnittet ändå, och står det att du är i webbläsaren förklarar kortet var dina egna favoriter finns.':
+    "Share a link that opens the app on the episode — the button beside the usual share. Someone without the app opens the episode anyway, and if it says you are in the browser, the card explains where your own favourites are.",
+  'Långtryck på rubriken KANALER eller PODDAR för att flytta ikonerna direkt på hemskärmen — eller tryck på den runda knappen med kugghjul och pilar bredvid rubriken för att öppna sorteringskortet, där du kan söka och lägga till nya kanaler och poddar. Ordningen gäller även i Inställningar.':
+    "Long-press the CHANNELS or PODCASTS heading to move the icons on the home screen — or tap the round button with the cog and arrows beside the heading to open the reorder card, where you can search and add new channels and podcasts. The order also applies in Settings.",
+  'P2 Musik har fått en egen ikon, så att den skiljs från P2.':
+    "P2 Musik has its own icon now, so it is no longer identical to P2.",
+});
+
 // ---- WS222 / WS229 (owner, 2026-12-15): the reorder pill / card ----
 Object.assign(COPY_EN, {
   'Ändra ordning': 'Reorder',
@@ -464,8 +470,6 @@ Object.assign(COPY_EN, {
 Object.assign(COPY_EN, {
   'Du öppnar en delad länk i webbläsaren. Öppna Min Radio från hemskärmen för dina egna favoriter och sparade avsnitt.':
     "You are opening a shared link in the browser. Open Min Radio from your Home Screen for your own favourites and saved episodes.",
-  'En delad länk öppnar avsnittet direkt, även för den som inte har appen — står det att du är i webbläsaren förklarar kortet var dina egna favoriter finns.':
-    "A shared link opens the episode directly, even for someone who does not have the app — and if it says you are in the browser, the card explains where your own favourites are.",
 });
 
 // ---- WS161 (owner, 2026-12-10): playback speed ----

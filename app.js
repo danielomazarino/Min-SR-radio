@@ -13742,13 +13742,15 @@ function seekMeasureRecordText() {
     {
       month: 'December 2026',
       items: [
-        // WS191 (owner, 2026-12-14): the shared-link note, after the coach's
-        // verification found no iOS route into an installed web app.
-        'En delad länk öppnar avsnittet direkt, även för den som inte har appen — står det att du är i webbläsaren förklarar kortet var dina egna favoriter finns.',
-        // WS185 (owner, 2026-12-14): a share that opens the app itself.
-        'Dela en länk som öppnar appen direkt på avsnittet — knappen bredvid den vanliga delningsknappen.',
-        // WS178 (owner, 2026-12-13): rearrange the home icons in place.
-        'Långtryck på rubriken KANALER eller PODDAR för att flytta ikonerna direkt på hemskärmen — tryck på den blåmarkerade rubriken när du är klar. Ordningen gäller även i Inställningar.',
+        // ---- WS230 (owner, 2026-12-15): "simplify these the three bullets to
+        // two and add info about the latest added things" ----
+        // The two share bullets (WS185 + WS191) are now one; the long-press
+        // bullet (WS178) now includes the reorder card (WS222–WS229): the round
+        // cog-and-arrows button beside the heading, with search and add.
+        'Dela en länk som öppnar appen direkt på avsnittet — knappen bredvid den vanliga delningsknappen. Den som saknar appen öppnar avsnittet ändå, och står det att du är i webbläsaren förklarar kortet var dina egna favoriter finns.',
+        'Långtryck på rubriken KANALER eller PODDAR för att flytta ikonerna direkt på hemskärmen — eller tryck på den runda knappen med kugghjul och pilar bredvid rubriken för att öppna sorteringskortet, där du kan söka och lägga till nya kanaler och poddar. Ordningen gäller även i Inställningar.',
+        // WS216–WS220 (owner, 2026-12-15): P2 Musik's own icon.
+        'P2 Musik har fått en egen ikon, så att den skiljs från P2.',
         // WS169 (owner, 2026-12-11): the Save button is retired and the
         // diagnostics moved to the end of the card, so the card says so.
         'Inställningarna sparas direkt när du trycker — Spara-knappen är borta och diagnostiken ligger sist under Tekniskt.',
