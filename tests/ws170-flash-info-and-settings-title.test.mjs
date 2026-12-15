@@ -61,12 +61,15 @@ test('the preview tap opens the article for a flash, before any episode card', (
 test('the settings card is called Inställningar, in both languages', () => {
   assert.doesNotMatch(src, /Info och anpassningar/,
     'the old title must be gone from the source, not only visually hidden');
-  // ---- RESTATED 2026-12-15 (WS222): the reorder-only card shares this sheet ----
-  // The settings sheet keeps the title Inställningar; the same sheet opened as
-  // the reorder card (reorderOnly) is titled 'Ändra ordning'. Both asserted.
-  assert.match(body('openSheet'),
-    /title\.textContent = reorderOnly \? tr\('Ändra ordning'\) : tr\('Inställningar'\)/,
-    'the settings card must be Inställningar, and the reorder card Ändra ordning');
+  // ---- RESTATED 2026-12-15 (WS229): the reorder card is now named by content ----
+  // The settings sheet keeps Inställningar; the reorder card shows the cog icon
+  // and the row's name — Radiokanaler or Poddar. Both asserted.
+  const sheet = body('openSheet');
+  assert.match(sheet, /if \(!reorderOnly\) \{\s*title\.textContent = tr\('Inställningar'\);\s*return;\s*\}/,
+    'the settings sheet is titled Inställningar');
+  assert.match(sheet, /nameSpan\.textContent = tr\('Radiokanaler'\)/, 'channels card: Radiokanaler');
+  assert.match(sheet, /nameSpan\.textContent = tr\('Poddar'\)/, 'podcasts card: Poddar');
+  assert.match(sheet, /class: 'sheet-title-icon'/, 'with the cog icon in front');
   assert.match(src, /editBtn\.setAttribute\('aria-label', tr\('Inställningar'\)\)/,
     'the gear button must announce the same name as the card it opens');
 });

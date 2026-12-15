@@ -57,8 +57,12 @@ test('WS222: the reorder card is the settings reorder list, reduced to one row',
   assert.match(sheet, /function openSheet\(\{ initialTab, onDone, reorderOnly \}\)/,
     'openSheet gains the reorderOnly mode');
   assert.match(sheet, /let tab = reorderOnly \|\| initialTab \|\| 'channels';/);
-  assert.match(sheet, /reorderOnly \? tr\('Ändra ordning'\) : tr\('Inställningar'\)/,
-    'the reorder card is titled Ändra ordning; the settings card stays Inställningar');
+  // ---- RESTATED 2026-12-15 (WS229, owner): "add the cog wheel icon in front of
+  // reorder, and change from reorder simply to Radio channels and Podcasts" ----
+  assert.match(sheet, /title\.textContent = tr\('Inställningar'\)/, 'settings keeps Inställningar');
+  assert.match(sheet, /nameSpan\.textContent = tr\('Radiokanaler'\)/, 'channels card: Radiokanaler');
+  assert.match(sheet, /nameSpan\.textContent = tr\('Poddar'\)/, 'podcasts card: Poddar');
+  assert.match(sheet, /class: 'sheet-title-icon'/, 'cog icon in front of the name');
   // The card shows only the chosen kind's group, built by the SAME function.
   assert.match(sheet, /if \(!reorderOnly \|\| reorderOnly === 'channels'\) \{\s*selectedWrap\.appendChild\(buildSelectedGroup\('channels'/);
   assert.match(sheet, /if \(!reorderOnly \|\| reorderOnly === 'podcasts'\) \{\s*selectedWrap\.appendChild\(buildSelectedGroup\('podcasts'/);

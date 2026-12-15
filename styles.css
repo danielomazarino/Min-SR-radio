@@ -4388,6 +4388,9 @@ body.player-gesture-lock {
 .card-title-block { margin-top: 2px; }
 
 .sheet-title { font-size: 19px; font-weight: 700; }
+/* WS229: the reorder card title: a cog icon in front of the name. */
+.sheet-title-iconic { display: flex; align-items: center; gap: 8px; }
+.sheet-title-iconic svg { width: 20px; height: 20px; display: block; flex: none; }
 
 /* ---- WS77: the sleep-timer sheet's choices ---- */
 .sleep-body {
