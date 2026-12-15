@@ -269,6 +269,9 @@ import {
   }
 
   // ---------------- SR data layer (direct, static-host friendly) ----------------
+  // WS216: P2 Musik's own icon (SR supplies the plain P2 mark for both P2s).
+  const P2_MUSIK_CHANNEL_ID = 2562;
+  const P2_MUSIK_ICON_PATH = 'icons/p2-musik.png';
   const SR_API = 'https://api.sr.se/api/v2';
   // Now-playing poll interval: 45 s — well within reason, and the song's
   // stoptimeutc usually gives natural alignment anyway (a song change is
@@ -702,7 +705,13 @@ import {
         id: c.id,
         name: safeStr(c.name, 80),
         tagline: safeStr(c.tagline, 160),
-        image: sizedImage(c.image, 'api-default-square'),
+        // WS216 (owner, 2026-12-15): P2 Musik has its own icon.
+        // SR's API gives P2 Musik (2562) the same orange P2 mark as P2 (163), so
+        // the two are indistinguishable as tiles. The local icon keeps SR's P2
+        // mark with "MUSIK" underneath, and is applied to 2562 only.
+        image: c.id === P2_MUSIK_CHANNEL_ID
+          ? P2_MUSIK_ICON_PATH
+          : sizedImage(c.image, 'api-default-square'),
         siteurl: safeStr(c.siteurl, 300),
         liveaudioUrl: safeStr(c.liveaudio?.url, 500) || null,
         channeltype: safeStr(c.channeltype, 40),
