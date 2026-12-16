@@ -32,13 +32,13 @@ import {
   const SEEK_STEP_S = 15;
   // ---- WS235: Garmin playlist (shared with garmin/source/Constants.mc) ----
   // The app keeps a persistent playlist of selected EPISODES and publishes
-  // the current playlist to this ntfy.sh topic whenever it changes. The watch's
+  // the current playlist to this public ntfy relay topic whenever it changes. The watch's
   // SyncDelegate reads the latest snapshot and mirrors it (downloads new
   // episodes, removes deleted ones). No account, no Min Radio server; the
   // topic is random and holds only episode ids/titles/podcast names/audio URLs.
   const GARMIN_QUEUE_KEY = 'minradio.garmin.queue.v2';
   const GARMIN_QUEUE_MAX = 12;
-  const GARMIN_RELAY_BASE = 'https://ntfy.sh';
+  const GARMIN_RELAY_BASE = 'https://ntfy.envs.net';
   const GARMIN_RELAY_TOPIC = 'minradio-garmin-dde01e03342e3d03564d';
   // ---- WS10: build identity, INJECTED at build time ----
   // This placeholder is replaced in dist/app.js by scripts/build-pages.mjs with
@@ -64,7 +64,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'ccc5dd5';
+  const APP_BUILD = '34c533b';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -14026,7 +14026,7 @@ function seekMeasureRecordText() {
       'Lägg till appen på startskärmen (iPhone: Dela → Lägg till på hemskärmen) så startar den som en app, fullskärm och utan adressrad.',
       'Ingen inloggning behövs, och inga kakor eller annonser.',
       'Besök och vad som spelas räknas med Umami Cloud — cookiefritt och utan personuppgifter (bara kanalens eller poddens namn).',
-      'Garmin-klockan hämtar sin kö via ntfy.sh – avsnittens id, titel, poddnamn och ljudlänk skickas.',
+      'Garmin-klockan hämtar sin kö via ntfy.envs.net – avsnittens id, titel, poddnamn och ljudlänk skickas.',
       'Ett nyhetskort visar rubriken och inledningen; hela texten öppnar du hos Sveriges Radio.',
       'Vädret frågar om platsen en gång; sedan följer det med när du flyttar på dig. Nekar du säger appen det i stället för att tyst visa fel.',
     ];
@@ -17025,7 +17025,7 @@ function seekMeasureRecordText() {
   //
   // The Garmin playlist holds SELECTED EPISODES, not shows. Every addition or
   // removal saves the local playlist and immediately publishes the whole
-  // playlist as one tab-separated snapshot to the anonymous ntfy.sh relay, so
+  // playlist as one tab-separated snapshot to the anonymous ntfy.envs.net relay, so
   // the watch's next sync mirrors the current playlist: new episodes are
   // downloaded and removed episodes are deleted. The watch can also download
   // directly from the episode's audio URL, for both SR and external podcasts.
@@ -17054,6 +17054,8 @@ function seekMeasureRecordText() {
     const podcastId = Number(raw.podcastId);
     const duration = Number(raw.duration);
     const publishDateUtc = Number(raw.publishDateUtc);
+    let artwork = safeStr(raw.artwork, 900);
+    if (artwork.startsWith('http://')) artwork = `https://${artwork.slice(7)}`;
     return {
       provider,
       episodeId,
@@ -17063,7 +17065,7 @@ function seekMeasureRecordText() {
       audioUrl,
       duration: Number.isFinite(duration) && duration > 0 ? duration : null,
       publishDateUtc: Number.isFinite(publishDateUtc) ? publishDateUtc : null,
-      artwork: safeStr(raw.artwork, 900) || null,
+      artwork: artwork || null,
     };
   }
 
@@ -17140,13 +17142,14 @@ function seekMeasureRecordText() {
   }
 
   function buildGarminRelayPayload(list) {
-    const tokens = ['v2'];
+    const tokens = ['v3'];
     for (const item of Array.isArray(list) ? list : []) {
       tokens.push(item.provider === 'itunes' ? 'it' : 'sr');
       tokens.push(garminRelayField(item.episodeId, 40));
       tokens.push(garminRelayField(item.title, 110));
       tokens.push(garminRelayField(item.podcastName, 80));
       tokens.push(garminRelayField(item.audioUrl, 900));
+      tokens.push(garminRelayField(item.artwork || '-', 900));
       tokens.push(garminAudioEncoding(item.audioUrl));
     }
     return tokens.join('\t');
@@ -17154,7 +17157,7 @@ function seekMeasureRecordText() {
 
   // Publish the CURRENT playlist snapshot. Calls are serialized so a quick
   // add-then-remove cannot land out of order on the relay; each call reads the
-  // latest local playlist when it runs. An empty queue publishes "v2", which
+  // latest local playlist when it runs. An empty queue publishes "v3", which
   // tells the watch to delete everything it downloaded.
   let garminPublishChain = Promise.resolve();
 
@@ -17311,7 +17314,7 @@ function seekMeasureRecordText() {
           class: 'garmin-send-btn', type: 'button', text: 'Skicka till klockan',
           onclick: () => { sendQueue(); },
         });
-        const note = el('p', { class: 'garmin-note', text: 'Kön synkas via ntfy.sh – avsnittens id, titel, poddnamn och ljudlänk, inget konto.' });
+        const note = el('p', { class: 'garmin-note', text: 'Kön synkas via ntfy.envs.net – avsnittens id, titel, poddnamn och ljudlänk, inget konto.' });
         const search = el('input', {
           class: 'search-input garmin-queue-search', type: 'search',
           placeholder: 'Sök podd…', 'aria-label': 'Sök podd',
@@ -21340,7 +21343,7 @@ function seekMeasureRecordText() {
     const sharedLink = readAppEpisodeLink();
     if (sharedLink) openAppEpisodeLink(sharedLink);
     // Keep the relay's playlist snapshot equal to this phone's playlist on
-    // every app open (including an empty "v2"), so removed or legacy snapshots
+    // every app open (including an empty "v3"), so removed or legacy snapshots
     // can never linger, and the snapshot's ~12h cache stays fresh.
     publishGarminQueue().catch(() => null);
     // Fire-and-forget: the header must never wait on a GPS fix. It paints the
