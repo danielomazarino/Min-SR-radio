@@ -18,7 +18,7 @@ account and no Min Radio server are involved.
    undo.
 3. Every addition and deletion saves the playlist and **immediately publishes
    the whole playlist as one tab-separated snapshot line (`v2`)** to a random
-   ntfy.sh topic (no account). The playlist is never cleared by a send: it is
+   public ntfy topic on ntfy.envs.net (no account). The playlist is never cleared by a send: it is
    the source of truth. **Skicka till klockan** re-publishes the current
    snapshot; opening the app also publishes the current snapshot (including an
    empty `v2`), so a removed or old snapshot does not linger on the relay.
@@ -36,7 +36,7 @@ account and no Min Radio server are involved.
    (`QUEUE_TOPIC`).
 4. On the watch, open **Media Player → Min Radio**. The sync configuration
    view says "Playlist from the Min Radio app — Press Back to sync".
-   `SyncDelegate` fetches `https://ntfy.sh/<topic>/raw?poll=1&since=all` as
+   `SyncDelegate` fetches `https://ntfy.envs.net/<topic>/raw?poll=1&since=all` as
    `text/plain`, takes the latest line and mirrors the playlist:
    - downloads each selected episode directly from its `audioUrl` using
      Garmin's audio content response type (`mediaEncoding` MP3 or M4A);
@@ -51,7 +51,7 @@ account and no Min Radio server are involved.
 The Min Radio app publishes the current playlist on app open and on every
 change, but **Garmin decides when the watch syncs** (the web page cannot wake
 the watch remotely). Open Media Player → Min Radio on the watch and sync to
-pull the latest playlist. ntfy.sh caches the latest messages for about 12
+pull the latest playlist. The public ntfy relay caches the latest messages for about 12
 hours; opening the Min Radio app or pressing Skicka till klockan refreshes the
 snapshot.
 

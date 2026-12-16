@@ -3,7 +3,7 @@
  *
  * What the owner gets: a Connect IQ audio-content-provider app under garmin/.
  * The Min Radio app publishes its current episode playlist as one tab-separated
- * snapshot line to a random ntfy.sh topic; the watch's SyncDelegate reads the
+ * snapshot line to a random topic on a public ntfy relay; the watch's SyncDelegate reads the
  * latest line and mirrors the playlist directly (downloads each selected
  * episode's audio URL, deletes episodes removed from the playlist).
  *
@@ -66,7 +66,7 @@ test('WS234: app and watch share the same relay topic and v2 episode payload', (
   assert.equal(topicApp, topicWatch, 'the app publishes to the topic the watch reads');
   assert.equal(baseApp, baseWatch, 'both sides use the same relay host');
   assert.match(topicApp, /^minradio-garmin-[a-f0-9]{16,}$/);
-  assert.equal(baseApp, 'https://ntfy.sh');
+  assert.equal(baseApp, 'https://ntfy.envs.net');
   // App publishes the v2 tab-separated snapshot; watch reads /raw and parses v2.
   assert.match(APP_JS, /const tokens = \['v2'\]/);
   assert.match(APP_JS, /tokens\.join\('\\t'\)/);

@@ -188,7 +188,7 @@ test('WS235: publishing sends the current snapshot and never clears the playlist
   w.addGarminQueueItem(IT_EPISODE);
   await w.publishGarminQueue();
   assert.equal(w.requests.length, 1);
-  assert.equal(w.requests[0].url, `https://ntfy.sh/minradio-garmin-dde01e03342e3d03564d`);
+  assert.equal(w.requests[0].url, `https://ntfy.envs.net/minradio-garmin-dde01e03342e3d03564d`);
   assert.equal(w.requests[0].opts.method, 'POST');
   assert.equal(w.requests[0].opts.headers['Content-Type'], 'text/plain');
   assert.match(w.requests[0].opts.body, /^v2\tsr\t12345\tPalmemordet\tP3 Dokumentär\t/);

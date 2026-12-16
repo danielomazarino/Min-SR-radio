@@ -32,13 +32,13 @@ import {
   const SEEK_STEP_S = 15;
   // ---- WS235: Garmin playlist (shared with garmin/source/Constants.mc) ----
   // The app keeps a persistent playlist of selected EPISODES and publishes
-  // the current playlist to this ntfy.sh topic whenever it changes. The watch's
+  // the current playlist to this public ntfy relay topic whenever it changes. The watch's
   // SyncDelegate reads the latest snapshot and mirrors it (downloads new
   // episodes, removes deleted ones). No account, no Min Radio server; the
   // topic is random and holds only episode ids/titles/podcast names/audio URLs.
   const GARMIN_QUEUE_KEY = 'minradio.garmin.queue.v2';
   const GARMIN_QUEUE_MAX = 12;
-  const GARMIN_RELAY_BASE = 'https://ntfy.sh';
+  const GARMIN_RELAY_BASE = 'https://ntfy.envs.net';
   const GARMIN_RELAY_TOPIC = 'minradio-garmin-dde01e03342e3d03564d';
   // ---- WS10: build identity, INJECTED at build time ----
   // This placeholder is replaced in dist/app.js by scripts/build-pages.mjs with
@@ -14026,7 +14026,7 @@ function seekMeasureRecordText() {
       'Lägg till appen på startskärmen (iPhone: Dela → Lägg till på hemskärmen) så startar den som en app, fullskärm och utan adressrad.',
       'Ingen inloggning behövs, och inga kakor eller annonser.',
       'Besök och vad som spelas räknas med Umami Cloud — cookiefritt och utan personuppgifter (bara kanalens eller poddens namn).',
-      'Garmin-klockan hämtar sin kö via ntfy.sh – avsnittens id, titel, poddnamn och ljudlänk skickas.',
+      'Garmin-klockan hämtar sin kö via ntfy.envs.net – avsnittens id, titel, poddnamn och ljudlänk skickas.',
       'Ett nyhetskort visar rubriken och inledningen; hela texten öppnar du hos Sveriges Radio.',
       'Vädret frågar om platsen en gång; sedan följer det med när du flyttar på dig. Nekar du säger appen det i stället för att tyst visa fel.',
     ];
@@ -17025,7 +17025,7 @@ function seekMeasureRecordText() {
   //
   // The Garmin playlist holds SELECTED EPISODES, not shows. Every addition or
   // removal saves the local playlist and immediately publishes the whole
-  // playlist as one tab-separated snapshot to the anonymous ntfy.sh relay, so
+  // playlist as one tab-separated snapshot to the anonymous ntfy.envs.net relay, so
   // the watch's next sync mirrors the current playlist: new episodes are
   // downloaded and removed episodes are deleted. The watch can also download
   // directly from the episode's audio URL, for both SR and external podcasts.
@@ -17311,7 +17311,7 @@ function seekMeasureRecordText() {
           class: 'garmin-send-btn', type: 'button', text: 'Skicka till klockan',
           onclick: () => { sendQueue(); },
         });
-        const note = el('p', { class: 'garmin-note', text: 'Kön synkas via ntfy.sh – avsnittens id, titel, poddnamn och ljudlänk, inget konto.' });
+        const note = el('p', { class: 'garmin-note', text: 'Kön synkas via ntfy.envs.net – avsnittens id, titel, poddnamn och ljudlänk, inget konto.' });
         const search = el('input', {
           class: 'search-input garmin-queue-search', type: 'search',
           placeholder: 'Sök podd…', 'aria-label': 'Sök podd',
