@@ -52,6 +52,9 @@ test('WS234: watch config views wire their input delegates so Back and Menu work
   assert.match(APP, /return \[new ConfigureSyncView\(\), new ConfigureSyncDelegate\(\)\]/);
   assert.match(PLAYBACK, /class ConfigurePlaybackInputDelegate extends WatchUi\.BehaviorDelegate/);
   assert.match(PLAYBACK, /function onBack\(\) as Boolean/);
+  assert.match(PLAYBACK, /function onSelect\(\) as Boolean/);
+  assert.match(PLAYBACK, /Communications\.startSync\(\)/);
+  assert.match(PLAYBACK, /Press START to sync/);
   assert.match(SYNC_VIEW, /class ConfigureSyncDelegate extends WatchUi\.BehaviorDelegate/);
   assert.match(SYNC_VIEW, /function onBack\(\) as Boolean/);
 });

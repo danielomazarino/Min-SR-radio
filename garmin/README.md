@@ -34,10 +34,10 @@ account and no Min Radio server are involved.
    podcast names and audio URLs are sent. The topic is random and the same
    string lives in `app.js` (`GARMIN_RELAY_TOPIC`) and `source/Constants.mc`
    (`QUEUE_TOPIC`).
-4. On the watch, connect to Wi-Fi, hold **DOWN** for Music Controls, hold
-   **Menu (UP)**, choose **Music Providers → Min Radio**, and press **Back** on
-   the "Playlist from the Min Radio app — Press Back to sync" screen (if the
-   empty playback screen opens first, press Back and use Music Providers).
+4. On the watch, connect to Wi-Fi and open Min Radio (Music Controls → Music
+   Providers → Min Radio, or the Min Radio music app). On the empty "No episodes
+   yet" screen press **START** to start sync; on the "Playlist from the Min Radio
+   app — Press Back to sync" screen press **Back**. Confirm the sync prompt.
    `SyncDelegate` fetches `https://ntfy.envs.net/<topic>/raw?poll=1&since=all` as
    `text/plain`, takes the latest line and mirrors the playlist:
    - downloads each selected episode directly from its `audioUrl` using

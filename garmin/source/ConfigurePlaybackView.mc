@@ -1,3 +1,4 @@
+import Toybox.Communications;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Media;
@@ -20,7 +21,7 @@ class ConfigurePlaybackView extends WatchUi.View {
         if (!mMenuShown) {
             var downloads = MinRadioStore.getDownloads();
             if (downloads.size() == 0) {
-                mMessage = "No episodes yet\nChoose episodes on your phone\nand sync from the watch";
+                mMessage = "No episodes yet\nChoose episodes on your phone\nPress START to sync";
             } else {
                 var menu = new WatchUi.Menu2({:title => "Min Radio"});
                 var keys = downloads.keys();
@@ -69,6 +70,13 @@ class ConfigurePlaybackInputDelegate extends WatchUi.BehaviorDelegate {
 
     function onBack() as Boolean {
         WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        return true;
+    }
+
+    // The empty screen is the natural place to start a sync: press START
+    // (select) and Garmin switches this provider into sync mode.
+    function onSelect() as Boolean {
+        Communications.startSync();
         return true;
     }
 
