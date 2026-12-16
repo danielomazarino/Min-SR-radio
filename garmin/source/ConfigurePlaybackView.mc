@@ -43,6 +43,7 @@ class ConfigurePlaybackView extends WatchUi.View {
                 if (downloads.size() > 1) {
                     menu.addItem(new WatchUi.MenuItem("Play all", null, "all", null));
                 }
+                menu.addItem(new WatchUi.MenuItem("Skip interval", MinRadioStore.getSkipInterval().toString() + " s", "skip", null));
                 WatchUi.pushView(menu, new ConfigurePlaybackDelegate(), WatchUi.SLIDE_IMMEDIATE);
             }
             mMenuShown = true;
@@ -91,9 +92,29 @@ class ConfigurePlaybackDelegate extends WatchUi.Menu2InputDelegate {
         Menu2InputDelegate.initialize();
     }
 
+    private function pushSkipMenu() as Void {
+        var menu = new WatchUi.Menu2({:title => "Skip interval"});
+        var current = MinRadioStore.getSkipInterval();
+        var values = [15, 30, 45, 60];
+        for (var i = 0; i < values.size(); i++) {
+            var seconds = values[i];
+            menu.addItem(new WatchUi.MenuItem(
+                seconds.toString() + " s",
+                seconds == current ? "current" : null,
+                seconds,
+                null
+            ));
+        }
+        WatchUi.pushView(menu, new ConfigureSkipDelegate(), WatchUi.SLIDE_IMMEDIATE);
+    }
+
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
         if (id == null) {
+            return;
+        }
+        if (id.toString().equals("skip")) {
+            pushSkipMenu();
             return;
         }
         if (id.equals("all")) {
@@ -120,6 +141,25 @@ class ConfigurePlaybackDelegate extends WatchUi.Menu2InputDelegate {
             MinRadioStore.setPlaylist(list);
         }
         Media.startPlayback(null);
+    }
+
+    function onBack() as Void {
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+    }
+}
+
+class ConfigureSkipDelegate extends WatchUi.Menu2InputDelegate {
+    function initialize() {
+        Menu2InputDelegate.initialize();
+    }
+
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        var id = item.getId();
+        if (id instanceof Number) {
+            MinRadioStore.setSkipInterval(id as Number);
+            Media.requestPlaybackProfileUpdate();
+        }
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
     }
 
     function onBack() as Void {

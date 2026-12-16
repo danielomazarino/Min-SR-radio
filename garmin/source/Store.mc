@@ -100,6 +100,25 @@ module MinRadioStore {
         Application.Storage.deleteValue(artworkKey(refId));
     }
 
+    const KEY_SKIP_INTERVAL = "skipInterval";
+
+    function getSkipInterval() as Number {
+        var v = Application.Storage.getValue(KEY_SKIP_INTERVAL);
+        if (v instanceof Number) {
+            var seconds = v as Number;
+            if (seconds == 15 || seconds == 30 || seconds == 45 || seconds == 60) {
+                return seconds;
+            }
+        }
+        return 30;
+    }
+
+    function setSkipInterval(seconds as Number) as Void {
+        if (seconds == 15 || seconds == 30 || seconds == 45 || seconds == 60) {
+            Application.Storage.setValue(KEY_SKIP_INTERVAL, seconds);
+        }
+    }
+
     function setQueueOrder(keys as Array) as Void {
         Application.Storage.setValue(KEY_QUEUE_ORDER, keys);
     }

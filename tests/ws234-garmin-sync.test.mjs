@@ -144,6 +144,17 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
   assert.match(PLAYBACK, /MinRadioStore\.getQueueRefIds\(\)/);
   assert.match(PLAYBACK, /refs\[\(selected \+ i\) % refs\.size\(\)\]/);
   assert.match(ITERATOR, /profile\.skipPreviousThreshold = 4/);
+  // Configurable skip interval (15/30/45/60 s) with matching custom icons.
+  assert.match(STORE, /function getSkipInterval\(\)/);
+  assert.match(STORE, /function setSkipInterval\(seconds as Number\)/);
+  assert.match(ITERATOR, /class SkipButton extends Media\.SystemButton/);
+  assert.match(ITERATOR, /profile\.skipForwardTimeDelta = delta/);
+  assert.match(ITERATOR, /profile\.skipBackwardTimeDelta = delta/);
+  assert.match(PLAYBACK, /Skip interval/);
+  assert.match(PLAYBACK, /class ConfigureSkipDelegate extends WatchUi\.Menu2InputDelegate/);
+  // Native player owns pause/resume: onSong only changes artwork on START.
+  assert.match(CONTENT, /if \(songEvent == Media\.SONG_EVENT_START\)/);
+  assert.doesNotMatch(CONTENT, /stopPlayback|startPlayback/);
   // A failed download is counted and does not stop the rest of the sync.
   assert.match(SYNC, /mFailed\+\+;\s*advance\(\);/);
   assert.match(SYNC, /Some episodes could not be downloaded/);

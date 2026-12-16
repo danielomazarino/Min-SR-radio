@@ -52,8 +52,12 @@ account and no Min Radio server are involved.
 5. The watch keeps the playlist order in `queueOrder`; in the playback
    configuration view you can choose a downloaded episode (or **Play all**).
    Choosing any episode starts the whole downloaded playlist from that episode,
-   so next/previous skip between all downloaded episodes. The media player
-   plays with play/pause, ±30 s and next/previous.
+   so next/previous skip between all downloaded episodes. The menu also has
+   **Skip interval** (15/30/45/60 s), which changes both the ± skip action and
+   its icon. Pause/resume and interruptions (headphone/phone/activity) are
+   handled by Garmin's native media player; the app does not pause, stop or
+   seek playback itself, and only updates the episode's cover when a track
+   starts.
 
 The Min Radio app publishes the current playlist on app open and on every
 change, but **Garmin decides when the watch syncs** (the web page cannot wake
@@ -125,6 +129,7 @@ snapshot.
 
 - **Live radio** — Connect IQ's audio content provider model is download-then-
   play; SR live channels are not part of this app.
-- **Not run on a physical Forerunner 965 yet** — the code compiles for the
-  device profile; the real watch sync (relay fetch + Wi-Fi/Bluetooth download)
-  must be checked on the owner's watch after installing a build.
+- **Device testing:** earlier beta builds have been synced and played on a
+  physical Forerunner 965. The newest artwork, playlist-skip and configurable
+  skip-interval changes still need to be checked on the watch after installing
+  the next build.

@@ -1,5 +1,20 @@
+import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Media;
+import Toybox.WatchUi;
+
+class SkipButton extends Media.SystemButton {
+    private var mIcon;
+
+    function initialize(type as Media.PlaybackControl, icon) {
+        Media.SystemButton.initialize(type, null);
+        mIcon = icon;
+    }
+
+    function getImage(image as Media.ButtonImage, state as Media.ButtonState, highlighted as Boolean) as Graphics.BitmapType or Graphics.ColorType or Null {
+        return WatchUi.loadResource(mIcon) as Graphics.BitmapType;
+    }
+}
 
 // Supplies the downloaded episodes to the native media player, in the order
 // chosen in Configure Playback or (when no playlist is set) in sync order.
@@ -84,18 +99,42 @@ class ContentIterator extends Media.ContentIterator {
         return false;
     }
 
+    private function skipButton(forward as Boolean, seconds as Number) as Media.SystemButton {
+        if (forward) {
+            if (seconds == 15) {
+                return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_FORWARD, Rez.Drawables.SkipForward15);
+            } else if (seconds == 45) {
+                return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_FORWARD, Rez.Drawables.SkipForward45);
+            } else if (seconds == 60) {
+                return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_FORWARD, Rez.Drawables.SkipForward60);
+            }
+            return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_FORWARD, Rez.Drawables.SkipForward30);
+        }
+        if (seconds == 15) {
+            return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_BACKWARD, Rez.Drawables.SkipBack15);
+        } else if (seconds == 45) {
+            return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_BACKWARD, Rez.Drawables.SkipBack45);
+        } else if (seconds == 60) {
+            return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_BACKWARD, Rez.Drawables.SkipBack60);
+        }
+        return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_BACKWARD, Rez.Drawables.SkipBack30);
+    }
+
     function getPlaybackProfile() as Media.PlaybackProfile or Null {
         var profile = new Media.PlaybackProfile();
+        var delta = MinRadioStore.getSkipInterval();
         profile.attemptSkipAfterThumbsDown = false;
         profile.playbackControls = [
             Media.PLAYBACK_CONTROL_PLAYBACK,
             Media.PLAYBACK_CONTROL_PREVIOUS,
             Media.PLAYBACK_CONTROL_NEXT,
-            Media.PLAYBACK_CONTROL_SKIP_FORWARD,
-            Media.PLAYBACK_CONTROL_SKIP_BACKWARD,
+            skipButton(true, delta),
+            skipButton(false, delta),
         ];
         profile.playbackNotificationThreshold = 1;
         profile.requirePlaybackNotification = false;
+        profile.skipForwardTimeDelta = delta;
+        profile.skipBackwardTimeDelta = delta;
         profile.skipPreviousThreshold = 4;
         return profile;
     }
