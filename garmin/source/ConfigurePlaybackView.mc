@@ -1,0 +1,85 @@
+import Toybox.Graphics;
+import Toybox.Lang;
+import Toybox.Media;
+import Toybox.WatchUi;
+
+// Shown when the Media Player opens Min Radio to configure playback.
+// Lists the downloaded episodes; selecting one starts playback of it (or "Play
+// all" plays every downloaded episode in sync order).
+class ConfigurePlaybackView extends WatchUi.View {
+    private var mMenuShown as Boolean;
+    private var mMessage as String;
+
+    function initialize() {
+        View.initialize();
+        mMenuShown = false;
+        mMessage = "";
+    }
+
+    function onShow() as Void {
+        if (!mMenuShown) {
+            var downloads = MinRadioStore.getDownloads();
+            if (downloads.size() == 0) {
+                mMessage = "No episodes yet\nChoose podcasts on your phone\nand sync from the watch";
+            } else {
+                var menu = new WatchUi.Menu2({:title => "Min Radio"});
+                var keys = downloads.keys();
+                for (var i = 0; i < keys.size(); i++) {
+                    var info = downloads[keys[i]];
+                    var refId = info["refId"];
+                    var label = info["title"];
+                    if (label == null || label.equals("")) {
+                        label = info["programName"];
+                    }
+                    var sub = info["programName"];
+                    menu.addItem(new WatchUi.MenuItem(
+                        label.toString(),
+                        sub == null ? null : sub.toString(),
+                        refId,
+                        null
+                    ));
+                }
+                if (downloads.size() > 1) {
+                    menu.addItem(new WatchUi.MenuItem("Play all", null, "all", null));
+                }
+                WatchUi.pushView(menu, new ConfigurePlaybackDelegate(), WatchUi.SLIDE_IMMEDIATE);
+            }
+            mMenuShown = true;
+        } else {
+            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        }
+    }
+
+    function onUpdate(dc as Graphics.Dc) as Void {
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
+        dc.clear();
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
+        dc.drawText(dc.getWidth() / 2, dc.getHeight() / 2, Graphics.FONT_XTINY, mMessage,
+            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+}
+
+class ConfigurePlaybackDelegate extends WatchUi.Menu2InputDelegate {
+    function initialize() {
+        Menu2InputDelegate.initialize();
+    }
+
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        var id = item.getId();
+        if (id == null) {
+            return;
+        }
+        if (id.equals("all")) {
+            MinRadioStore.clearPlaylist();
+        } else {
+            var list = [] as Array;
+            list.add(id);
+            MinRadioStore.setPlaylist(list);
+        }
+        Media.startPlayback(null);
+    }
+
+    function onBack() as Void {
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+    }
+}

@@ -183,6 +183,16 @@ Alla referenser i appen är relativa, så den fungerar under vilken basväg som 
 
 ---
 
+## Garmin-klocka (Forerunner 965)
+
+Det finns en liten Connect IQ-app i `garmin/` som gör Min Radio till en ljudkälla i klockans mediaspelare, på samma sätt som PlayRun-appen. Den hämtar det senaste avsnittet av de Sveriges Radio-poddar du väljer — helt utan konto eller server hos Min Radio: klockan pratar direkt med SR:s öppna API och laddar ner ljudet själv.
+
+- På klockan: **Mediaspelare → Min Radio** öppnar `garmin.html` på telefonen (i Garmin Connects webbvy).
+- På sidan: välj upp till 12 poddar och tryck **Skicka till klockan**. Sidan skickar valet tillbaka till klockan via `http://localhost?sync=<id,id,…>`.
+- Vid synk laddar klockan ner senaste avsnittet av varje vald podd. I uppspelningsvyn väljer du avsnitt eller **Spela alla**.
+
+Appen är kompilerad för `fr965` med Connect IQ SDK 9.3.1, men **inte provad på en riktig klocka än**. För att bygga och publicera behövs Garmin Connect IQ SDK Manager (kräver ett Garmin-konto) och senare ett Garmin-utvecklarkonto för Connect IQ Store; se `garmin/README.md`. Se även `garmin.html` (sidan klockan öppnar) längst upp i repot.
+
 ## Utveckling & verifiering
 
 **Testerna** (`npm test`, `node --test`) är i huvudsak källkodstester och drivna modultester: de extraherar och kör riktiga funktioner ur `app.js`, läser DOM-strängar och kontrollerar byggets artefakter. De bevisar form och logik; de bevisar inte hur appen ser ut eller beter sig på en telefon. Varje ny fix ska ha ett test som kan bli rött när fixen tas bort.

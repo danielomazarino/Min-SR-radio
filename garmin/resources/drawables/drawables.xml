@@ -1,0 +1,4 @@
+<drawables>
+    <bitmap id="LauncherIcon" filename="logo.png" dithering="none"/>
+    <bitmap id="Logo" filename="logo.png" dithering="none"/>
+</drawables>

@@ -1,0 +1,21 @@
+<!-- Min Radio for Garmin (Forerunner 965) — Connect IQ Audio Content Provider app.
+     Built to be sideloaded/published from the Connect IQ SDK; see README.md. -->
+<iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="3">
+    <iq:application
+        id="3669a707175909a9c71e8deedfa72036"
+        type="audio-content-provider-app"
+        name="@Strings.AppName"
+        entry="MinRadioApp"
+        launcherIcon="@Drawables.LauncherIcon"
+        minApiLevel="3.1.0">
+        <iq:products>
+            <iq:product id="fr965"/>
+        </iq:products>
+        <iq:permissions>
+            <iq:uses-permission id="Communications"/>
+        </iq:permissions>
+        <iq:languages>
+            <iq:language>eng</iq:language>
+        </iq:languages>
+    </iq:application>
+</iq:manifest>
