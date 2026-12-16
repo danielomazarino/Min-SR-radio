@@ -57,6 +57,10 @@ test('WS234: watch config views wire their input delegates so Back and Menu work
   assert.match(PLAYBACK, /Press START to sync/);
   assert.match(SYNC_VIEW, /class ConfigureSyncDelegate extends WatchUi\.BehaviorDelegate/);
   assert.match(SYNC_VIEW, /function onBack\(\) as Boolean/);
+  // Callbacks passed with method(:...) must be public; a private symbol is not
+  // found by the indirect callback lookup and crashes the watch at sync start.
+  assert.ok(!/private function onQueueResponse/.test(SYNC));
+  assert.ok(!/private function onAudio/.test(SYNC));
 });
 
 test('WS234: the watch app uses the Min Radio PWA logo at the Forerunner 965 icon size', () => {

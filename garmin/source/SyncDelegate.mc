@@ -47,7 +47,7 @@ class SyncDelegate extends Communications.SyncDelegate {
         Communications.makeWebRequest(url, params, options, method(:onQueueResponse));
     }
 
-    private function onQueueResponse(responseCode as Number, data as Communications.ContentType or Null, context as Object) as Void {
+    function onQueueResponse(responseCode as Number, data as Communications.ContentType or Null, context as Object) as Void {
         if (responseCode != 200 || data == null || !(data instanceof String)) {
             Communications.notifySyncComplete("Could not reach the Min Radio playlist");
             return;
@@ -194,7 +194,7 @@ class SyncDelegate extends Communications.SyncDelegate {
         Communications.makeWebRequest(audioUrl, null, options, method(:onAudio));
     }
 
-    private function onAudio(responseCode as Number, data as Communications.ContentType or Null, context as Object) as Void {
+    function onAudio(responseCode as Number, data as Communications.ContentType or Null, context as Object) as Void {
         if (responseCode != 200 || data == null || !(context instanceof Dictionary)) {
             mFailed++;
             advance();
