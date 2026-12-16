@@ -21,11 +21,11 @@ class MinRadioApp extends Application.AudioContentProviderApp {
     }
 
     function getPlaybackConfigurationView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
-        return [new ConfigurePlaybackView()];
+        return [new ConfigurePlaybackView(), new ConfigurePlaybackInputDelegate()];
     }
 
     function getSyncConfigurationView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
-        return [new ConfigureSyncView()];
+        return [new ConfigureSyncView(), new ConfigureSyncDelegate()];
     }
 
     function getProviderIconInfo() as Media.ProviderIconInfo or Null {

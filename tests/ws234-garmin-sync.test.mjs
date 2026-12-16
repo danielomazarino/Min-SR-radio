@@ -30,6 +30,7 @@ const STORE = read('garmin/source/Store.mc');
 const ITERATOR = read('garmin/source/ContentIterator.mc');
 const SYNC_VIEW = read('garmin/source/ConfigureSyncView.mc');
 const CONTENT = read('garmin/source/ContentDelegate.mc');
+const PLAYBACK = read('garmin/source/ConfigurePlaybackView.mc');
 
 test('WS234: the watch app is an audio content provider for the Forerunner 965', () => {
   assert.match(MANIFEST, /type="audio-content-provider-app"/);
@@ -44,6 +45,15 @@ test('WS234: the watch app is an audio content provider for the Forerunner 965',
   assert.match(APP, /function getProviderIconInfo\(/);
   assert.match(CONTENT, /extends Media\.ContentDelegate/);
   assert.match(ITERATOR, /extends Media\.ContentIterator/);
+});
+
+test('WS234: watch config views wire their input delegates so Back and Menu work', () => {
+  assert.match(APP, /return \[new ConfigurePlaybackView\(\), new ConfigurePlaybackInputDelegate\(\)\]/);
+  assert.match(APP, /return \[new ConfigureSyncView\(\), new ConfigureSyncDelegate\(\)\]/);
+  assert.match(PLAYBACK, /class ConfigurePlaybackInputDelegate extends WatchUi\.BehaviorDelegate/);
+  assert.match(PLAYBACK, /function onBack\(\) as Boolean/);
+  assert.match(SYNC_VIEW, /class ConfigureSyncDelegate extends WatchUi\.BehaviorDelegate/);
+  assert.match(SYNC_VIEW, /function onBack\(\) as Boolean/);
 });
 
 test('WS234: the watch app uses the Min Radio PWA logo at the Forerunner 965 icon size', () => {

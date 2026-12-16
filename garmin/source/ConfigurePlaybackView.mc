@@ -59,6 +59,25 @@ class ConfigurePlaybackView extends WatchUi.View {
     }
 }
 
+// Root input for the empty/downloaded playback view. Without a BehaviorDelegate
+// the watch buttons do nothing while this view is open, so the user cannot
+// leave with Back or reach the Music Providers sync menu.
+class ConfigurePlaybackInputDelegate extends WatchUi.BehaviorDelegate {
+    function initialize() {
+        BehaviorDelegate.initialize();
+    }
+
+    function onBack() as Boolean {
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        return true;
+    }
+
+    function onMenu() as Boolean {
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        return true;
+    }
+}
+
 class ConfigurePlaybackDelegate extends WatchUi.Menu2InputDelegate {
     function initialize() {
         Menu2InputDelegate.initialize();
