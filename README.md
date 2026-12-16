@@ -58,7 +58,8 @@ Rubrikerna **KANALER** och **PODDAR** kan långtryckas för att flytta ikonerna 
 - Vad appen kan göra, bra att veta, hur långtryck fungerar, en teknisk förklaring och datakällor/villkor.
 
 ### Integritet & persistens
-- Favoriter, inställningar, sparade avsnitt, positioner, språk och väder sparas lokalt i `localStorage` — inga konton, ingen databas, ingen spårning, inga kakor.
+- Favoriter, inställningar, sparade avsnitt, positioner, språk och väder sparas lokalt i `localStorage` — inga konton, ingen databas, inga kakor.
+- Besök räknas med **Umami Cloud** — en cookiefri besöksräknare utan personuppgifter. Den laddas från `cloud.umami.is`, räknar bara sidvisningar på `danielomazarino.github.io` och sätter inga kakor; därför behövs ingen samtyckesfråga.
 - Valet överlever omstart, uppdatering och appinstallation.
 - Skadad eller saknad lagring återställs automatiskt till förstagångsvyn.
 

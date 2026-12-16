@@ -13983,6 +13983,7 @@ function seekMeasureRecordText() {
       'Allt du väljer sparas i telefonen och finns kvar nästa gång du öppnar appen.',
       'Lägg till appen på startskärmen (iPhone: Dela → Lägg till på hemskärmen) så startar den som en app, fullskärm och utan adressrad.',
       'Ingen inloggning behövs, och inga kakor eller annonser.',
+      'Besök räknas med Umami Cloud — cookiefritt och utan personuppgifter.',
       'Ett nyhetskort visar rubriken och inledningen; hela texten öppnar du hos Sveriges Radio.',
       'Vädret frågar om platsen en gång; sedan följer det med när du flyttar på dig. Nekar du säger appen det i stället för att tyst visa fel.',
     ];

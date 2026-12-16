@@ -192,10 +192,15 @@ const cacheFingerprint = [...hashedAssetFingerprints, ...moduleFingerprints].joi
 sw = sw.replace(/const CACHE_NAME = '[^']*';?/, `const CACHE_NAME = 'minradio-${hash(Buffer.from(cacheFingerprint))}';`);
 fs.writeFileSync(path.join(dist, 'sw.js'), sw);
 
+// Cross-origin references (the Umami visitor-counter script) are not local
+// files and must not be resolved against dist/.
+const EXTERNAL_REF = /^(?:https?:)?\/\//i;
+
 for (const file of ['index.html', 'sw.js', 'manifest.webmanifest']) {
   const contents = fs.readFileSync(path.join(dist, file), 'utf8');
   const refs = file === 'index.html'
     ? [...contents.matchAll(/(?:src|href)="([^"#]+)"/g)].map((match) => match[1])
+      .filter((ref) => !EXTERNAL_REF.test(ref))
     : file === 'manifest.webmanifest'
       ? [...contents.matchAll(/"src"\s*:\s*"([^"]+)"/g)].map((match) => match[1])
       : [...contents.matchAll(/'\.\/([^']+)'/g)].map((match) => match[1]);

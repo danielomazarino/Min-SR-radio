@@ -391,6 +391,7 @@ Object.assign(COPY_EN, {
   'Allt du väljer sparas i telefonen och finns kvar nästa gång du öppnar appen.': 'Everything you choose is saved in the phone and is still there next time you open the app.',
   'Lägg till appen på startskärmen (iPhone: Dela → Lägg till på hemskärmen) så startar den som en app, fullskärm och utan adressrad.': 'Add the app to the home screen (iPhone: Share → Add to Home Screen) and it starts like an app, full screen and without an address bar.',
   'Ingen inloggning behövs, och inga kakor eller annonser.': 'No sign-in needed, and no cookies or ads.',
+  'Besök räknas med Umami Cloud — cookiefritt och utan personuppgifter.': 'Visits are counted with Umami Cloud — cookieless and without personal data.',
   'Ett nyhetskort visar rubriken och inledningen; hela texten öppnar du hos Sveriges Radio.': 'A news card shows the heading and the lead; the full text opens at Sveriges Radio.',
   'Vädret frågar om platsen en gång; sedan följer det med när du flyttar på dig. Nekar du säger appen det i stället för att tyst visa fel.': 'The weather asks for your location once; after that it follows you when you move. If you decline, the app says so instead of quietly showing the wrong place.',
 });
