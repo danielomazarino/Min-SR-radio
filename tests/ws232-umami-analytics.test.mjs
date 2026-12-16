@@ -55,10 +55,10 @@ test('WS232: the build skips cross-origin refs and still requires local assets',
 });
 
 test('WS232: the Info page discloses the cookieless visitor counter in both languages', () => {
-  const line = 'Besök räknas med Umami Cloud — cookiefritt och utan personuppgifter.';
-  assert.ok(APP.includes(`'${line}'`), 'the Info page must state that visits are counted');
+  const line = 'Besök och vad som spelas räknas med Umami Cloud — cookiefritt och utan personuppgifter (bara kanalens eller poddens namn).';
+  assert.ok(APP.includes(`'${line}'`), 'the Info page must state what the visitor counter records');
   assert.equal(COPY_EN[line],
-    'Visits are counted with Umami Cloud — cookieless and without personal data.');
+    'Visits and what is played are counted with Umami Cloud — cookieless and without personal data (only the channel or podcast name).');
   assert.ok(!/ingen spårning/i.test(APP), 'the app must not claim no tracking while counting visits');
   assert.ok(!/ingen spårning/i.test(README), 'the README must not claim no tracking while counting visits');
   assert.match(README, /Umami Cloud/, 'the README must name the visitor counter');

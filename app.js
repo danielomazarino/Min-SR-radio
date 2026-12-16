@@ -6259,6 +6259,35 @@ import {
     return unsupported ? SR_OUTAGE_MESSAGE : fallback;
   }
 
+  // ---- WS232 (owner, 2026-12-16): small cookieless usage events ----
+  //
+  // OWNER: "i want to see how others do, add the small custom events if it
+  // doesn't change any in the current setup or causes consent popups".
+  //
+  // Three events only, sent through the Umami script that is already loaded:
+  // no new script, no cookies, no personal data — just the public name of what
+  // was started (channel / podcast or programme / news source). Guarded so a
+  // blocked, late or missing tracker can never affect playback.
+  function trackPlaybackStart(track) {
+    try {
+      const umami = typeof window !== 'undefined' ? window.umami : null;
+      if (!umami || typeof umami.track !== 'function') return;
+      const clean = (v) => String(v == null ? '' : v).trim().slice(0, 80);
+      // Read the kind into a local so this helper does not shadow the
+      // player's own live branch (tests anchored on that branch in playTrack).
+      const kind = track.kind;
+      if (kind === 'live') {
+        umami.track('play_channel', { name: clean(track.title) });
+      } else if (kind === 'episode' && track.isNewsBroadcast) {
+        umami.track('play_flash', { source: clean(track.programName || track.subtitle) });
+      } else if (kind === 'episode') {
+        umami.track('play_podcast', {
+          name: clean(track.programName || track.subtitle || track.title),
+        });
+      }
+    } catch { /* analytics must never break playback */ }
+  }
+
   function playTrack(track) {
     // ---- WS83: the ask-first resume gate ----
     // OWNER DECISION (2026-11-03): restart behaviour is ASK, never silent
@@ -6281,6 +6310,9 @@ import {
         return;
       }
     }
+    // WS232: count a real playback start; resuming the paused same track is
+    // not a new choice. isCurrent() still describes the previous playback here.
+    if (!isCurrent(track.kind, track.id)) trackPlaybackStart(track);
     // Any track transition invalidates both old episode resolution and state.
     // This is important for episode→episode, not just episode→live.
     stopEpisodeTracks();
@@ -13983,7 +14015,7 @@ function seekMeasureRecordText() {
       'Allt du väljer sparas i telefonen och finns kvar nästa gång du öppnar appen.',
       'Lägg till appen på startskärmen (iPhone: Dela → Lägg till på hemskärmen) så startar den som en app, fullskärm och utan adressrad.',
       'Ingen inloggning behövs, och inga kakor eller annonser.',
-      'Besök räknas med Umami Cloud — cookiefritt och utan personuppgifter.',
+      'Besök och vad som spelas räknas med Umami Cloud — cookiefritt och utan personuppgifter (bara kanalens eller poddens namn).',
       'Ett nyhetskort visar rubriken och inledningen; hela texten öppnar du hos Sveriges Radio.',
       'Vädret frågar om platsen en gång; sedan följer det med när du flyttar på dig. Nekar du säger appen det i stället för att tyst visa fel.',
     ];
