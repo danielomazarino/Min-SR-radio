@@ -54,7 +54,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '2d883f0';
+  const APP_BUILD = '3d799eb';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -13755,6 +13755,9 @@ function seekMeasureRecordText() {
   // and use. The internal fixes (artwork timing, seek maths, the sheet close)
   // are not "features" to the person holding the phone, and listing them would
   // make the card longer without telling them anything they can act on.
+  // Owner, 2026-12-16: the GitHub repository link shown at the top of the
+  // What's-new card. Its visible text is a name, never the bare URL.
+  const GITHUB_REPO_URL = 'https://github.com/danielomazarino/Min-SR-radio';
   const WHATS_NEW = [
     {
       month: 'December 2026',
@@ -13809,6 +13812,17 @@ function seekMeasureRecordText() {
       title: 'Det här är nytt',
       subtitle: tr('Oktober – december 2026'),
       buildBody: (body) => {
+        // The repository hyperlink sits directly under the card header, so it
+        // is the first thing read and can be reached without scrolling. Same
+        // external-open path as the other card links.
+        body.appendChild(el('a', {
+          class: 'reader-source whats-new-repo',
+          href: GITHUB_REPO_URL,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          text: 'GitHub-repository',
+          onclick: (e) => { e.preventDefault(); openExternalLink(GITHUB_REPO_URL); },
+        }));
         const list = el('div', { class: 'card-list whats-new-list' });
         for (const group of WHATS_NEW) {
           const box = el('div', { class: 'whats-new-group' });
@@ -13969,6 +13983,7 @@ function seekMeasureRecordText() {
       'Allt du väljer sparas i telefonen och finns kvar nästa gång du öppnar appen.',
       'Lägg till appen på startskärmen (iPhone: Dela → Lägg till på hemskärmen) så startar den som en app, fullskärm och utan adressrad.',
       'Ingen inloggning behövs, och inga kakor eller annonser.',
+      'Besök räknas med Umami Cloud — cookiefritt och utan personuppgifter.',
       'Ett nyhetskort visar rubriken och inledningen; hela texten öppnar du hos Sveriges Radio.',
       'Vädret frågar om platsen en gång; sedan följer det med när du flyttar på dig. Nekar du säger appen det i stället för att tyst visa fel.',
     ];
