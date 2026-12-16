@@ -3,7 +3,7 @@
  *
  * What the owner gets: a Connect IQ audio-content-provider app under garmin/.
  * The Min Radio app publishes its current episode playlist as one tab-separated
- * snapshot line to a random topic on a public ntfy relay; the watch's SyncDelegate reads the
+ * snapshot line (v3) to a random topic on a public ntfy relay; the watch's SyncDelegate reads the
  * latest line and mirrors the playlist directly (downloads each selected
  * episode's audio URL, deletes episodes removed from the playlist).
  *
@@ -75,7 +75,7 @@ test('WS234: the watch app uses the Min Radio PWA logo at the Forerunner 965 ico
   assert.match(APP, /Rez\.Drawables\.Logo/);
 });
 
-test('WS234: app and watch share the same relay topic and v2 episode payload', () => {
+test('WS234: app and watch share the same relay topic and v3 episode payload', () => {
   const topicApp = /const GARMIN_RELAY_TOPIC = '([^']+)'/.exec(APP_JS)?.[1];
   const baseApp = /const GARMIN_RELAY_BASE = '([^']+)'/.exec(APP_JS)?.[1];
   const topicWatch = /const QUEUE_TOPIC = "([^"]+)"/.exec(CONSTANTS)?.[1];
@@ -84,20 +84,24 @@ test('WS234: app and watch share the same relay topic and v2 episode payload', (
   assert.equal(baseApp, baseWatch, 'both sides use the same relay host');
   assert.match(topicApp, /^minradio-garmin-[a-f0-9]{16,}$/);
   assert.equal(baseApp, 'https://ntfy.envs.net');
-  // App publishes the v2 tab-separated snapshot; watch reads /raw and parses v2.
-  assert.match(APP_JS, /const tokens = \['v2'\]/);
+  // App publishes the v3 tab-separated snapshot with artwork; watch parses v3.
+  assert.match(APP_JS, /const tokens = \['v3'\]/);
   assert.match(APP_JS, /tokens\.join\('\\t'\)/);
   assert.match(APP_JS, /tokens\.push\(item\.provider === 'itunes' \? 'it' : 'sr'\)/);
   assert.match(APP_JS, /tokens\.push\(garminRelayField\(item\.episodeId, 40\)\)/);
   assert.match(APP_JS, /tokens\.push\(garminRelayField\(item\.audioUrl, 900\)\)/);
+  assert.match(APP_JS, /tokens\.push\(garminRelayField\(item\.artwork \|\| '-', 900\)\)/);
   assert.match(SYNC, /MinRadioConst\.RELAY_BASE \+ "\/" \+ MinRadioConst\.QUEUE_TOPIC \+ "\/raw"/);
   assert.match(SYNC, /splitBy\(payload, "\\t"\)/);
   assert.match(SYNC, /"poll" => 1, "since" => "all"/);
-  assert.match(SYNC, /\.equals\("v2"\)/);
+  assert.match(SYNC, /\.equals\("v3"\)/);
   assert.match(SYNC, /"provider" => provider/);
   assert.match(SYNC, /"key" => provider \+ ":" \+ episodeId/);
   assert.match(SYNC, /"audioUrl" => audioUrl/);
-  assert.match(SYNC, /i \+= 6/);
+  assert.match(SYNC, /var stride = isV3 \? 7 : 6/);
+  assert.match(SYNC, /i \+= stride/);
+  assert.match(SYNC, /"artworkUrl" => artworkUrl/);
+  assert.match(SYNC, /version\.equals\("v2"\)/, 'the watch still accepts an older v2 snapshot without artwork');
 });
 
 test('WS234: the watch downloads the selected episode directly, not the latest of a show', () => {
@@ -122,7 +126,7 @@ test('WS234: the watch downloads the selected episode directly, not the latest o
 });
 
 test('WS234: the watch mirrors deletions and plays the playlist in queue order', () => {
-  // Empty v2 snapshot is valid and removes all downloads.
+  // Empty v3 snapshot is valid and removes all downloads.
   assert.match(SYNC, /if \(mQueue\.size\(\) == 0\) \{\s*cleanup\(\);/);
   // Cleanup deletes cached episodes whose key is no longer in the playlist.
   assert.match(SYNC, /if \(active\.indexOf\(key\) == -1\)/);
@@ -143,4 +147,8 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
   // A failed download is counted and does not stop the rest of the sync.
   assert.match(SYNC, /mFailed\+\+;\s*advance\(\);/);
   assert.match(SYNC, /Some episodes could not be downloaded/);
+  assert.match(SYNC, /Communications\.makeImageRequest\(/);
+  assert.match(SYNC, /MinRadioStore\.deleteArtwork\(info\["refId"\]\)/);
+  assert.match(CONTENT, /Media\.setAlbumArt\(art as Graphics\.BitmapType\)/);
+  assert.match(PLAYBACK, /Press START to sync/);
 });

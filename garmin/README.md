@@ -17,21 +17,21 @@ account and no Min Radio server are involved.
    episode. Rows are removed by swiping left or with the trash button, with an
    undo.
 3. Every addition and deletion saves the playlist and **immediately publishes
-   the whole playlist as one tab-separated snapshot line (`v2`)** to a random
+   the whole playlist as one tab-separated snapshot line (`v3`)** to a random
    public ntfy topic on ntfy.envs.net (no account). The playlist is never cleared by a send: it is
    the source of truth. **Skicka till klockan** re-publishes the current
    snapshot; opening the app also publishes the current snapshot (including an
-   empty `v2`), so a removed or old snapshot does not linger on the relay.
+   empty `v3`), so a removed or old snapshot does not linger on the relay.
    Payload format:
 
    ```
-   v2 <TAB> <kind> <TAB> <episodeId> <TAB> <title> <TAB> <podcastName> <TAB> <audioUrl> <TAB> <mp3|m4a> ...
+   v3 <TAB> <kind> <TAB> <episodeId> <TAB> <title> <TAB> <podcastName> <TAB> <audioUrl> <TAB> <artworkUrl|-> <TAB> <mp3|m4a> ...
    ```
 
    `<kind>` is `sr` or `it` (external iTunes). Every selected episode carries
    its own direct audio URL, so the watch never looks up "the latest episode"
-   of a show. An empty playlist is just `v2`. Only public episode IDs, titles,
-   podcast names and audio URLs are sent. The topic is random and the same
+   of a show. An empty playlist is just `v3`. Only public episode IDs, titles,
+   podcast names, audio URLs and cover image URLs are sent. The topic is random and the same
    string lives in `app.js` (`GARMIN_RELAY_TOPIC`) and `source/Constants.mc`
    (`QUEUE_TOPIC`).
 4. On the watch, connect to Wi-Fi and open Min Radio (Music Controls → Music
@@ -43,9 +43,12 @@ account and no Min Radio server are involved.
    - downloads each selected episode directly from its `audioUrl` using
      Garmin's audio content response type (`mediaEncoding` MP3 or M4A);
    - sets title/artist metadata;
+   - downloads each episode's cover image (scaled to 100×100) and shows it with
+     that episode in the player (`Media.setAlbumArt`), falling back to the
+     system placeholder when there is no cover;
    - skips an episode that is already downloaded;
    - deletes cached episodes whose keys are no longer in the playlist, and
-     removes everything when the snapshot is an empty `v2`.
+     removes everything when the snapshot is an empty `v3`.
 5. The watch keeps the playlist order in `queueOrder`; in the playback
    configuration view you can choose a downloaded episode (or **Play all**).
    Choosing any episode starts the whole downloaded playlist from that episode,
@@ -122,8 +125,6 @@ snapshot.
 
 - **Live radio** — Connect IQ's audio content provider model is download-then-
   play; SR live channels are not part of this app.
-- **Album artwork** from the podcast feed is not set on the watch player yet
-  (title and podcast name are).
 - **Not run on a physical Forerunner 965 yet** — the code compiles for the
   device profile; the real watch sync (relay fetch + Wi-Fi/Bluetooth download)
   must be checked on the owner's watch after installing a build.

@@ -17054,6 +17054,8 @@ function seekMeasureRecordText() {
     const podcastId = Number(raw.podcastId);
     const duration = Number(raw.duration);
     const publishDateUtc = Number(raw.publishDateUtc);
+    let artwork = safeStr(raw.artwork, 900);
+    if (artwork.startsWith('http://')) artwork = `https://${artwork.slice(7)}`;
     return {
       provider,
       episodeId,
@@ -17063,7 +17065,7 @@ function seekMeasureRecordText() {
       audioUrl,
       duration: Number.isFinite(duration) && duration > 0 ? duration : null,
       publishDateUtc: Number.isFinite(publishDateUtc) ? publishDateUtc : null,
-      artwork: safeStr(raw.artwork, 900) || null,
+      artwork: artwork || null,
     };
   }
 
@@ -17140,13 +17142,14 @@ function seekMeasureRecordText() {
   }
 
   function buildGarminRelayPayload(list) {
-    const tokens = ['v2'];
+    const tokens = ['v3'];
     for (const item of Array.isArray(list) ? list : []) {
       tokens.push(item.provider === 'itunes' ? 'it' : 'sr');
       tokens.push(garminRelayField(item.episodeId, 40));
       tokens.push(garminRelayField(item.title, 110));
       tokens.push(garminRelayField(item.podcastName, 80));
       tokens.push(garminRelayField(item.audioUrl, 900));
+      tokens.push(garminRelayField(item.artwork || '-', 900));
       tokens.push(garminAudioEncoding(item.audioUrl));
     }
     return tokens.join('\t');
@@ -17154,7 +17157,7 @@ function seekMeasureRecordText() {
 
   // Publish the CURRENT playlist snapshot. Calls are serialized so a quick
   // add-then-remove cannot land out of order on the relay; each call reads the
-  // latest local playlist when it runs. An empty queue publishes "v2", which
+  // latest local playlist when it runs. An empty queue publishes "v3", which
   // tells the watch to delete everything it downloaded.
   let garminPublishChain = Promise.resolve();
 
@@ -21340,7 +21343,7 @@ function seekMeasureRecordText() {
     const sharedLink = readAppEpisodeLink();
     if (sharedLink) openAppEpisodeLink(sharedLink);
     // Keep the relay's playlist snapshot equal to this phone's playlist on
-    // every app open (including an empty "v2"), so removed or legacy snapshots
+    // every app open (including an empty "v3"), so removed or legacy snapshots
     // can never linger, and the snapshot's ~12h cache stays fresh.
     publishGarminQueue().catch(() => null);
     // Fire-and-forget: the header must never wait on a GPS fix. It paints the

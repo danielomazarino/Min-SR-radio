@@ -161,18 +161,18 @@ test('WS235: the Garmin playlist stores selected episodes, deduplicated and capp
   assert.equal(w.loadGarminQueue().length, 11);
 });
 
-test('WS235: the relay payload carries the selected episode directly (v2, tab-separated)', () => {
+test('WS235: the relay payload carries the selected episode and artwork directly (v3, tab-separated)', () => {
   const w = makeWorld();
   const payload = w.buildGarminRelayPayload([
     w.normalizeGarminQueueItem(SR_EPISODE),
     w.normalizeGarminQueueItem(IT_EPISODE),
   ]);
   assert.equal(payload, [
-    'v2',
-    'sr', '12345', 'Palmemordet', 'P3 Dokumentär', SR_EPISODE.audioUrl, 'mp3',
-    'it', '98765', 'Ambulansen', 'P1 Dokumentär', IT_EPISODE.audioUrl, 'm4a',
+    'v3',
+    'sr', '12345', 'Palmemordet', 'P3 Dokumentär', SR_EPISODE.audioUrl, SR_EPISODE.artwork, 'mp3',
+    'it', '98765', 'Ambulansen', 'P1 Dokumentär', IT_EPISODE.audioUrl, IT_EPISODE.artwork, 'm4a',
   ].join('\t'));
-  assert.equal(w.buildGarminRelayPayload([]), 'v2', 'an empty playlist is still a valid snapshot');
+  assert.equal(w.buildGarminRelayPayload([]), 'v3', 'an empty playlist is still a valid snapshot');
   const dirty = w.buildGarminRelayPayload([{
     ...w.normalizeGarminQueueItem(SR_EPISODE),
     title: 'Line\tbreak\nhere',
@@ -191,15 +191,16 @@ test('WS235: publishing sends the current snapshot and never clears the playlist
   assert.equal(w.requests[0].url, `https://ntfy.envs.net/minradio-garmin-dde01e03342e3d03564d`);
   assert.equal(w.requests[0].opts.method, 'POST');
   assert.equal(w.requests[0].opts.headers['Content-Type'], 'text/plain');
-  assert.match(w.requests[0].opts.body, /^v2\tsr\t12345\tPalmemordet\tP3 Dokumentär\t/);
+  assert.match(w.requests[0].opts.body, /^v3\tsr\t12345\tPalmemordet\tP3 Dokumentär\t/);
   assert.match(w.requests[0].opts.body, /\tit\t98765\tAmbulansen\tP1 Dokumentär\t/);
+  assert.match(w.requests[0].opts.body, /cover\.jpg\tmp3/);
   // The local playlist remains the source of truth; only a deletion removes it.
   assert.equal(w.loadGarminQueue().length, 2);
 
   w.removeGarminQueueItem('sr', 12345);
   w.removeGarminQueueItem('itunes', 98765);
   await w.publishGarminQueue();
-  assert.equal(w.requests[1].opts.body, 'v2', 'an emptied playlist publishes an empty snapshot');
+  assert.equal(w.requests[1].opts.body, 'v3', 'an emptied playlist publishes an empty snapshot');
   assert.equal(w.loadGarminQueue().length, 0);
 
   const failing = makeWorld({ fetchImpl: async () => ({ ok: false, status: 500 }) });

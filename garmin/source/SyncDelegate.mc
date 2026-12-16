@@ -1,21 +1,25 @@
 import Toybox.Communications;
+import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Media;
+import Toybox.WatchUi;
 
 // Mirrors the playlist published by the Min Radio app. The phone sends the
 // SELECTED episodes as direct data (audio URL, title, podcast name, encoding),
 // so this delegate downloads exactly those episodes and deletes episodes no
-// longer in the playlist. An empty "v2" snapshot removes everything.
+// longer in the playlist. An empty "v3" snapshot removes everything.
 class SyncDelegate extends Communications.SyncDelegate {
     private var mQueue as Array;
     private var mIndex as Number;
     private var mFailed as Number;
+    private var mArtworkRef as String or Null;
 
     function initialize() {
         SyncDelegate.initialize();
         mQueue = [];
         mIndex = 0;
         mFailed = 0;
+        mArtworkRef = null;
     }
 
     function isSyncNeeded() as Boolean {
@@ -28,6 +32,7 @@ class SyncDelegate extends Communications.SyncDelegate {
         mQueue = [];
         mIndex = 0;
         mFailed = 0;
+        mArtworkRef = null;
         Communications.notifySyncProgress(0);
         fetchQueue();
     }
@@ -100,17 +105,23 @@ class SyncDelegate extends Communications.SyncDelegate {
         return null;
     }
 
-    // v2 payload: v2 <TAB> kind <TAB> episodeId <TAB> title <TAB> podcastName <TAB> audioUrl <TAB> encoding ...
-    // kind is "sr" or "it"; an empty playlist is just "v2".
+    // v3 payload: v3 <TAB> kind <TAB> episodeId <TAB> title <TAB> podcastName <TAB> audioUrl <TAB> artworkUrl <TAB> encoding ...
+    // kind is "sr" or "it"; artworkUrl "-" means no artwork; an empty playlist is just "v3".
     private function parseQueue(payload as String) as Array or Null {
         var tokens = splitBy(payload, "\t");
-        if (tokens.size() == 0 || !tokens[0].equals("v2")) {
+        if (tokens.size() == 0) {
             return null;
         }
+        var version = tokens[0].toString();
+        var isV3 = version.equals("v3");
+        if (!isV3 && !version.equals("v2")) {
+            return null;
+        }
+        var stride = isV3 ? 7 : 6;
         var out = [] as Array;
         var i = 1;
         while (i < tokens.size()) {
-            if (i + 5 >= tokens.size()) {
+            if (i + stride - 1 >= tokens.size()) {
                 return null;
             }
             var kind = tokens[i].toString();
@@ -126,7 +137,8 @@ class SyncDelegate extends Communications.SyncDelegate {
             var title = tokens[i + 2].toString();
             var programName = tokens[i + 3].toString();
             var audioUrl = tokens[i + 4].toString();
-            var encoding = tokens[i + 5].toString();
+            var artworkUrl = isV3 ? tokens[i + 5].toString() : "-";
+            var encoding = tokens[i + (isV3 ? 6 : 5)].toString();
             if (episodeId.length() == 0 || audioUrl.length() == 0) {
                 return null;
             }
@@ -137,9 +149,10 @@ class SyncDelegate extends Communications.SyncDelegate {
                 "title" => title,
                 "programName" => programName,
                 "audioUrl" => audioUrl,
+                "artworkUrl" => artworkUrl,
                 "encoding" => encoding,
             });
-            i += 6;
+            i += stride;
         }
         return out;
     }
@@ -179,6 +192,7 @@ class SyncDelegate extends Communications.SyncDelegate {
             "episodeId" => entry["episodeId"],
             "title" => entry["title"],
             "programName" => entry["programName"],
+            "artworkUrl" => entry["artworkUrl"],
             "oldRefId" => existing == null ? null : existing["refId"],
         };
         startAudio(entry["audioUrl"].toString(), encoding, pending);
@@ -242,6 +256,33 @@ class SyncDelegate extends Communications.SyncDelegate {
         };
         MinRadioStore.setDownload(ctx["key"].toString(), info);
         MinRadioStore.clearPlaylist();
+        var artUrl = ctx["artworkUrl"];
+        if (artUrl != null && artUrl.toString().length() > 8 && !artUrl.toString().equals("-")) {
+            mArtworkRef = refId.toString();
+            startArtwork(artUrl.toString());
+        } else {
+            advance();
+        }
+    }
+
+    private function startArtwork(url as String) as Void {
+        var options = {
+            :maxWidth => 100,
+            :maxHeight => 100,
+            :dithering => Communications.IMAGE_DITHERING_NONE,
+        };
+        Communications.makeImageRequest(url, null, options, method(:onArtwork));
+    }
+
+    // Public so the indirect callback lookup can find it (private callbacks crash).
+    function onArtwork(responseCode as Number, data as WatchUi.BitmapResource or Graphics.BitmapReference or Null) as Void {
+        if (responseCode == 200 && data != null && mArtworkRef != null) {
+            try {
+                MinRadioStore.setArtwork(mArtworkRef, data);
+            } catch (e) {
+            }
+        }
+        mArtworkRef = null;
         advance();
     }
 
@@ -267,6 +308,10 @@ class SyncDelegate extends Communications.SyncDelegate {
                 if (info instanceof Dictionary && info["refId"] != null) {
                     try {
                         Media.deleteCachedItem(new Media.ContentRef(info["refId"], Media.CONTENT_TYPE_AUDIO));
+                    } catch (e) {
+                    }
+                    try {
+                        MinRadioStore.deleteArtwork(info["refId"]);
                     } catch (e) {
                     }
                 }

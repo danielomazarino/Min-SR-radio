@@ -83,6 +83,23 @@ module MinRadioStore {
         return null;
     }
 
+    // Artwork bitmap for one downloaded episode, keyed by its content ref ID.
+    function artworkKey(refId as Object) as String {
+        return "artwork:" + refId.toString();
+    }
+
+    function setArtwork(refId as Object, artwork as Object) as Void {
+        Application.Storage.setValue(artworkKey(refId), artwork);
+    }
+
+    function getArtwork(refId as Object) as Object or Null {
+        return Application.Storage.getValue(artworkKey(refId));
+    }
+
+    function deleteArtwork(refId as Object) as Void {
+        Application.Storage.deleteValue(artworkKey(refId));
+    }
+
     function setQueueOrder(keys as Array) as Void {
         Application.Storage.setValue(KEY_QUEUE_ORDER, keys);
     }

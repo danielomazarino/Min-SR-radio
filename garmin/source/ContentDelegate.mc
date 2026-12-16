@@ -1,3 +1,4 @@
+import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Media;
 
@@ -33,5 +34,19 @@ class ContentDelegate extends Media.ContentDelegate {
     }
 
     function onSong(contentRefId as Object, songEvent as Media.SongEvent, playbackPosition as Number or Media.PlaybackPosition) as Void {
+        if (songEvent == Media.SONG_EVENT_START) {
+            // Show the episode's cover while it plays (null falls back to the
+            // system's default music-note placeholder).
+            try {
+                var art = MinRadioStore.getArtwork(contentRefId);
+                if (art != null) {
+                    Media.setAlbumArt(art as Graphics.BitmapType);
+                } else {
+                    Media.setAlbumArt(null);
+                }
+            } catch (e) {
+                Media.setAlbumArt(null);
+            }
+        }
     }
 }
