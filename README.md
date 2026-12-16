@@ -1,5 +1,7 @@
 # Min Radio — personlig Sveriges Radio-PWA
 
+[GitHub-repository](https://github.com/danielomazarino/Min-SR-radio) · [Öppna appen](https://danielomazarino.github.io/Min-SR-radio/)
+
 En liten, personlig radiostartskärm byggd på Sveriges Radios öppna data. Installerbar som app på iPhone och Android. **Helt statisk** — ingen server behövs, distribueras på GitHub Pages eller vilken statisk värd som helst.
 
 - **Version:** 1.5.0
@@ -9,6 +11,12 @@ En liten, personlig radiostartskärm byggd på Sveriges Radios öppna data. Inst
 - **Utvecklare:** Danielo Mazarino
 - **Status:** Personlig app, ej affilierad med Sveriges Radio
 - **Språk:** Svenska och engelska (EN/SV-knappen i inställningarna)
+
+## Hemskärmen
+
+![Min Radio — hemskärmen](screenshots/home.png)
+
+*Exempel på hemskärmen med favoritkanaler, favoritpoddar och de senaste nyhetsflasharna.*
 
 ---
 
@@ -196,7 +204,7 @@ Appen exponerar några felsökningshandtag på `window` för riggen (t.ex. `__sr
 
 Appen körs direkt från GitHub Pages — inget nätverk att konfigurera, ingen server som måste köras:
 
-1. Öppna `https://danielomazarino.github.io/Min-SR-radio/` i Safari (iPhone) eller Chrome (Android).
+1. Öppna [Min Radio](https://danielomazarino.github.io/Min-SR-radio/) i Safari (iPhone) eller Chrome (Android).
 2. **iPhone:** Dela-knappen → *Lägg till på hemskärmen* → Lägg till.
    **Android:** Menyn (⋮) → *Lägg till på startskärmen* → Installera.
 3. Appen öppnas helskärm från hemskärmens ikon.
