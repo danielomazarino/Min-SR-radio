@@ -70,7 +70,7 @@ snapshot.
 - `source/Store.mc` — persistent object-store helpers (downloads, queue order,
   selected playback track).
 - `source/Constants.mc` — relay host and queue topic.
-- `resources/` — app name, launcher/provider icon.
+- `resources/` — app name and the Min Radio PWA logo (65×65, the Forerunner 965 launcher-icon size) used as both the launcher icon and the audio-provider icon.
 
 ## Creating a Garmin developer account and installing the SDK Manager
 

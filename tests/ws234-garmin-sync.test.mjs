@@ -46,6 +46,18 @@ test('WS234: the watch app is an audio content provider for the Forerunner 965',
   assert.match(ITERATOR, /extends Media\.ContentIterator/);
 });
 
+test('WS234: the watch app uses the Min Radio PWA logo at the Forerunner 965 icon size', () => {
+  const drawables = read('garmin/resources/drawables/drawables.xml');
+  const logo = fs.readFileSync(path.join(ROOT, 'garmin/resources/drawables/logo.png'));
+  assert.equal(logo.slice(1, 4).toString(), 'PNG');
+  assert.equal(logo.readUInt32BE(16), 65, 'Forerunner 965 launcher icons are 65x65');
+  assert.equal(logo.readUInt32BE(20), 65, 'Forerunner 965 launcher icons are 65x65');
+  assert.match(MANIFEST, /launcherIcon="@Drawables\.LauncherIcon"/);
+  assert.match(drawables, /<bitmap id="LauncherIcon" filename="logo\.png"/);
+  assert.match(drawables, /<bitmap id="Logo" filename="logo\.png"/);
+  assert.match(APP, /Rez\.Drawables\.Logo/);
+});
+
 test('WS234: app and watch share the same relay topic and v2 episode payload', () => {
   const topicApp = /const GARMIN_RELAY_TOPIC = '([^']+)'/.exec(APP_JS)?.[1];
   const baseApp = /const GARMIN_RELAY_BASE = '([^']+)'/.exec(APP_JS)?.[1];
