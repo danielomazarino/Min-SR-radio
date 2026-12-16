@@ -54,7 +54,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'e3500d8';
+  const APP_BUILD = '35ff497';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -12489,6 +12489,23 @@ function seekMeasureRecordText() {
     // The selected clip counts as item 1; at most the configured number of
     // clips total. No wrap: the slice simply ends at the list's end.
     newsAutoplayQueue = list.slice(idx, idx + loadNewsCount());
+    // ---- WS231 (owner, 2026-12-15): "sounds disappears when a new flash
+    // starts to play when the screen is locked".
+    //
+    // The coming clips in the queue have no audioUrl yet, so the first
+    // advance after a natural finish could only start the next clip AFTER
+    // resolveNewsAudio() had made its two network round-trips. By then the
+    // old clip has ended and the audio session has sat idle for that whole
+    // lookup — on a locked iPhone the next clip then advances with no sound.
+    // Resolving the coming clips NOW, while the current one is still playing,
+    // lets advanceNewsSequence() take the already-resolved path and call
+    // playNewsTrack() synchronously inside the `ended` handler, with no
+    // lookup between the two clips. A miss (SR's search index lag) leaves
+    // audioUrl unset, so the existing async fallback in advanceNewsSequence
+    // still handles it unchanged.
+    for (const next of newsAutoplayQueue.slice(1)) {
+      if (!next.audioUrl) resolveNewsAudio(next);
+    }
   }
 
   // Advance on a NORMAL finish only. Returns true when the next clip was
@@ -13738,6 +13755,9 @@ function seekMeasureRecordText() {
   // and use. The internal fixes (artwork timing, seek maths, the sheet close)
   // are not "features" to the person holding the phone, and listing them would
   // make the card longer without telling them anything they can act on.
+  // Owner, 2026-12-16: the GitHub repository link shown at the top of the
+  // What's-new card. Its visible text is a name, never the bare URL.
+  const GITHUB_REPO_URL = 'https://github.com/danielomazarino/Min-SR-radio';
   const WHATS_NEW = [
     {
       month: 'December 2026',
@@ -13792,6 +13812,17 @@ function seekMeasureRecordText() {
       title: 'Det här är nytt',
       subtitle: tr('Oktober – december 2026'),
       buildBody: (body) => {
+        // The repository hyperlink sits directly under the card header, so it
+        // is the first thing read and can be reached without scrolling. Same
+        // external-open path as the other card links.
+        body.appendChild(el('a', {
+          class: 'reader-source whats-new-repo',
+          href: GITHUB_REPO_URL,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          text: 'GitHub-repository',
+          onclick: (e) => { e.preventDefault(); openExternalLink(GITHUB_REPO_URL); },
+        }));
         const list = el('div', { class: 'card-list whats-new-list' });
         for (const group of WHATS_NEW) {
           const box = el('div', { class: 'whats-new-group' });
