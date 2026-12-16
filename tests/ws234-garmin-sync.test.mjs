@@ -148,6 +148,7 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
   assert.match(SYNC, /mFailed\+\+;\s*advance\(\);/);
   assert.match(SYNC, /Some episodes could not be downloaded/);
   assert.match(SYNC, /Communications\.makeImageRequest\(/);
+  assert.match(SYNC, /MinRadioStore\.getArtwork\(existing\["refId"\]\) == null/);
   assert.match(SYNC, /MinRadioStore\.deleteArtwork\(info\["refId"\]\)/);
   assert.match(CONTENT, /Media\.setAlbumArt\(art as Graphics\.BitmapType\)/);
   assert.match(PLAYBACK, /Press START to sync/);

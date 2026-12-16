@@ -180,7 +180,18 @@ class SyncDelegate extends Communications.SyncDelegate {
         var existing = MinRadioStore.getDownload(key);
         if (existing != null && existing["episodeId"] != null
                 && existing["episodeId"].toString().equals(entry["episodeId"].toString())) {
-            advance();
+            // Episode audio is already cached; still fetch its cover if the
+            // previous sync did not have artwork URLs yet.
+            var existingArtUrl = entry["artworkUrl"];
+            if (existingArtUrl != null && existingArtUrl.toString().length() > 8
+                    && !existingArtUrl.toString().equals("-")
+                    && existing["refId"] != null
+                    && MinRadioStore.getArtwork(existing["refId"]) == null) {
+                mArtworkRef = existing["refId"].toString();
+                startArtwork(existingArtUrl.toString());
+            } else {
+                advance();
+            }
             return;
         }
         var encoding = Media.ENCODING_MP3;
