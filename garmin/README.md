@@ -48,7 +48,9 @@ account and no Min Radio server are involved.
      removes everything when the snapshot is an empty `v2`.
 5. The watch keeps the playlist order in `queueOrder`; in the playback
    configuration view you can choose a downloaded episode (or **Play all**).
-   The media player plays it with play/pause, ±15 s and next/previous.
+   Choosing any episode starts the whole downloaded playlist from that episode,
+   so next/previous skip between all downloaded episodes. The media player
+   plays with play/pause, ±30 s and next/previous.
 
 The Min Radio app publishes the current playlist on app open and on every
 change, but **Garmin decides when the watch syncs** (the web page cannot wake

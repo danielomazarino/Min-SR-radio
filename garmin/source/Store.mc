@@ -51,6 +51,30 @@ module MinRadioStore {
         return null;
     }
 
+    // All downloaded refIds in playlist order (falls back to download order).
+    function getQueueRefIds() as Array {
+        var out = [] as Array;
+        var keys = getQueueOrder();
+        if (keys != null) {
+            for (var i = 0; i < keys.size(); i++) {
+                var info = getDownload(keys[i].toString());
+                if (info != null && info["refId"] != null) {
+                    out.add(info["refId"]);
+                }
+            }
+        } else {
+            var downloads = getDownloads();
+            var dkeys = downloads.keys();
+            for (var i = 0; i < dkeys.size(); i++) {
+                var info = downloads[dkeys[i]];
+                if (info instanceof Dictionary && info["refId"] != null) {
+                    out.add(info["refId"]);
+                }
+            }
+        }
+        return out;
+    }
+
     function getQueueOrder() as Array or Null {
         var v = Application.Storage.getValue(KEY_QUEUE_ORDER);
         if (v instanceof Array) {

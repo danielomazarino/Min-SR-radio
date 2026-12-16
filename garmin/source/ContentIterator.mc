@@ -18,23 +18,9 @@ class ContentIterator extends Media.ContentIterator {
                 mPlaylist.add(playlist[i]);
             }
         } else {
-            var keys = MinRadioStore.getQueueOrder();
-            if (keys != null) {
-                for (var i = 0; i < keys.size(); i++) {
-                    var info = MinRadioStore.getDownload(keys[i].toString());
-                    if (info != null && info["refId"] != null) {
-                        mPlaylist.add(info["refId"]);
-                    }
-                }
-            } else {
-                var downloads = MinRadioStore.getDownloads();
-                var dkeys = downloads.keys();
-                for (var i = 0; i < dkeys.size(); i++) {
-                    var info = downloads[dkeys[i]];
-                    if (info instanceof Dictionary && info["refId"] != null) {
-                        mPlaylist.add(info["refId"]);
-                    }
-                }
+            var refs = MinRadioStore.getQueueRefIds();
+            for (var i = 0; i < refs.size(); i++) {
+                mPlaylist.add(refs[i]);
             }
         }
     }
@@ -110,7 +96,7 @@ class ContentIterator extends Media.ContentIterator {
         ];
         profile.playbackNotificationThreshold = 1;
         profile.requirePlaybackNotification = false;
-        profile.skipPreviousThreshold = null;
+        profile.skipPreviousThreshold = 4;
         return profile;
     }
 }

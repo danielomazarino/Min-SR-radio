@@ -13,6 +13,13 @@ class ContentDelegate extends Media.ContentDelegate {
         return mIterator;
     }
 
+    // The system calls this when the playback playlist changes; build a fresh
+    // iterator so old indexes/playlists cannot go stale.
+    function resetContentIterator() as Media.ContentIterator or Null {
+        mIterator = new ContentIterator();
+        return mIterator;
+    }
+
     function onAdAction(adContext as Object) as Void {
     }
 

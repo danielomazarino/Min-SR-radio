@@ -134,8 +134,12 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
   assert.match(STORE, /function getQueueOrder\(\)/);
   assert.match(STORE, /function setQueueOrder\(keys as Array\)/);
   assert.doesNotMatch(STORE, /syncSpec|getSyncIds/);
-  assert.match(ITERATOR, /MinRadioStore\.getQueueOrder\(\)/);
-  assert.match(ITERATOR, /MinRadioStore\.getDownload\(keys\[i\]\.toString\(\)\)/);
+  assert.match(ITERATOR, /MinRadioStore\.getQueueRefIds\(\)/);
+  assert.match(CONTENT, /function resetContentIterator\(\)/);
+  assert.match(CONTENT, /mIterator = new ContentIterator\(\)/);
+  assert.match(PLAYBACK, /MinRadioStore\.getQueueRefIds\(\)/);
+  assert.match(PLAYBACK, /refs\[\(selected \+ i\) % refs\.size\(\)\]/);
+  assert.match(ITERATOR, /profile\.skipPreviousThreshold = 4/);
   // A failed download is counted and does not stop the rest of the sync.
   assert.match(SYNC, /mFailed\+\+;\s*advance\(\);/);
   assert.match(SYNC, /Some episodes could not be downloaded/);

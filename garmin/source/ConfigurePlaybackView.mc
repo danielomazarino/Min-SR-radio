@@ -99,8 +99,24 @@ class ConfigurePlaybackDelegate extends WatchUi.Menu2InputDelegate {
         if (id.equals("all")) {
             MinRadioStore.clearPlaylist();
         } else {
+            // Start the WHOLE downloaded playlist at the chosen episode so
+            // next/previous can skip between all downloaded podcasts.
+            var refs = MinRadioStore.getQueueRefIds();
+            var selected = -1;
+            for (var i = 0; i < refs.size(); i++) {
+                if (refs[i].toString().equals(id.toString())) {
+                    selected = i;
+                    break;
+                }
+            }
             var list = [] as Array;
-            list.add(id);
+            if (selected >= 0) {
+                for (var i = 0; i < refs.size(); i++) {
+                    list.add(refs[(selected + i) % refs.size()]);
+                }
+            } else {
+                list.add(id);
+            }
             MinRadioStore.setPlaylist(list);
         }
         Media.startPlayback(null);
