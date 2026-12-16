@@ -169,6 +169,7 @@ export const COPY_EN = {
   'Framåt 15 sekunder': 'Forward 15 seconds',
   'Föregående flash': 'Previous flash',
   'Försök igen': 'Try again',
+  'GitHub-repository': 'GitHub repository',
   'Hämtar avsnitt…': 'Fetching episodes…',
   'Hämtar senaste avsnittet…': 'Fetching the latest episode…',
   'Hämtar tablå…': 'Fetching the schedule…',

@@ -23,6 +23,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { COPY_EN } from '../src/i18n.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_JS = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
@@ -191,4 +192,27 @@ test('the features card is a child card with a back arrow, grouped by month', ()
   assert.ok(topOfPage.includes("class: 'whats-new-link'"), 'so must the link');
   assert.ok(topOfPage.indexOf("class: 'about-para'") < topOfPage.indexOf("class: 'whats-new-link'"),
     'the introduction comes before the link, as the owner asked');
+});
+
+test("the What's-new card carries the GitHub repository hyperlink, labelled by name", () => {
+  // OWNER, 2026-12-16: the GitHub repository hyperlink belongs in the
+  // "Det här är nytt" card — visible text is a name, not the bare URL, and the
+  // tap opens externally through the app's one helper.
+  const card = grab('openWhatsNewCard');
+  const app = stripComments(APP_JS);
+  assert.match(app,
+    /const GITHUB_REPO_URL = 'https:\/\/github\.com\/danielomazarino\/Min-SR-radio';/,
+    'the repository URL must be defined once');
+  assert.match(card, /buildBody: \(body\) => \{[\s\S]*?body\.appendChild\(el\('a'/,
+    'the link must be appended by buildBody or it never renders');
+  assert.match(card, /href: GITHUB_REPO_URL/, 'the card must point at the repository');
+  assert.match(card, /text: 'GitHub-repository'/,
+    'the visible text is a name, not the URL');
+  assert.ok(!/text: 'https?:\/\//.test(card),
+    'the raw URL must never be the visible link text');
+  assert.match(card,
+    /onclick: \(e\) => \{ e\.preventDefault\(\); openExternalLink\(GITHUB_REPO_URL\); \}/,
+    'the tap must open externally through the app helper');
+  assert.equal(COPY_EN['GitHub-repository'], 'GitHub repository',
+    'the link text needs its English entry too');
 });
