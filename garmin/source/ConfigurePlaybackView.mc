@@ -20,7 +20,7 @@ class ConfigurePlaybackView extends WatchUi.View {
         if (!mMenuShown) {
             var downloads = MinRadioStore.getDownloads();
             if (downloads.size() == 0) {
-                mMessage = "No episodes yet\nChoose podcasts on your phone\nand sync from the watch";
+                mMessage = "No episodes yet\nChoose episodes on your phone\nand sync from the watch";
             } else {
                 var menu = new WatchUi.Menu2({:title => "Min Radio"});
                 var keys = downloads.keys();

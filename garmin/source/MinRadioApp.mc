@@ -5,8 +5,8 @@ import Toybox.Media;
 import Toybox.WatchUi;
 
 // Audio Content Provider app: Min Radio shows up as a music source on the
-// Forerunner 965 and downloads the latest episode of the podcasts queued in
-// the Min Radio app (published to the relay topic in Constants.mc).
+// Forerunner 965 and mirrors the episode playlist built in the Min Radio app
+// (published to the relay topic in Constants.mc).
 class MinRadioApp extends Application.AudioContentProviderApp {
     function initialize() {
         AudioContentProviderApp.initialize();

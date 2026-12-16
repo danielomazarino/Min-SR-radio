@@ -2,44 +2,58 @@
 
 A small Connect IQ **audio content provider** app, in the same family as the
 PlayRun watch app: it appears in the watch's **Media Player as a music source**
-and downloads the latest episode of the podcasts in your Min Radio **Garmin
-queue**. No Min Radio account and no Min Radio server are involved.
+and mirrors the **episode playlist** built in the Min Radio app. No Min Radio
+account and no Min Radio server are involved.
 
 ## How it works
 
-1. In the Min Radio app, the Garmin watch icon on a podcast card (SR or
-   external) adds the podcast to a persistent **Garmin-kö** (localStorage,
-   up to 12 podcasts). The queue card can also add podcasts by searching all
-   SR podcasts + iTunes podcasts, and rows are removed by swiping left (or
-   with the trash button).
-2. **Skicka till klockan** in the queue card resolves each external podcast's
-   latest episode, then publishes the queue as **one tab-separated line** to a
-   random ntfy.sh topic (no account). On success the local queue is cleared.
-   Payload format (version `v1`):
+1. In the Min Radio app, every podcast episode row (SR and external iTunes) has
+   a Garmin watch icon beside the bookmark and info icons; the episode info
+   card carries the same icon. Tapping it adds **that selected episode** to the
+   persistent **Garmin-kö** playlist (localStorage, up to 12 episodes) and
+   opens the playlist card.
+2. The playlist card searches all SR podcasts and external iTunes podcasts.
+   Tapping a result opens that podcast's episode list so you can choose an
+   episode. Rows are removed by swiping left or with the trash button, with an
+   undo.
+3. Every addition and deletion saves the playlist and **immediately publishes
+   the whole playlist as one tab-separated snapshot line (`v2`)** to a random
+   ntfy.sh topic (no account). The playlist is never cleared by a send: it is
+   the source of truth. **Skicka till klockan** re-publishes the current
+   snapshot; opening the app also publishes the current snapshot (including an
+   empty `v2`), so a removed or old snapshot does not linger on the relay.
+   Payload format:
 
    ```
-   v1 <TAB> sr <TAB> <programId> <TAB> ... <TAB> it <TAB> itunes:<id> <TAB> <episodeId> <TAB> <title> <TAB> <programName> <TAB> <audioUrl> <TAB> <mp3|m4a>
+   v2 <TAB> <kind> <TAB> <episodeId> <TAB> <title> <TAB> <podcastName> <TAB> <audioUrl> <TAB> <mp3|m4a> ...
    ```
 
-   Only public podcast IDs, titles and audio URLs are sent. The topic is
-   random and the same string lives in `app.js` (`GARMIN_RELAY_TOPIC`) and
-   `source/Constants.mc` (`QUEUE_TOPIC`).
-3. On the watch, open **Media Player → Min Radio**. The sync configuration
-   view says "Queue from the Min Radio app — Press Back to sync". `SyncDelegate`
-   fetches `https://ntfy.sh/<topic>/raw?poll=1&since=all` as `text/plain`,
-   takes the latest line, and downloads the latest episode of each entry:
-   - **SR** entries: `https://api.sr.se/api/v2/episodes/index?programid=<id>&size=1&format=json`;
-   - **external** entries: the direct audio URL + title/programme sent by the
-     phone (the watch cannot accept Apple's `text/javascript` JSON as `application/json`).
-4. Downloads use Garmin's audio content response type (`mediaEncoding` MP3 or
-   M4A), set title/artist metadata, keep the latest episode per podcast and
-   remove episodes for podcasts no longer in the queue.
-5. In the playback configuration view, choose a downloaded episode (or **Play
-   all**); the media player plays it with play/pause, ±15 s and next/previous.
+   `<kind>` is `sr` or `it` (external iTunes). Every selected episode carries
+   its own direct audio URL, so the watch never looks up "the latest episode"
+   of a show. An empty playlist is just `v2`. Only public episode IDs, titles,
+   podcast names and audio URLs are sent. The topic is random and the same
+   string lives in `app.js` (`GARMIN_RELAY_TOPIC`) and `source/Constants.mc`
+   (`QUEUE_TOPIC`).
+4. On the watch, open **Media Player → Min Radio**. The sync configuration
+   view says "Playlist from the Min Radio app — Press Back to sync".
+   `SyncDelegate` fetches `https://ntfy.sh/<topic>/raw?poll=1&since=all` as
+   `text/plain`, takes the latest line and mirrors the playlist:
+   - downloads each selected episode directly from its `audioUrl` using
+     Garmin's audio content response type (`mediaEncoding` MP3 or M4A);
+   - sets title/artist metadata;
+   - skips an episode that is already downloaded;
+   - deletes cached episodes whose keys are no longer in the playlist, and
+     removes everything when the snapshot is an empty `v2`.
+5. The watch keeps the playlist order in `queueOrder`; in the playback
+   configuration view you can choose a downloaded episode (or **Play all**).
+   The media player plays it with play/pause, ±15 s and next/previous.
 
-ntfy.sh caches messages for about 12 hours, so start the watch sync the same
-day you press Skicka till klockan. If the watch syncs when no message is
-cached, it reports "No queue sent from Min Radio".
+The Min Radio app publishes the current playlist on app open and on every
+change, but **Garmin decides when the watch syncs** (the web page cannot wake
+the watch remotely). Open Media Player → Min Radio on the watch and sync to
+pull the latest playlist. ntfy.sh caches the latest messages for about 12
+hours; opening the Min Radio app or pressing Skicka till klockan refreshes the
+snapshot.
 
 ## Files
 
@@ -47,13 +61,15 @@ cached, it reports "No queue sent from Min Radio".
   `Communications`.
 - `monkey.jungle` — Connect IQ project file.
 - `source/MinRadioApp.mc` — app entry and delegates.
-- `source/SyncDelegate.mc` — reads the relay queue and downloads episodes.
+- `source/SyncDelegate.mc` — reads the relay playlist and mirrors episode
+  downloads.
 - `source/ContentDelegate.mc`, `source/ContentIterator.mc` — serve downloaded
-  episodes to the watch media player.
+  episodes to the watch media player in playlist order.
 - `source/ConfigureSyncView.mc` — sync configuration screen.
 - `source/ConfigurePlaybackView.mc` — choose an episode to play.
-- `source/Store.mc` — persistent object-store helpers (downloads, playlist).
-- `source/Constants.mc` — relay host, queue topic and SR episodes API.
+- `source/Store.mc` — persistent object-store helpers (downloads, queue order,
+  selected playback track).
+- `source/Constants.mc` — relay host and queue topic.
 - `resources/` — app name, launcher/provider icon.
 
 ## Creating a Garmin developer account and installing the SDK Manager
@@ -102,10 +118,8 @@ cached, it reports "No queue sent from Min Radio".
 
 - **Live radio** — Connect IQ's audio content provider model is download-then-
   play; SR live channels are not part of this app.
-- **Multiple episodes per podcast** — each sync keeps the latest episode per
-  queued podcast.
 - **Album artwork** from the podcast feed is not set on the watch player yet
-  (title and programme name are).
+  (title and podcast name are).
 - **Not run on a physical Forerunner 965 yet** — the code compiles for the
   device profile; the real watch sync (relay fetch + Wi-Fi/Bluetooth download)
   must be checked on the owner's watch after installing a build.

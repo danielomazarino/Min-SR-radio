@@ -18,11 +18,20 @@ class ContentIterator extends Media.ContentIterator {
                 mPlaylist.add(playlist[i]);
             }
         } else {
-            var ids = MinRadioStore.getSyncIds();
-            if (ids != null) {
-                for (var i = 0; i < ids.size(); i++) {
-                    var info = MinRadioStore.getDownload(ids[i]);
+            var keys = MinRadioStore.getQueueOrder();
+            if (keys != null) {
+                for (var i = 0; i < keys.size(); i++) {
+                    var info = MinRadioStore.getDownload(keys[i].toString());
                     if (info != null && info["refId"] != null) {
+                        mPlaylist.add(info["refId"]);
+                    }
+                }
+            } else {
+                var downloads = MinRadioStore.getDownloads();
+                var dkeys = downloads.keys();
+                for (var i = 0; i < dkeys.size(); i++) {
+                    var info = downloads[dkeys[i]];
+                    if (info instanceof Dictionary && info["refId"] != null) {
                         mPlaylist.add(info["refId"]);
                     }
                 }

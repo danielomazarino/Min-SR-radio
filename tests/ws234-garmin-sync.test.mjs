@@ -1,11 +1,11 @@
 /**
- * WS234 — Garmin sync for the Forerunner 965 (queue relay).
+ * WS234 — Garmin sync for the Forerunner 965 (episode playlist relay).
  *
  * What the owner gets: a Connect IQ audio-content-provider app under garmin/.
- * The Min Radio app stores a persistent Garmin queue and publishes it as one
- * tab-separated line to a random ntfy.sh topic; the watch's SyncDelegate
- * reads the latest line from the same topic and downloads the latest episode
- * of every entry (SR API for SR entries, a direct URL for external podcasts).
+ * The Min Radio app publishes its current episode playlist as one tab-separated
+ * snapshot line to a random ntfy.sh topic; the watch's SyncDelegate reads the
+ * latest line and mirrors the playlist directly (downloads each selected
+ * episode's audio URL, deletes episodes removed from the playlist).
  *
  * These source-shape checks guard the contract between app.js and the watch
  * sources. The app UI is exercised in the browser rig.
@@ -26,9 +26,10 @@ const MANIFEST = read('garmin/manifest.xml');
 const CONSTANTS = read('garmin/source/Constants.mc');
 const APP = read('garmin/source/MinRadioApp.mc');
 const SYNC = read('garmin/source/SyncDelegate.mc');
+const STORE = read('garmin/source/Store.mc');
+const ITERATOR = read('garmin/source/ContentIterator.mc');
 const SYNC_VIEW = read('garmin/source/ConfigureSyncView.mc');
 const CONTENT = read('garmin/source/ContentDelegate.mc');
-const ITERATOR = read('garmin/source/ContentIterator.mc');
 
 test('WS234: the watch app is an audio content provider for the Forerunner 965', () => {
   assert.match(MANIFEST, /type="audio-content-provider-app"/);
@@ -45,7 +46,7 @@ test('WS234: the watch app is an audio content provider for the Forerunner 965',
   assert.match(ITERATOR, /extends Media\.ContentIterator/);
 });
 
-test('WS234: app and watch share the same relay topic and endpoint', () => {
+test('WS234: app and watch share the same relay topic and v2 episode payload', () => {
   const topicApp = /const GARMIN_RELAY_TOPIC = '([^']+)'/.exec(APP_JS)?.[1];
   const baseApp = /const GARMIN_RELAY_BASE = '([^']+)'/.exec(APP_JS)?.[1];
   const topicWatch = /const QUEUE_TOPIC = "([^"]+)"/.exec(CONSTANTS)?.[1];
@@ -54,19 +55,25 @@ test('WS234: app and watch share the same relay topic and endpoint', () => {
   assert.equal(baseApp, baseWatch, 'both sides use the same relay host');
   assert.match(topicApp, /^minradio-garmin-[a-f0-9]{16,}$/);
   assert.equal(baseApp, 'https://ntfy.sh');
-  // App publishes the v1 tab-separated line; watch reads /raw and splits on tab.
-  assert.match(APP_JS, /const tokens = \['v1'\]/);
+  // App publishes the v2 tab-separated snapshot; watch reads /raw and parses v2.
+  assert.match(APP_JS, /const tokens = \['v2'\]/);
   assert.match(APP_JS, /tokens\.join\('\\t'\)/);
+  assert.match(APP_JS, /tokens\.push\(item\.provider === 'itunes' \? 'it' : 'sr'\)/);
+  assert.match(APP_JS, /tokens\.push\(garminRelayField\(item\.episodeId, 40\)\)/);
+  assert.match(APP_JS, /tokens\.push\(garminRelayField\(item\.audioUrl, 900\)\)/);
   assert.match(SYNC, /MinRadioConst\.RELAY_BASE \+ "\/" \+ MinRadioConst\.QUEUE_TOPIC \+ "\/raw"/);
   assert.match(SYNC, /splitBy\(payload, "\\t"\)/);
   assert.match(SYNC, /"poll" => 1, "since" => "all"/);
+  assert.match(SYNC, /\.equals\("v2"\)/);
+  assert.match(SYNC, /"provider" => provider/);
+  assert.match(SYNC, /"key" => provider \+ ":" \+ episodeId/);
+  assert.match(SYNC, /"audioUrl" => audioUrl/);
+  assert.match(SYNC, /i \+= 6/);
 });
 
-test('WS234: the watch reads the queue and downloads from Sveriges Radio without an account', () => {
+test('WS234: the watch downloads the selected episode directly, not the latest of a show', () => {
   assert.match(SYNC, /HTTP_RESPONSE_CONTENT_TYPE_TEXT_PLAIN/);
-  assert.match(SYNC, /MinRadioConst\.EPISODES_API/);
-  assert.match(SYNC, /"programid" => programId/);
-  assert.match(SYNC, /HTTP_RESPONSE_CONTENT_TYPE_JSON/);
+  assert.match(SYNC, /startAudio\(entry\["audioUrl"\]\.toString\(\), encoding, pending\)/);
   assert.match(SYNC, /HTTP_RESPONSE_CONTENT_TYPE_AUDIO/);
   assert.match(SYNC, /:mediaEncoding => encoding/);
   assert.match(SYNC, /Media\.ENCODING_MP3/);
@@ -74,9 +81,33 @@ test('WS234: the watch reads the queue and downloads from Sveriges Radio without
   assert.match(SYNC, /Communications\.notifySyncProgress\(/);
   assert.match(SYNC, /Communications\.notifySyncComplete\(/);
   assert.match(SYNC, /contentRef\.getId\(\)/);
-  assert.match(SYNC, /"provider" => "itunes"/);
+  assert.match(SYNC, /MinRadioStore\.setDownload\(ctx\["key"\]\.toString\(\), info\)/);
+  // No "latest episode" resolution remains on the watch.
+  assert.doesNotMatch(SYNC, /EPISODES_API/);
+  assert.doesNotMatch(SYNC, /programid/);
+  assert.doesNotMatch(SYNC, /onEpisodes/);
   // No login/account/token path on the watch or in the sync config view.
   assert.ok(!/registerForOAuthMessages|makeOAuthRequest|onOAuthMessage/.test(APP + SYNC_VIEW + SYNC),
     'the watch must not depend on an account or Garmin web login');
   assert.ok(!/password|Authorization|Bearer|login/i.test(SYNC));
+});
+
+test('WS234: the watch mirrors deletions and plays the playlist in queue order', () => {
+  // Empty v2 snapshot is valid and removes all downloads.
+  assert.match(SYNC, /if \(mQueue\.size\(\) == 0\) \{\s*cleanup\(\);/);
+  // Cleanup deletes cached episodes whose key is no longer in the playlist.
+  assert.match(SYNC, /if \(active\.indexOf\(key\) == -1\)/);
+  assert.match(SYNC, /Media\.deleteCachedItem\(new Media\.ContentRef\(info\["refId"\], Media\.CONTENT_TYPE_AUDIO\)\)/);
+  assert.match(SYNC, /downloads\.remove\(keys\[i\]\)/);
+  assert.match(SYNC, /MinRadioStore\.setQueueOrder\(active\)/);
+  // Store and iterator use episode keys/order.
+  assert.match(STORE, /const KEY_QUEUE_ORDER = "queueOrder"/);
+  assert.match(STORE, /function getQueueOrder\(\)/);
+  assert.match(STORE, /function setQueueOrder\(keys as Array\)/);
+  assert.doesNotMatch(STORE, /syncSpec|getSyncIds/);
+  assert.match(ITERATOR, /MinRadioStore\.getQueueOrder\(\)/);
+  assert.match(ITERATOR, /MinRadioStore\.getDownload\(keys\[i\]\.toString\(\)\)/);
+  // A failed download is counted and does not stop the rest of the sync.
+  assert.match(SYNC, /mFailed\+\+;\s*advance\(\);/);
+  assert.match(SYNC, /Some episodes could not be downloaded/);
 });

@@ -1,15 +1,14 @@
 /**
- * WS235 — the Garmin queue in the Min Radio app.
+ * WS235 — the Garmin edition playlist in the Min Radio app.
  *
- * OWNER: "i need all podcasts we have in the app searchable, and a garmin
- * watch icon on the cards for podcasts ... pressing on the watch icon should
- * open a card with the playlist queue pods and include the Skicka till klockan
- * button ... the queue should be growing and be cached until the user sends to
- * the watch ... remove ... simple by swiping preferably."
+ * OWNER: selected EPISODES go into the Garmin playlist (never "the latest
+ * episode of a show"), and the playlist is what syncs with the watch at all
+ * times: every addition and deletion is published as the current playlist
+ * snapshot to the relay, and the watch mirrors it on sync.
  *
- * Source-shape checks for the app side: persistent queue, watch icon on both
- * podcast cards, the queue card with search + send + swipe removal, and the
- * payload encoder. The UI itself is driven in the browser rig.
+ * The persistence/payload/publish functions are extracted and driven with a
+ * stubbed localStorage + fetch; the UI wiring is checked on the real card
+ * builders and builders' behaviour.
  */
 
 import { test } from 'node:test';
@@ -19,70 +18,256 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const APP = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const APP_RAW = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const APP = APP_RAW.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 const STYLES = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
 
-test('WS235: the Garmin queue is persisted in localStorage, capped and deduplicated', () => {
-  assert.match(APP, /const GARMIN_QUEUE_KEY = 'minradio\.garmin\.queue\.v1'/);
-  assert.match(APP, /const GARMIN_QUEUE_MAX = 12/);
-  assert.match(APP, /function loadGarminQueue\(\)/);
-  assert.match(APP, /function saveGarminQueue\(list\)/);
-  assert.match(APP, /localStorage\.setItem\(GARMIN_QUEUE_KEY/);
-  assert.match(APP, /localStorage\.getItem\(GARMIN_QUEUE_KEY\)/);
-  // Duplicate guard by provider+id, and the cap refuses a 13th.
-  assert.match(APP, /function garminQueueHas\(provider, id\)/);
-  assert.match(APP, /if \(list\.length >= GARMIN_QUEUE_MAX\) return false;/);
+function grab(name, src = APP) {
+  const start = src.indexOf(`function ${name}(`);
+  const asyncStart = src.indexOf(`async function ${name}(`);
+  const from = asyncStart !== -1 && (start === -1 || asyncStart < start) ? asyncStart : start;
+  assert.notEqual(from, -1, `${name} must exist in app.js`);
+  let i = src.indexOf('(', from);
+  let p = 0;
+  for (; i < src.length; i++) {
+    if (src[i] === '(') p++;
+    else if (src[i] === ')') { p--; if (p === 0) { i++; break; } }
+  }
+  while (i < src.length && src[i] !== '{') i++;
+  let d = 0, end = i;
+  for (; i < src.length; i++) {
+    if (src[i] === '{') d++;
+    else if (src[i] === '}') { d--; if (d === 0) { end = i; break; } }
+  }
+  return src.slice(from, end + 1);
+}
+
+const APP_CONST = {
+  GARMIN_QUEUE_KEY: /const GARMIN_QUEUE_KEY = '([^']+)'/.exec(APP_RAW)?.[1],
+  GARMIN_QUEUE_MAX: Number(/const GARMIN_QUEUE_MAX = (\d+)/.exec(APP_RAW)?.[1]),
+  GARMIN_RELAY_BASE: /const GARMIN_RELAY_BASE = '([^']+)'/.exec(APP_RAW)?.[1],
+  GARMIN_RELAY_TOPIC: /const GARMIN_RELAY_TOPIC = '([^']+)'/.exec(APP_RAW)?.[1],
+};
+
+function makeStorage() {
+  const map = new Map();
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => { map.set(k, String(v)); },
+    removeItem: (k) => { map.delete(k); },
+    _map: map,
+  };
+}
+
+function makeWorld({ fetchImpl } = {}) {
+  const requests = [];
+  const toasts = [];
+  const storage = makeStorage();
+  const fetch = fetchImpl || (async (url, opts = {}) => {
+    requests.push({ url, opts });
+    return { ok: true, status: 200 };
+  });
+  const factory = new Function('deps', `
+    const { localStorage, fetch, showToast } = deps;
+    const GARMIN_QUEUE_KEY = ${JSON.stringify(APP_CONST.GARMIN_QUEUE_KEY)};
+    const GARMIN_QUEUE_MAX = ${APP_CONST.GARMIN_QUEUE_MAX};
+    const GARMIN_RELAY_BASE = ${JSON.stringify(APP_CONST.GARMIN_RELAY_BASE)};
+    const GARMIN_RELAY_TOPIC = ${JSON.stringify(APP_CONST.GARMIN_RELAY_TOPIC)};
+    const safeStr = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+    const garminButtonPaints = new Set();
+    let garminPublishChain = Promise.resolve();
+    ${grab('notifyGarminButtons')}
+    ${grab('garminQueueKey')}
+    ${grab('normalizeGarminQueueItem')}
+    ${grab('loadGarminQueue')}
+    ${grab('saveGarminQueue')}
+    ${grab('garminQueueHas')}
+    ${grab('addGarminQueueItem')}
+    ${grab('removeGarminQueueItem')}
+    ${grab('garminRelayField')}
+    ${grab('garminAudioEncoding')}
+    ${grab('buildGarminRelayPayload')}
+    ${grab('publishGarminQueue')}
+    return {
+      notifyGarminButtons, garminQueueKey, normalizeGarminQueueItem,
+      loadGarminQueue, saveGarminQueue, garminQueueHas,
+      addGarminQueueItem, removeGarminQueueItem,
+      garminRelayField, garminAudioEncoding, buildGarminRelayPayload,
+      publishGarminQueue,
+    };
+  `);
+  return {
+    requests,
+    toasts,
+    storage,
+    ...factory({ localStorage: storage, fetch, showToast: (m) => toasts.push(m) }),
+  };
+}
+
+const SR_EPISODE = {
+  provider: 'sr',
+  episodeId: 12345,
+  podcastId: 2519,
+  title: 'Palmemordet',
+  podcastName: 'P3 Dokumentär',
+  audioUrl: 'https://static-cdn.sr.se/podradio/palmemordet.mp3',
+  duration: 1800,
+  publishDateUtc: Date.parse('2026-12-10T00:00:00Z'),
+  artwork: 'https://static-cdn.sr.se/cover.jpg',
+};
+const IT_EPISODE = {
+  provider: 'itunes',
+  episodeId: 98765,
+  podcastId: 302534426,
+  title: 'Ambulansen',
+  podcastName: 'P1 Dokumentär',
+  audioUrl: 'https://media.example.test/ambulansen.m4a?token=1',
+  duration: 2400,
+  publishDateUtc: Date.parse('2026-12-09T00:00:00Z'),
+  artwork: 'https://media.example.test/cover.jpg',
+};
+
+test('WS235: the Garmin playlist stores selected episodes, deduplicated and capped', () => {
+  assert.equal(APP_CONST.GARMIN_QUEUE_KEY, 'minradio.garmin.queue.v2');
+  assert.equal(APP_CONST.GARMIN_QUEUE_MAX, 12);
+  const w = makeWorld();
+  assert.equal(w.addGarminQueueItem(SR_EPISODE), true);
+  assert.equal(w.addGarminQueueItem(SR_EPISODE), true, 'duplicate is a no-op, not a failure');
+  assert.equal(w.addGarminQueueItem(IT_EPISODE), true);
+  assert.equal(w.loadGarminQueue().length, 2);
+  const stored = JSON.parse(w.storage.getItem(APP_CONST.GARMIN_QUEUE_KEY));
+  assert.equal(stored.length, 2);
+  assert.equal(stored[0].episodeId, 12345);
+  assert.equal(stored[0].audioUrl, SR_EPISODE.audioUrl);
+  assert.equal(stored[0].title, 'Palmemordet');
+  assert.equal(stored[0].podcastName, 'P3 Dokumentär');
+  assert.equal(stored[1].provider, 'itunes');
+  // A missing audio URL or title cannot be queued: the watch downloads the
+  // selected episode directly, so an incomplete item would be a dead row.
+  assert.equal(w.addGarminQueueItem({ ...SR_EPISODE, episodeId: 2, audioUrl: '' }), false);
+  assert.equal(w.addGarminQueueItem({ ...SR_EPISODE, episodeId: 3, title: '' }), false);
+  assert.equal(w.loadGarminQueue().length, 2);
+  // http is upgraded to https (iOS/Connect IQ do not mix content down).
+  w.addGarminQueueItem({ ...SR_EPISODE, episodeId: 4, audioUrl: 'http://e.test/a.mp3' });
+  assert.equal(w.loadGarminQueue().at(-1).audioUrl, 'https://e.test/a.mp3');
+  // The 13th distinct episode is refused.
+  for (let n = 5; n <= 16; n++) w.addGarminQueueItem({ ...SR_EPISODE, episodeId: n });
+  assert.equal(w.loadGarminQueue().length, 12);
+  assert.equal(w.addGarminQueueItem({ ...SR_EPISODE, episodeId: 17 }), false);
+  assert.equal(w.garminQueueHas('sr', 12345), true);
+  assert.equal(w.garminQueueHas('itunes', 12345), false, 'provider is part of the identity');
+  assert.ok(w.removeGarminQueueItem('sr', 12345));
+  assert.equal(w.garminQueueHas('sr', 12345), false);
+  assert.equal(w.loadGarminQueue().length, 11);
 });
 
-test('WS235: the watch icon sits on both podcast cards and opens the queue card', () => {
-  assert.match(APP, /function buildGarminWatchButton\(pod\)/);
-  assert.match(APP, /class: 'pod-share-btn pod-garmin-btn'/);
-  assert.match(APP, /'aria-label': 'Lägg till i Garmin-kön'/);
-  // Both the SR podcast card and the external podcast card add it.
-  assert.equal((APP.match(/addHeaderControl\(header, buildGarminWatchButton\(pod\)\)/g) || []).length, 2,
-    'the watch icon must be on the SR podcast card and the external podcast card');
-  // The click adds the podcast to the queue and opens the queue card.
-  assert.match(APP, /addGarminQueueItem\(item\)/);
-  assert.match(APP, /openGarminQueueCard\(\)/);
+test('WS235: the relay payload carries the selected episode directly (v2, tab-separated)', () => {
+  const w = makeWorld();
+  const payload = w.buildGarminRelayPayload([
+    w.normalizeGarminQueueItem(SR_EPISODE),
+    w.normalizeGarminQueueItem(IT_EPISODE),
+  ]);
+  assert.equal(payload, [
+    'v2',
+    'sr', '12345', 'Palmemordet', 'P3 Dokumentär', SR_EPISODE.audioUrl, 'mp3',
+    'it', '98765', 'Ambulansen', 'P1 Dokumentär', IT_EPISODE.audioUrl, 'm4a',
+  ].join('\t'));
+  assert.equal(w.buildGarminRelayPayload([]), 'v2', 'an empty playlist is still a valid snapshot');
+  const dirty = w.buildGarminRelayPayload([{
+    ...w.normalizeGarminQueueItem(SR_EPISODE),
+    title: 'Line\tbreak\nhere',
+    podcastName: 'Show\r\nname',
+  }]);
+  assert.equal(dirty.includes('\n'), false);
+  assert.equal(dirty.includes('\r'), false);
 });
 
-test('WS235: the queue card searches all SR podcasts and external iTunes podcasts', () => {
-  assert.match(APP, /function openGarminQueueCard\(\)/);
-  assert.match(APP, /title: 'Garmin-kö'/);
-  assert.match(APP, /text: 'Skicka till klockan'/);
-  assert.match(APP, /const all = await fetchPodcasts\(\)/);
-  assert.match(APP, /extSearch\(q\)/);
-  // Results can be added to the queue; the same search result toggles out.
-  assert.match(APP, /addGarminQueueItem\(\{ provider, id: item\.id, name: item\.name/);
-  assert.match(APP, /removeGarminQueueItem\(provider, item\.id\)/);
+test('WS235: publishing sends the current snapshot and never clears the playlist', async () => {
+  const w = makeWorld();
+  w.addGarminQueueItem(SR_EPISODE);
+  w.addGarminQueueItem(IT_EPISODE);
+  await w.publishGarminQueue();
+  assert.equal(w.requests.length, 1);
+  assert.equal(w.requests[0].url, `https://ntfy.sh/minradio-garmin-dde01e03342e3d03564d`);
+  assert.equal(w.requests[0].opts.method, 'POST');
+  assert.equal(w.requests[0].opts.headers['Content-Type'], 'text/plain');
+  assert.match(w.requests[0].opts.body, /^v2\tsr\t12345\tPalmemordet\tP3 Dokumentär\t/);
+  assert.match(w.requests[0].opts.body, /\tit\t98765\tAmbulansen\tP1 Dokumentär\t/);
+  // The local playlist remains the source of truth; only a deletion removes it.
+  assert.equal(w.loadGarminQueue().length, 2);
+
+  w.removeGarminQueueItem('sr', 12345);
+  w.removeGarminQueueItem('itunes', 98765);
+  await w.publishGarminQueue();
+  assert.equal(w.requests[1].opts.body, 'v2', 'an emptied playlist publishes an empty snapshot');
+  assert.equal(w.loadGarminQueue().length, 0);
+
+  const failing = makeWorld({ fetchImpl: async () => ({ ok: false, status: 500 }) });
+  failing.addGarminQueueItem(SR_EPISODE);
+  await assert.rejects(() => failing.publishGarminQueue(), /500/);
+  assert.equal(failing.loadGarminQueue().length, 1, 'a failed publish must not clear the playlist');
 });
 
-test('WS235: queue rows can be removed by swiping, with an undo and a button', () => {
+test('WS235: every mutation publishes a new snapshot (add, remove, undo)', () => {
+  const queueCard = grab('openGarminQueueCard');
+  const button = grab('buildGarminEpisodeButton');
+  const boot = grab('boot');
+  assert.match(boot, /publishGarminQueue\(\)\.catch\(\(\) => null\)/,
+    'opening the app must publish its current snapshot (empty included) so the relay cannot go stale');
+  assert.match(button, /addGarminQueueItem\(normalized\)/);
+  assert.match(button, /syncGarminQueueSilently\(\)/);
+  assert.match(button, /openGarminQueueCard\(\)/);
+  assert.match(queueCard, /saveGarminQueue\(before\.filter/);
+  assert.match(queueCard, /syncGarminQueueSilently\(\)/);
+  assert.match(queueCard, /showUndoToast\(tr\('Borttaget från Garmin-kön'\)/);
+  assert.match(queueCard, /saveGarminQueue\(now\);\s*notifyGarminButtons\(\);\s*syncGarminQueueSilently\(\);/);
+  // Skicka till klockan only re-publishes; it must not clear the playlist.
+  assert.match(queueCard, /await publishGarminQueue\(\)/);
+  assert.doesNotMatch(queueCard, /saveGarminQueue\(\[\]\)/);
+});
+
+test('WS235: the watch icon is on episode rows/cards, not on podcast headers', () => {
+  assert.match(APP_RAW, /function buildGarminEpisodeButton\(item\)/);
+  assert.doesNotMatch(APP, /buildGarminWatchButton/);
+  assert.doesNotMatch(APP, /addHeaderControl\(header, buildGarminEpisodeButton/);
+  for (const name of ['openPodcastCard', 'openExternalPodcastCard']) {
+    const fn = grab(name);
+    assert.match(fn, /row\.appendChild\(garminBtn\)/, `${name} row must mount the watch button`);
+    assert.match(fn, /episodeId: ep\.id/, `${name} must queue THIS episode's id`);
+    assert.match(fn, /audioUrl/, `${name} must carry the selected episode's audio URL`);
+    assert.match(fn, /buildGarminEpisodeButton\(\{/, `${name} must build the episode button with its own episode`);
+  }
+  const infoCard = grab('openEpisodeInfoCard');
+  assert.match(infoCard, /buildGarminEpisodeButton\(\{/);
+  assert.match(infoCard, /addHeaderControl\(header, garminBtn\)/);
+  assert.match(infoCard, /episodeId/);
+  assert.match(infoCard, /audioUrl: garminAudioUrl/);
+});
+
+test('WS235: the queue card lists queued episodes, searches shows, and swipes to remove', () => {
+  const queueCard = grab('openGarminQueueCard');
+  assert.match(queueCard, /title: 'Garmin-kö'/);
+  assert.match(queueCard, /'data-key': garminQueueKey\(item\)/);
+  assert.match(queueCard, /class: 'garmin-queue-title', text: item\.title/);
+  assert.match(queueCard, /class: 'garmin-queue-pod', text: item\.podcastName/);
+  assert.match(queueCard, /text: 'Skicka till klockan'/);
+  assert.match(queueCard, /const all = await fetchPodcasts\(\)/);
+  assert.match(queueCard, /extSearch\(q\)/);
+  // Search results open the show so the user chooses an episode; they never
+  // silently add "the latest episode" of a show.
+  assert.match(queueCard, /close\(\);\s*openPodcastCard\(\{ \.\.\.item, provider \}\)/);
+  assert.match(queueCard, /enableGarminQueueSwipe\(queueWrap, \(key\) =>/);
   assert.match(APP, /function enableGarminQueueSwipe\(container, onRemove\)/);
-  assert.match(APP, /class: 'selected-item garmin-queue-row'/);
-  assert.match(APP, /class: 'swipe-reveal'/);
-  assert.match(APP, /onRemove\(st\.row\.dataset\.provider \|\| 'sr', st\.row\.dataset\.id \|\| ''\)/);
-  assert.match(APP, /selected-btn-remove/);
-  assert.match(APP, /showUndoToast\(tr\('Borttaget från Garmin-kön'\)/);
+  assert.match(APP, /onRemove\(st\.row\.dataset\.key \|\| ''\)/);
+  assert.match(queueCard, /class: 'selected-item garmin-queue-row'/);
+  assert.match(queueCard, /class: 'swipe-reveal'/);
+  assert.match(queueCard, /selected-btn-remove/);
+  assert.match(queueCard, /Ta bort från Garmin-kön/);
 });
 
-test('WS235: Skicka till klockan publishes the queue to the relay and clears it on success', () => {
-  assert.match(APP, /async function buildGarminRelayPayload\(list\)/);
-  assert.match(APP, /const tokens = \['v1'\]/);
-  assert.match(APP, /tokens\.push\('sr'\)/);
-  assert.match(APP, /tokens\.push\('it'\)/);
-  assert.match(APP, /tokens\.join\('\\t'\)/);
-  assert.match(APP, /method: 'POST'/);
-  assert.match(APP, /body: payload/);
-  assert.match(APP, /saveGarminQueue\(\[\]\)/);
-  assert.match(APP, /Kön skickad till klockan – starta synken på klockan\./);
-  assert.match(APP, /Kunde inte skicka kön\. Försök igen\./);
-  // The queue is only cleared after a successful response.
-  assert.match(APP, /if \(!res\.ok\) throw new Error\(String\(res\.status\)\);\s+saveGarminQueue\(\[\]\)/);
-});
-
-test('WS235: the queue card and icon styles exist', () => {
-  assert.match(STYLES, /\.pod-garmin-btn \{/);
+test('WS235: the episode watch button and queue styles exist', () => {
+  assert.match(STYLES, /\.card-row \.garmin-episode-btn \{/);
   assert.match(STYLES, /\.garmin-send-btn \{/);
   assert.match(STYLES, /\.garmin-queue-list \{/);
+  assert.match(STYLES, /\.garmin-queue-title \{/);
 });

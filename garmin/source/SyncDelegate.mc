@@ -2,29 +2,32 @@ import Toybox.Communications;
 import Toybox.Lang;
 import Toybox.Media;
 
-// Reads the queue the Min Radio app published to the relay topic and downloads
-// the latest episode of each entry. SR entries are resolved through SR's open
-// episodes API; iTunes entries already carry the latest episode URL from the
-// phone page (the watch cannot parse Apple's text/javascript JSON).
+// Mirrors the playlist published by the Min Radio app. The phone sends the
+// SELECTED episodes as direct data (audio URL, title, podcast name, encoding),
+// so this delegate downloads exactly those episodes and deletes episodes no
+// longer in the playlist. An empty "v2" snapshot removes everything.
 class SyncDelegate extends Communications.SyncDelegate {
     private var mQueue as Array;
     private var mIndex as Number;
+    private var mFailed as Number;
 
     function initialize() {
         SyncDelegate.initialize();
         mQueue = [];
         mIndex = 0;
+        mFailed = 0;
     }
 
     function isSyncNeeded() as Boolean {
-        // The queue lives in the relay; onStartSync fetches it and reports
-        // "No queue sent from Min Radio" when it is empty.
+        // The playlist lives in the relay; onStartSync fetches the latest
+        // snapshot and reconciles the watch downloads with it.
         return true;
     }
 
     function onStartSync() as Void {
         mQueue = [];
         mIndex = 0;
+        mFailed = 0;
         Communications.notifySyncProgress(0);
         fetchQueue();
     }
@@ -46,17 +49,24 @@ class SyncDelegate extends Communications.SyncDelegate {
 
     private function onQueueResponse(responseCode as Number, data as Communications.ContentType or Null, context as Object) as Void {
         if (responseCode != 200 || data == null || !(data instanceof String)) {
-            Communications.notifySyncComplete("Could not reach the Min Radio queue");
+            Communications.notifySyncComplete("Could not reach the Min Radio playlist");
             return;
         }
         var line = lastLine(data as String);
         if (line == null || line.length() == 0) {
-            Communications.notifySyncComplete("No queue sent from Min Radio");
+            Communications.notifySyncComplete("No playlist sent from Min Radio");
             return;
         }
-        mQueue = parseQueue(line);
+        var parsed = parseQueue(line);
+        if (parsed == null) {
+            Communications.notifySyncComplete("Could not read the Min Radio playlist");
+            return;
+        }
+        mQueue = parsed as Array;
         if (mQueue.size() == 0) {
-            Communications.notifySyncComplete("The Min Radio queue is empty");
+            cleanup();
+            Communications.notifySyncProgress(100);
+            Communications.notifySyncComplete(null);
             return;
         }
         fetchNext();
@@ -90,33 +100,46 @@ class SyncDelegate extends Communications.SyncDelegate {
         return null;
     }
 
-    private function parseQueue(payload as String) as Array {
-        var out = [] as Array;
+    // v2 payload: v2 <TAB> kind <TAB> episodeId <TAB> title <TAB> podcastName <TAB> audioUrl <TAB> encoding ...
+    // kind is "sr" or "it"; an empty playlist is just "v2".
+    private function parseQueue(payload as String) as Array or Null {
         var tokens = splitBy(payload, "\t");
-        if (tokens.size() == 0 || !tokens[0].equals("v1")) {
-            return out;
+        if (tokens.size() == 0 || !tokens[0].equals("v2")) {
+            return null;
         }
+        var out = [] as Array;
         var i = 1;
         while (i < tokens.size()) {
-            var kind = tokens[i];
-            if (kind.equals("sr") && i + 1 < tokens.size()) {
-                var id = tokens[i + 1].toString();
-                out.add({ "provider" => "sr", "programId" => id, "key" => id });
-                i += 2;
-            } else if (kind.equals("it") && i + 6 < tokens.size()) {
-                out.add({
-                    "provider" => "itunes",
-                    "key" => tokens[i + 1].toString(),
-                    "episodeId" => tokens[i + 2].toString(),
-                    "title" => tokens[i + 3].toString(),
-                    "programName" => tokens[i + 4].toString(),
-                    "audioUrl" => tokens[i + 5].toString(),
-                    "encoding" => tokens[i + 6].toString(),
-                });
-                i += 7;
-            } else {
-                break;
+            if (i + 5 >= tokens.size()) {
+                return null;
             }
+            var kind = tokens[i].toString();
+            var provider = "";
+            if (kind.equals("sr")) {
+                provider = "sr";
+            } else if (kind.equals("it")) {
+                provider = "itunes";
+            } else {
+                return null;
+            }
+            var episodeId = tokens[i + 1].toString();
+            var title = tokens[i + 2].toString();
+            var programName = tokens[i + 3].toString();
+            var audioUrl = tokens[i + 4].toString();
+            var encoding = tokens[i + 5].toString();
+            if (episodeId.length() == 0 || audioUrl.length() == 0) {
+                return null;
+            }
+            out.add({
+                "provider" => provider,
+                "key" => provider + ":" + episodeId,
+                "episodeId" => episodeId,
+                "title" => title,
+                "programName" => programName,
+                "audioUrl" => audioUrl,
+                "encoding" => encoding,
+            });
+            i += 6;
         }
         return out;
     }
@@ -132,32 +155,18 @@ class SyncDelegate extends Communications.SyncDelegate {
         if (mIndex >= mQueue.size()) {
             cleanup();
             Communications.notifySyncProgress(100);
-            Communications.notifySyncComplete(null);
+            if (mFailed > 0) {
+                Communications.notifySyncComplete("Some episodes could not be downloaded");
+            } else {
+                Communications.notifySyncComplete(null);
+            }
             return;
         }
         var entry = mQueue[mIndex] as Dictionary;
-        if (entry["provider"].equals("itunes")) {
-            startItunesEntry(entry);
-            return;
-        }
-        var programId = entry["programId"];
-        var params = {
-            "programid" => programId,
-            "size" => 1,
-            "format" => "json",
-        };
-        var options = {
-            :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON,
-            :context => entry,
-        };
-        Communications.makeWebRequest(MinRadioConst.EPISODES_API, params, options, method(:onEpisodes));
-    }
-
-    private function startItunesEntry(entry as Dictionary) as Void {
-        var programId = entry["key"].toString();
-        var episodeId = entry["episodeId"].toString();
-        var existing = MinRadioStore.getDownload(programId);
-        if (existing != null && existing["episodeId"] != null && existing["episodeId"].equals(episodeId)) {
+        var key = entry["key"].toString();
+        var existing = MinRadioStore.getDownload(key);
+        if (existing != null && existing["episodeId"] != null
+                && existing["episodeId"].toString().equals(entry["episodeId"].toString())) {
             advance();
             return;
         }
@@ -166,91 +175,13 @@ class SyncDelegate extends Communications.SyncDelegate {
             encoding = Media.ENCODING_M4A;
         }
         var pending = {
-            "programId" => programId,
-            "episodeId" => episodeId,
+            "key" => key,
+            "episodeId" => entry["episodeId"],
             "title" => entry["title"],
             "programName" => entry["programName"],
             "oldRefId" => existing == null ? null : existing["refId"],
         };
         startAudio(entry["audioUrl"].toString(), encoding, pending);
-    }
-
-    private function onEpisodes(responseCode as Number, data as Communications.ContentType or Null, context as Object) as Void {
-        if (responseCode != 200 || data == null || !(data instanceof Dictionary)) {
-            Communications.notifySyncComplete("Could not fetch from Sveriges Radio (" + responseCode + ")");
-            return;
-        }
-        var payload = data as Dictionary;
-        if (!payload.hasKey("episodes")) {
-            Communications.notifySyncComplete("Unexpected answer from Sveriges Radio");
-            return;
-        }
-        var episodes = payload["episodes"];
-        if (episodes == null || !(episodes instanceof Array) || episodes.size() == 0) {
-            advance();
-            return;
-        }
-        var ep = episodes[0];
-        if (!(ep instanceof Dictionary)) {
-            advance();
-            return;
-        }
-        var epd = ep as Dictionary;
-        var episodeId = "";
-        if (epd.hasKey("id") && epd["id"] != null) {
-            episodeId = epd["id"].toString();
-        }
-        var title = "";
-        if (epd.hasKey("title") && epd["title"] != null) {
-            title = epd["title"].toString();
-        }
-        var programName = "";
-        if (epd.hasKey("program") && epd["program"] instanceof Dictionary) {
-            var prog = epd["program"] as Dictionary;
-            if (prog.hasKey("name") && prog["name"] != null) {
-                programName = prog["name"].toString();
-            }
-        }
-        var audioUrl = null;
-        if (epd.hasKey("listenpodfile") && epd["listenpodfile"] instanceof Dictionary) {
-            var lp = epd["listenpodfile"] as Dictionary;
-            if (lp.hasKey("url") && lp["url"] != null) {
-                audioUrl = lp["url"].toString();
-            }
-        }
-        if (audioUrl == null && epd.hasKey("broadcast") && epd["broadcast"] instanceof Dictionary) {
-            var bc = epd["broadcast"] as Dictionary;
-            if (bc.hasKey("broadcastfiles") && bc["broadcastfiles"] instanceof Array && bc["broadcastfiles"].size() > 0) {
-                var bf = bc["broadcastfiles"][0];
-                if (bf instanceof Dictionary && bf.hasKey("url") && bf["url"] != null) {
-                    audioUrl = bf["url"].toString();
-                }
-            }
-        }
-        if (audioUrl == null) {
-            advance();
-            return;
-        }
-        var entry = context as Dictionary;
-        var programId = entry["programId"].toString();
-        var existing = MinRadioStore.getDownload(programId);
-        if (existing != null && existing["episodeId"] != null && existing["episodeId"].equals(episodeId)) {
-            // Latest episode is already on the watch.
-            advance();
-            return;
-        }
-        var encoding = Media.ENCODING_MP3;
-        if (audioUrl.find(".m4a") != null || audioUrl.find(".aac") != null) {
-            encoding = Media.ENCODING_M4A;
-        }
-        var pending = {
-            "programId" => programId,
-            "episodeId" => episodeId,
-            "title" => title,
-            "programName" => programName,
-            "oldRefId" => existing == null ? null : existing["refId"],
-        };
-        startAudio(audioUrl, encoding, pending);
     }
 
     private function startAudio(audioUrl as String, encoding as Media.Encoding, pending as Dictionary) as Void {
@@ -265,7 +196,8 @@ class SyncDelegate extends Communications.SyncDelegate {
 
     private function onAudio(responseCode as Number, data as Communications.ContentType or Null, context as Object) as Void {
         if (responseCode != 200 || data == null || !(context instanceof Dictionary)) {
-            Communications.notifySyncComplete("Could not download the episode");
+            mFailed++;
+            advance();
             return;
         }
         var ctx = context as Dictionary;
@@ -273,15 +205,16 @@ class SyncDelegate extends Communications.SyncDelegate {
         // callback type union does not list it, so recover it by cast).
         var contentRef = data as Media.ContentRef;
         if (!(contentRef instanceof Media.ContentRef)) {
-            Communications.notifySyncComplete("Could not store the episode");
+            mFailed++;
+            advance();
             return;
         }
         var refId = contentRef.getId();
         if (refId == null) {
-            Communications.notifySyncComplete("Could not store the episode");
+            mFailed++;
+            advance();
             return;
         }
-        var programId = ctx["programId"] as String;
         var oldRefId = ctx["oldRefId"];
         if (oldRefId != null && oldRefId instanceof String) {
             try {
@@ -307,7 +240,7 @@ class SyncDelegate extends Communications.SyncDelegate {
             "title" => ctx["title"],
             "programName" => ctx["programName"],
         };
-        MinRadioStore.setDownload(programId, info);
+        MinRadioStore.setDownload(ctx["key"].toString(), info);
         MinRadioStore.clearPlaylist();
         advance();
     }
@@ -319,30 +252,31 @@ class SyncDelegate extends Communications.SyncDelegate {
     }
 
     private function cleanup() as Void {
-        var downloads = MinRadioStore.getDownloads();
-        var keys = downloads.keys();
         var active = [] as Array;
         for (var i = 0; i < mQueue.size(); i++) {
             var entry = mQueue[i] as Dictionary;
-            active.add(entry["key"]);
+            active.add(entry["key"].toString());
         }
+        var downloads = MinRadioStore.getDownloads();
+        var keys = downloads.keys();
         var changed = false;
         for (var i = 0; i < keys.size(); i++) {
-            var programId = keys[i];
-            if (active.indexOf(programId) == -1) {
-                var info = downloads[programId];
+            var key = keys[i].toString();
+            if (active.indexOf(key) == -1) {
+                var info = downloads[keys[i]];
                 if (info instanceof Dictionary && info["refId"] != null) {
                     try {
                         Media.deleteCachedItem(new Media.ContentRef(info["refId"], Media.CONTENT_TYPE_AUDIO));
                     } catch (e) {
                     }
                 }
-                downloads.remove(programId);
+                downloads.remove(keys[i]);
                 changed = true;
             }
         }
         if (changed) {
             MinRadioStore.saveDownloads(downloads);
         }
+        MinRadioStore.setQueueOrder(active);
     }
 }
