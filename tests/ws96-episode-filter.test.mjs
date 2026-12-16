@@ -258,7 +258,7 @@ function makeSrCardWorld({ episodes, onFetch }) {
     const { document, apiFetch, openContextCard, addStarToHeader,
             buildFavStarButton, addLongPress, openEpisodeInfoCard, playTrack,
             buildSavedEpisodesButton, buildEpisodeBookmarkButton,
-            buildEpisodeInfoButton } = deps;
+            buildEpisodeInfoButton, addHeaderControl, buildGarminWatchButton } = deps;
     ${grab('el')}
     ${grab('foldForSearch')}
     ${grab('mountEpisodeFilter')}
@@ -293,6 +293,8 @@ function makeSrCardWorld({ episodes, onFetch }) {
     buildSavedEpisodesButton: () => doc.createElement('button'),
     buildEpisodeBookmarkButton: () => doc.createElement('button'),
     buildEpisodeInfoButton: () => doc.createElement('button'),
+    addHeaderControl: () => {},
+    buildGarminWatchButton: () => doc.createElement('button'),
     addLongPress: () => {},
     openEpisodeInfoCard: () => {},
     playTrack: () => {},
@@ -428,7 +430,7 @@ test('WS96: the iTunes card mounts the filter over its rows', async () => {
     const { document, extEpisodes, openContextCard, addStarToHeader,
             buildFavStarButton, addLongPress, openEpisodeInfoCard, playTrack,
             buildSavedEpisodesButton, buildEpisodeBookmarkButton,
-            buildEpisodeInfoButton } = deps;
+            buildEpisodeInfoButton, addHeaderControl, buildGarminWatchButton } = deps;
     ${grab('el')}
     ${grab('foldForSearch')}
     ${grab('mountEpisodeFilter')}
@@ -463,6 +465,8 @@ test('WS96: the iTunes card mounts the filter over its rows', async () => {
     buildSavedEpisodesButton: () => doc.createElement('button'),
     buildEpisodeBookmarkButton: () => doc.createElement('button'),
     buildEpisodeInfoButton: () => doc.createElement('button'),
+    addHeaderControl: () => {},
+    buildGarminWatchButton: () => doc.createElement('button'),
     addLongPress: () => {},
     openEpisodeInfoCard: () => {},
     playTrack: () => {},

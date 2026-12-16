@@ -2,34 +2,31 @@ import Toybox.Communications;
 import Toybox.Lang;
 import Toybox.Media;
 
-// Syncs the latest episode of every podcast selected in Min Radio on the phone.
-// The watch talks directly to Sveriges Radio's public API and audio URLs; there
-// is no Min Radio account or server in this path.
+// Reads the queue the Min Radio app published to the relay topic and downloads
+// the latest episode of each entry. SR entries are resolved through SR's open
+// episodes API; iTunes entries already carry the latest episode URL from the
+// phone page (the watch cannot parse Apple's text/javascript JSON).
 class SyncDelegate extends Communications.SyncDelegate {
-    private var mIds as Array;
+    private var mQueue as Array;
     private var mIndex as Number;
 
     function initialize() {
         SyncDelegate.initialize();
-        mIds = [];
+        mQueue = [];
         mIndex = 0;
     }
 
     function isSyncNeeded() as Boolean {
-        var ids = MinRadioStore.getSyncIds();
-        return ids != null && ids.size() > 0;
+        // The queue lives in the relay; onStartSync fetches it and reports
+        // "No queue sent from Min Radio" when it is empty.
+        return true;
     }
 
     function onStartSync() as Void {
-        var ids = MinRadioStore.getSyncIds();
-        if (ids == null || ids.size() == 0) {
-            Communications.notifySyncComplete(null);
-            return;
-        }
-        mIds = ids;
+        mQueue = [];
         mIndex = 0;
         Communications.notifySyncProgress(0);
-        fetchNext();
+        fetchQueue();
     }
 
     function onStopSync() as Void {
@@ -37,21 +34,113 @@ class SyncDelegate extends Communications.SyncDelegate {
         Communications.notifySyncComplete(null);
     }
 
+    private function fetchQueue() as Void {
+        var url = MinRadioConst.RELAY_BASE + "/" + MinRadioConst.QUEUE_TOPIC + "/raw";
+        var params = { "poll" => 1, "since" => "all" };
+        var options = {
+            :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_TEXT_PLAIN,
+            :context => "queue",
+        };
+        Communications.makeWebRequest(url, params, options, method(:onQueueResponse));
+    }
+
+    private function onQueueResponse(responseCode as Number, data as Communications.ContentType or Null, context as Object) as Void {
+        if (responseCode != 200 || data == null || !(data instanceof String)) {
+            Communications.notifySyncComplete("Could not reach the Min Radio queue");
+            return;
+        }
+        var line = lastLine(data as String);
+        if (line == null || line.length() == 0) {
+            Communications.notifySyncComplete("No queue sent from Min Radio");
+            return;
+        }
+        mQueue = parseQueue(line);
+        if (mQueue.size() == 0) {
+            Communications.notifySyncComplete("The Min Radio queue is empty");
+            return;
+        }
+        fetchNext();
+    }
+
+    private function splitBy(text as String, sep as String) as Array {
+        var out = [] as Array;
+        var rest = text;
+        while (rest != null && rest.length() > 0) {
+            var idx = rest.find(sep);
+            if (idx == null) {
+                out.add(rest);
+                break;
+            }
+            if (idx > 0) {
+                out.add(rest.substring(0, idx));
+            }
+            rest = rest.substring(idx + 1, rest.length());
+        }
+        return out;
+    }
+
+    private function lastLine(text as String) as String or Null {
+        var lines = splitBy(text, "\n");
+        for (var i = lines.size() - 1; i >= 0; i--) {
+            var s = lines[i].toString();
+            if (s.length() > 0) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    private function parseQueue(payload as String) as Array {
+        var out = [] as Array;
+        var tokens = splitBy(payload, "\t");
+        if (tokens.size() == 0 || !tokens[0].equals("v1")) {
+            return out;
+        }
+        var i = 1;
+        while (i < tokens.size()) {
+            var kind = tokens[i];
+            if (kind.equals("sr") && i + 1 < tokens.size()) {
+                var id = tokens[i + 1].toString();
+                out.add({ "provider" => "sr", "programId" => id, "key" => id });
+                i += 2;
+            } else if (kind.equals("it") && i + 6 < tokens.size()) {
+                out.add({
+                    "provider" => "itunes",
+                    "key" => tokens[i + 1].toString(),
+                    "episodeId" => tokens[i + 2].toString(),
+                    "title" => tokens[i + 3].toString(),
+                    "programName" => tokens[i + 4].toString(),
+                    "audioUrl" => tokens[i + 5].toString(),
+                    "encoding" => tokens[i + 6].toString(),
+                });
+                i += 7;
+            } else {
+                break;
+            }
+        }
+        return out;
+    }
+
     private function progressPercent() as Number {
-        if (mIds.size() == 0) {
+        if (mQueue.size() == 0) {
             return 100;
         }
-        return (100 * mIndex) / mIds.size();
+        return (100 * mIndex) / mQueue.size();
     }
 
     private function fetchNext() as Void {
-        if (mIndex >= mIds.size()) {
+        if (mIndex >= mQueue.size()) {
             cleanup();
             Communications.notifySyncProgress(100);
             Communications.notifySyncComplete(null);
             return;
         }
-        var programId = mIds[mIndex];
+        var entry = mQueue[mIndex] as Dictionary;
+        if (entry["provider"].equals("itunes")) {
+            startItunesEntry(entry);
+            return;
+        }
+        var programId = entry["programId"];
         var params = {
             "programid" => programId,
             "size" => 1,
@@ -59,9 +148,31 @@ class SyncDelegate extends Communications.SyncDelegate {
         };
         var options = {
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON,
-            :context => programId,
+            :context => entry,
         };
         Communications.makeWebRequest(MinRadioConst.EPISODES_API, params, options, method(:onEpisodes));
+    }
+
+    private function startItunesEntry(entry as Dictionary) as Void {
+        var programId = entry["key"].toString();
+        var episodeId = entry["episodeId"].toString();
+        var existing = MinRadioStore.getDownload(programId);
+        if (existing != null && existing["episodeId"] != null && existing["episodeId"].equals(episodeId)) {
+            advance();
+            return;
+        }
+        var encoding = Media.ENCODING_MP3;
+        if (entry["encoding"].toString().equals("m4a")) {
+            encoding = Media.ENCODING_M4A;
+        }
+        var pending = {
+            "programId" => programId,
+            "episodeId" => episodeId,
+            "title" => entry["title"],
+            "programName" => entry["programName"],
+            "oldRefId" => existing == null ? null : existing["refId"],
+        };
+        startAudio(entry["audioUrl"].toString(), encoding, pending);
     }
 
     private function onEpisodes(responseCode as Number, data as Communications.ContentType or Null, context as Object) as Void {
@@ -120,7 +231,8 @@ class SyncDelegate extends Communications.SyncDelegate {
             advance();
             return;
         }
-        var programId = context.toString();
+        var entry = context as Dictionary;
+        var programId = entry["programId"].toString();
         var existing = MinRadioStore.getDownload(programId);
         if (existing != null && existing["episodeId"] != null && existing["episodeId"].equals(episodeId)) {
             // Latest episode is already on the watch.
@@ -138,6 +250,10 @@ class SyncDelegate extends Communications.SyncDelegate {
             "programName" => programName,
             "oldRefId" => existing == null ? null : existing["refId"],
         };
+        startAudio(audioUrl, encoding, pending);
+    }
+
+    private function startAudio(audioUrl as String, encoding as Media.Encoding, pending as Dictionary) as Void {
         var options = {
             :method => Communications.HTTP_REQUEST_METHOD_GET,
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_AUDIO,
@@ -203,13 +319,17 @@ class SyncDelegate extends Communications.SyncDelegate {
     }
 
     private function cleanup() as Void {
-        var ids = MinRadioStore.getSyncIds();
         var downloads = MinRadioStore.getDownloads();
         var keys = downloads.keys();
+        var active = [] as Array;
+        for (var i = 0; i < mQueue.size(); i++) {
+            var entry = mQueue[i] as Dictionary;
+            active.add(entry["key"]);
+        }
         var changed = false;
         for (var i = 0; i < keys.size(); i++) {
             var programId = keys[i];
-            if (ids == null || ids.indexOf(programId) == -1) {
+            if (active.indexOf(programId) == -1) {
                 var info = downloads[programId];
                 if (info instanceof Dictionary && info["refId"] != null) {
                     try {

@@ -1,12 +1,12 @@
 // Constants shared by the Min Radio Connect IQ app.
 //
-// The web side (garmin.html on the Min Radio GitHub Pages site) must keep in
-// step with SYNC_PARAM / RESULT_URL: the Garmin Connect web view redirects to
-// RESULT_URL?sync=<comma-separated Sveriges Radio programme ids> and Garmin
-// hands that value back through the OAuth callback registered below.
+// The Min Radio app publishes the Garmin queue as ONE tab-separated line to
+// this random ntfy.sh topic (see GARMIN_RELAY_TOPIC in app.js — the two must
+// match). The watch reads the latest line from the same topic and downloads
+// the latest episode of every entry directly from Sveriges Radio (or the
+// episode URL the phone resolved for an external podcast).
 module MinRadioConst {
-    const SYNC_PAGE_URL = "https://danielomazarino.github.io/Min-SR-radio/garmin.html";
-    const RESULT_URL = "http://localhost";
-    const SYNC_PARAM = "sync";
+    const RELAY_BASE = "https://ntfy.sh";
+    const QUEUE_TOPIC = "minradio-garmin-dde01e03342e3d03564d";
     const EPISODES_API = "https://api.sr.se/api/v2/episodes/index";
 }

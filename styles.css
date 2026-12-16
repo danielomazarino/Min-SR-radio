@@ -5423,3 +5423,39 @@ body.player-gesture-lock {
   color: var(--accent);
 }
 .speed-option:active { opacity: 0.7; }
+
+/* ---------- WS235: Garmin watch queue ---------- */
+/* The watch icon joins the 44px card-header family. It sits leftmost in the
+   podcast card's controls, so its right margin solves the same 26.8px air
+   equation as the bookmark/star pair (WS144). */
+.pod-garmin-btn { margin-left: -13.5px; margin-right: -9.2px; }
+.garmin-queue-list { display: flex; flex-direction: column; }
+.garmin-queue-row { margin-bottom: 6px; }
+.garmin-send-btn {
+  width: 100%;
+  min-height: 44px;
+  margin: 10px 0 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--bg);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.garmin-send-btn:active { opacity: 0.8; }
+.garmin-send-btn:disabled { opacity: 0.4; cursor: default; }
+.garmin-note {
+  margin: 0 0 14px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.garmin-queue-search { margin-top: 4px; }
+.garmin-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 8px;
+}

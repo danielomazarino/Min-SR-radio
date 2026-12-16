@@ -30,6 +30,15 @@ import {
   const MAX_FAVORITES = 4;
   const FETCH_TIMEOUT_MS = 10000;
   const SEEK_STEP_S = 15;
+  // ---- WS235: Garmin queue (shared with garmin/source/Constants.mc) ----
+  // The app stores the queue locally; Skicka till klockan publishes it as one
+  // line to this ntfy.sh topic and the watch's SyncDelegate reads it from
+  // there. No account, no Min Radio server; the topic is random and holds
+  // only podcast ids/titles/audio URLs.
+  const GARMIN_QUEUE_KEY = 'minradio.garmin.queue.v1';
+  const GARMIN_QUEUE_MAX = 12;
+  const GARMIN_RELAY_BASE = 'https://ntfy.sh';
+  const GARMIN_RELAY_TOPIC = 'minradio-garmin-dde01e03342e3d03564d';
   // ---- WS10: build identity, INJECTED at build time ----
   // This placeholder is replaced in dist/app.js by scripts/build-pages.mjs with
   // the short git SHA the build was made from (or a timestamp when git
@@ -14016,6 +14025,7 @@ function seekMeasureRecordText() {
       'Lägg till appen på startskärmen (iPhone: Dela → Lägg till på hemskärmen) så startar den som en app, fullskärm och utan adressrad.',
       'Ingen inloggning behövs, och inga kakor eller annonser.',
       'Besök och vad som spelas räknas med Umami Cloud — cookiefritt och utan personuppgifter (bara kanalens eller poddens namn).',
+      'Garmin-klockan hämtar sin kö via ntfy.sh – poddarnas id, titel och ljudlänk skickas.',
       'Ett nyhetskort visar rubriken och inledningen; hela texten öppnar du hos Sveriges Radio.',
       'Vädret frågar om platsen en gång; sedan följer det med när du flyttar på dig. Nekar du säger appen det i stället för att tyst visa fel.',
     ];
@@ -16993,6 +17003,404 @@ function seekMeasureRecordText() {
     return input;
   }
 
+  // ---------------- WS235: Garmin watch queue ----------------
+  //
+  // A podcast added from its card (or from the search in the queue card) is
+  // stored in localStorage until the user presses Skicka till klockan. That
+  // button publishes the queue as one line to a small anonymous ntfy.sh topic;
+  // the watch's SyncDelegate reads the latest line from the same topic and
+  // downloads the latest episode of each entry. Garmin Connect's web view
+  // cannot see this app's storage, so the relay is what lets the send button
+  // work directly from the app.
+  const GARMIN_WATCH_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M9 2h6l1 2.5h1a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-1L15 22H9l-1-2.5H7a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1h1L9 2zm1 5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-4z"/></svg>';
+
+  function garminQueueKey(item) {
+    return `${item.provider === 'itunes' ? 'itunes' : 'sr'}:${item.id}`;
+  }
+
+  function normalizeGarminQueueItem(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const provider = raw.provider === 'itunes' ? 'itunes' : 'sr';
+    const id = Number(raw.id);
+    if (!Number.isInteger(id) || id <= 0) return null;
+    const name = safeStr(raw.name, 160);
+    if (!name) return null;
+    return { provider, id, name, image: safeStr(raw.image, 800) || null };
+  }
+
+  function loadGarminQueue() {
+    try {
+      const raw = localStorage.getItem(GARMIN_QUEUE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      const seen = new Set();
+      const out = [];
+      for (const entry of parsed) {
+        const item = normalizeGarminQueueItem(entry);
+        if (!item) continue;
+        const key = garminQueueKey(item);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(item);
+        if (out.length >= GARMIN_QUEUE_MAX) break;
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  function saveGarminQueue(list) {
+    try {
+      localStorage.setItem(GARMIN_QUEUE_KEY, JSON.stringify(
+        (Array.isArray(list) ? list : []).slice(0, GARMIN_QUEUE_MAX)
+      ));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function garminQueueHas(provider, id) {
+    return loadGarminQueue().some((item) => item.provider === provider && item.id === Number(id));
+  }
+
+  function addGarminQueueItem(raw) {
+    const item = normalizeGarminQueueItem(raw);
+    if (!item) return false;
+    const list = loadGarminQueue();
+    if (list.some((x) => x.provider === item.provider && x.id === item.id)) return true;
+    if (list.length >= GARMIN_QUEUE_MAX) return false;
+    list.push(item);
+    saveGarminQueue(list);
+    return true;
+  }
+
+  function removeGarminQueueItem(provider, id) {
+    const list = loadGarminQueue();
+    const next = list.filter((x) => !(x.provider === provider && x.id === Number(id)));
+    if (next.length === list.length) return null;
+    saveGarminQueue(next);
+    return list;
+  }
+
+  function buildGarminWatchButton(pod) {
+    return el('button', {
+      class: 'pod-share-btn pod-garmin-btn',
+      type: 'button',
+      'aria-label': 'Lägg till i Garmin-kön',
+      title: 'Skicka till Garmin-klockan',
+      html: GARMIN_WATCH_SVG,
+      onclick: (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        if (pod && pod.id != null) {
+          const item = {
+            provider: pod.provider === 'itunes' ? 'itunes' : 'sr',
+            id: pod.id,
+            name: pod.name || '',
+            image: pod.image || null,
+          };
+          if (!addGarminQueueItem(item)) {
+            showToast('Garmin-kön är full. Ta bort en podd först.');
+          }
+        }
+        openGarminQueueCard();
+      },
+    });
+  }
+
+  function garminRelayField(value, max) {
+    return String(value == null ? '' : value)
+      .replace(/[\t\r\n]+/g, ' ')
+      .trim()
+      .slice(0, max);
+  }
+
+  async function buildGarminRelayPayload(list) {
+    const tokens = ['v1'];
+    for (const item of list) {
+      if (item.provider === 'itunes') {
+        // The watch cannot read Apple's text/javascript JSON with its HTTP
+        // client, so the latest episode is resolved here, in the browser, and
+        // sent as plain fields the watch can download directly.
+        const eps = await extEpisodes(item.id, 5);
+        const ep = Array.isArray(eps) ? eps[0] : null;
+        if (!ep || !ep.audioUrl) return null;
+        const enc = /\.(m4a|aac)(\?|$)/i.test(ep.audioUrl) ? 'm4a' : 'mp3';
+        tokens.push('it');
+        tokens.push(garminRelayField(`itunes:${item.id}`, 60));
+        tokens.push(garminRelayField(ep.id != null ? ep.id : item.id, 40));
+        tokens.push(garminRelayField(ep.title || item.name, 120));
+        tokens.push(garminRelayField(item.name, 80));
+        tokens.push(garminRelayField(ep.audioUrl, 800));
+        tokens.push(enc);
+      } else {
+        tokens.push('sr');
+        tokens.push(String(item.id));
+      }
+    }
+    return tokens.join('\t');
+  }
+
+  // Swipe-left to remove a row from the Garmin queue. Same idiom as the
+  // favourites list: the row face slides off a red panel; vertical movement
+  // stays a scroll. A visible remove button is the non-gesture equivalent.
+  function enableGarminQueueSwipe(container, onRemove) {
+    let s = null;
+    const DECIDE_PX = 10;
+    container.addEventListener('touchstart', (e) => {
+      const row = e.target.closest && e.target.closest('.garmin-queue-row');
+      if (!row || e.touches.length !== 1) return;
+      const content = [...row.children].filter((c) => !c.classList.contains('swipe-reveal'));
+      s = {
+        row, content,
+        startX: e.touches[0].clientX,
+        startY: e.touches[0].clientY,
+        t0: Date.now(),
+        intent: null,
+        d: 0,
+      };
+    }, { passive: true });
+    container.addEventListener('touchmove', (e) => {
+      if (!s) return;
+      const dx = e.touches[0].clientX - s.startX;
+      const dy = e.touches[0].clientY - s.startY;
+      if (s.intent === null && (Math.abs(dx) > DECIDE_PX || Math.abs(dy) > DECIDE_PX)) {
+        s.intent = Math.abs(dx) > Math.abs(dy) ? 'remove' : 'scroll';
+        if (s.intent === 'remove') {
+          s.row.classList.add('swiping');
+          s.width = s.row.getBoundingClientRect().width || 1;
+        }
+      }
+      if (s.intent !== 'remove') return;
+      const d = Math.min(0, dx);
+      s.d = d;
+      s.content.forEach((node) => {
+        node.style.transition = 'none';
+        node.style.transform = `translateX(${d}px)`;
+      });
+    }, { passive: true });
+    const finish = () => {
+      if (!s) return;
+      const st = s;
+      s = null;
+      st.row.classList.remove('swiping');
+      const clearContent = (transition) => {
+        st.content.forEach((node) => {
+          node.style.transition = transition;
+          node.style.transform = '';
+        });
+      };
+      if (st.intent !== 'remove') {
+        clearContent('');
+        return;
+      }
+      const flick = Date.now() - st.t0 < 250 && Math.abs(st.d) > 40;
+      const threshold = (st.width || 1) * 0.35;
+      if (Math.abs(st.d) >= threshold || flick) {
+        st.content.forEach((node) => {
+          node.style.transition = 'transform 0.18s ease';
+          node.style.transform = 'translateX(-100%)';
+        });
+        setTimeout(() => {
+          clearContent('');
+          onRemove(st.row.dataset.provider || 'sr', st.row.dataset.id || '');
+        }, 170);
+      } else {
+        clearContent('transform 0.18s ease');
+      }
+    };
+    container.addEventListener('touchend', finish);
+    container.addEventListener('touchcancel', () => {
+      if (!s) return;
+      s.row.classList.remove('swiping');
+      s.content.forEach((node) => { node.style.transition = ''; node.style.transform = ''; });
+      s = null;
+    });
+  }
+
+  function openGarminQueueCard() {
+    openContextCard({
+      title: 'Garmin-kö',
+      buildBody: (body, close, header) => {
+        const queueWrap = el('div', { class: 'garmin-queue-list' });
+        const emptyMsg = el('div', { class: 'state-msg', text: 'Ingen podd i Garmin-kön ännu. Lägg till en med klockikonen på en podd eller sök nedan.' });
+        const sendBtn = el('button', {
+          class: 'garmin-send-btn', type: 'button', text: 'Skicka till klockan',
+          onclick: () => { sendQueue(); },
+        });
+        const note = el('p', { class: 'garmin-note', text: 'Kön skickas via ntfy.sh – poddarnas id, titel och ljudlänk, inget konto.' });
+        const search = el('input', {
+          class: 'search-input garmin-queue-search', type: 'search',
+          placeholder: 'Sök podd…', 'aria-label': 'Sök podd',
+          autocomplete: 'off', autocorrect: 'off', autocapitalize: 'none', spellcheck: 'false',
+        });
+        const results = el('div', { class: 'garmin-search-results' });
+
+        let searchResults = [];
+        let searchTimer = null;
+        let sending = false;
+
+        function queueRow(item) {
+          return el('div', {
+            class: 'selected-item garmin-queue-row',
+            'data-provider': item.provider,
+            'data-id': String(item.id),
+          },
+            el('div', { class: 'swipe-reveal', 'aria-hidden': 'true' },
+              el('span', { class: 'swipe-reveal-icon', html: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>' })),
+            el('div', { class: 'selected-item-face' },
+              item.image
+                ? el('img', { class: 'selected-logo', src: item.image, alt: '', loading: 'lazy' })
+                : el('span', { class: 'selected-logo selected-letter', text: (item.name || '?').slice(0, 1) }),
+              el('span', { class: 'selected-name', text: item.name }),
+              el('div', { class: 'selected-controls' },
+                el('button', {
+                  class: 'selected-btn selected-btn-remove', type: 'button',
+                  'aria-label': 'Ta bort från Garmin-kön',
+                  html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>',
+                  onclick: (ev) => { ev.stopPropagation(); removeItem(item); },
+                }))));
+        }
+
+        function refreshQueue() {
+          const list = loadGarminQueue();
+          queueWrap.textContent = '';
+          emptyMsg.hidden = list.length > 0;
+          sendBtn.disabled = list.length === 0 || sending;
+          for (const item of list) queueWrap.appendChild(queueRow(item));
+        }
+
+        function removeItem(item) {
+          const before = loadGarminQueue();
+          const idx = before.findIndex((x) => x.provider === item.provider && x.id === item.id);
+          if (idx < 0) return;
+          const removed = before[idx];
+          saveGarminQueue(before.filter((_, i) => i !== idx));
+          refreshQueue();
+          renderResults();
+          showUndoToast(tr('Borttaget från Garmin-kön'), () => {
+            const now = loadGarminQueue();
+            if (now.some((x) => x.provider === removed.provider && x.id === removed.id)) return;
+            const at = Math.min(idx, now.length);
+            now.splice(at, 0, removed);
+            saveGarminQueue(now);
+            refreshQueue();
+            renderResults();
+          });
+        }
+
+        function renderResults() {
+          results.textContent = '';
+          if (!search.value.trim()) return;
+          if (!searchResults.length) {
+            results.appendChild(el('div', { class: 'state-msg', text: 'Inga träffar.' }));
+            return;
+          }
+          for (const item of searchResults) {
+            const provider = item.provider === 'itunes' ? 'itunes' : 'sr';
+            const inQueue = garminQueueHas(provider, item.id);
+            const btn = el('button', {
+              class: `pick-item${inQueue ? ' selected' : ''}`,
+              type: 'button',
+              'aria-pressed': String(inQueue),
+              onclick: () => {
+                if (garminQueueHas(provider, item.id)) {
+                  removeGarminQueueItem(provider, item.id);
+                } else {
+                  const ok = addGarminQueueItem({ provider, id: item.id, name: item.name, image: item.image || null });
+                  if (!ok) showToast('Garmin-kön är full. Ta bort en podd först.');
+                }
+                refreshQueue();
+                renderResults();
+              },
+            });
+            if (item.image) btn.appendChild(el('img', { class: 'pick-logo', src: item.image, alt: '', loading: 'lazy' }));
+            else btn.appendChild(el('div', { class: 'pick-placeholder', 'aria-hidden': 'true', text: (item.name || '?').slice(0, 1).toUpperCase() }));
+            btn.appendChild(el('div', {},
+              el('div', { class: 'pick-name', text: item.name }),
+              el('div', { class: 'pick-sub', text: provider === 'itunes' ? (item.description || item.artist || '') : 'Sveriges Radio' })));
+            btn.appendChild(el('span', { class: 'pick-check', 'aria-hidden': 'true', text: '✓' }));
+            results.appendChild(btn);
+          }
+        }
+
+        search.addEventListener('input', () => {
+          clearTimeout(searchTimer);
+          const q = search.value.trim();
+          if (!q) {
+            searchResults = [];
+            results.textContent = '';
+            return;
+          }
+          searchTimer = setTimeout(async () => {
+            try {
+              const all = await fetchPodcasts();
+              const ql = q.toLowerCase();
+              const srRows = all.filter((p) => (p.name || '').toLowerCase().includes(ql)
+                || (p.description || '').toLowerCase().includes(ql));
+              let extRows = [];
+              try { extRows = await extSearch(q); } catch { extRows = []; }
+              searchResults = [...srRows, ...extRows].slice(0, 60);
+            } catch {
+              searchResults = [];
+            }
+            renderResults();
+          }, 300);
+        });
+
+        enableGarminQueueSwipe(queueWrap, (provider, id) => {
+          const item = loadGarminQueue().find((x) => x.provider === provider && x.id === Number(id));
+          if (item) removeItem(item);
+        });
+
+        async function sendQueue() {
+          if (sending) return;
+          const list = loadGarminQueue();
+          if (!list.length) return;
+          sending = true;
+          sendBtn.disabled = true;
+          try {
+            const payload = await buildGarminRelayPayload(list);
+            if (!payload) {
+              showToast('Kunde inte hämta det senaste avsnittet.');
+              return;
+            }
+            if (payload.length > 3900) {
+              showToast('Kön är för stor för att skickas. Ta bort en podd först.');
+              return;
+            }
+            const res = await fetch(`${GARMIN_RELAY_BASE}/${GARMIN_RELAY_TOPIC}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain' },
+              body: payload,
+            });
+            if (!res.ok) throw new Error(String(res.status));
+            saveGarminQueue([]);
+            refreshQueue();
+            renderResults();
+            showToast('Kön skickad till klockan – starta synken på klockan.');
+          } catch {
+            showToast('Kunde inte skicka kön. Försök igen.');
+          } finally {
+            sending = false;
+            sendBtn.disabled = loadGarminQueue().length === 0;
+          }
+        }
+
+        body.appendChild(queueWrap);
+        body.appendChild(emptyMsg);
+        body.appendChild(sendBtn);
+        body.appendChild(note);
+        body.appendChild(search);
+        body.appendChild(results);
+        refreshQueue();
+      },
+    });
+  }
+
   function openPodcastCard(pod) {
     // An external podcast has no SR programme id, so the SR endpoint below
     // would 404. Split FIRST, before any SR call is made -- otherwise an
@@ -17012,6 +17420,7 @@ function seekMeasureRecordText() {
         // [bookmark][star][close]. The star itself is untouched.
         addStarToHeader(header, buildSavedEpisodesButton(pod));
         addStarToHeader(header, buildFavStarButton(pod, 'podcasts', 'sr'));
+        addHeaderControl(header, buildGarminWatchButton(pod));
         body.appendChild(el('div', { class: 'card-loading', text: 'Hämtar avsnitt…' }));
         (async () => {
           // WS96: the WHOLE episode list, in ONE request.
@@ -17125,6 +17534,7 @@ function seekMeasureRecordText() {
         // [bookmark][star][close].
         addStarToHeader(header, buildSavedEpisodesButton(pod));
         addStarToHeader(header, buildFavStarButton(pod, 'podcasts', 'itunes'));
+        addHeaderControl(header, buildGarminWatchButton(pod));
         body.appendChild(el('div', { class: 'card-loading', text: 'Hämtar avsnitt…' }));
         (async () => {
           const eps = await extEpisodes(pod.id, EXT_EPISODE_LIMIT_CARD);

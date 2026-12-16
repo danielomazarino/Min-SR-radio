@@ -2,88 +2,110 @@
 
 A small Connect IQ **audio content provider** app, in the same family as the
 PlayRun watch app: it appears in the watch's **Media Player as a music source**
-and downloads the latest episode of the Sveriges Radio podcasts you choose.
-No Min Radio account, no backend and no podcast proxy are involved — the watch
-talks directly to Sveriges Radio's public API and audio files.
+and downloads the latest episode of the podcasts in your Min Radio **Garmin
+queue**. No Min Radio account and no Min Radio server are involved.
 
 ## How it works
 
-1. On the watch, open **Media Player → Min Radio**. The app asks Garmin Connect
-   to open the Min Radio Garmin page on the phone (`garmin.html` in this repo)
-   through `Communications.makeOAuthRequest`.
-2. On the phone page, pick up to 12 SR podcasts and tap **Skicka till klockan**.
-   The page redirects to `http://localhost?sync=<comma-separated programme ids>`;
-   Garmin Connect catches that redirect and hands the value back to the watch.
-3. In the watch's sync flow, `SyncDelegate` asks
-   `https://api.sr.se/api/v2/episodes/index?programid=<id>&size=1&format=json`
-   for the latest episode of each chosen podcast, downloads its MP3/M4A as a
-   Garmin **audio content** response, sets the title/artist metadata and keeps
-   the latest episode per podcast on the watch (older ones are removed).
-4. In playback configuration, choose a downloaded episode (or **Play all**);
-   the native media player plays it and the watch controls handle play/pause,
-   skip ±15 s and next/previous.
+1. In the Min Radio app, the Garmin watch icon on a podcast card (SR or
+   external) adds the podcast to a persistent **Garmin-kö** (localStorage,
+   up to 12 podcasts). The queue card can also add podcasts by searching all
+   SR podcasts + iTunes podcasts, and rows are removed by swiping left (or
+   with the trash button).
+2. **Skicka till klockan** in the queue card resolves each external podcast's
+   latest episode, then publishes the queue as **one tab-separated line** to a
+   random ntfy.sh topic (no account). On success the local queue is cleared.
+   Payload format (version `v1`):
 
-The page and the watch only share two values, defined in
-`source/Constants.mc` and used by `garmin.html`:
+   ```
+   v1 <TAB> sr <TAB> <programId> <TAB> ... <TAB> it <TAB> itunes:<id> <TAB> <episodeId> <TAB> <title> <TAB> <programName> <TAB> <audioUrl> <TAB> <mp3|m4a>
+   ```
 
-- page URL: `https://danielomazarino.github.io/Min-SR-radio/garmin.html`
-- result: `http://localhost?sync=<ids>`, parameter `sync`
+   Only public podcast IDs, titles and audio URLs are sent. The topic is
+   random and the same string lives in `app.js` (`GARMIN_RELAY_TOPIC`) and
+   `source/Constants.mc` (`QUEUE_TOPIC`).
+3. On the watch, open **Media Player → Min Radio**. The sync configuration
+   view says "Queue from the Min Radio app — Press Back to sync". `SyncDelegate`
+   fetches `https://ntfy.sh/<topic>/raw?poll=1&since=all` as `text/plain`,
+   takes the latest line, and downloads the latest episode of each entry:
+   - **SR** entries: `https://api.sr.se/api/v2/episodes/index?programid=<id>&size=1&format=json`;
+   - **external** entries: the direct audio URL + title/programme sent by the
+     phone (the watch cannot accept Apple's `text/javascript` JSON as `application/json`).
+4. Downloads use Garmin's audio content response type (`mediaEncoding` MP3 or
+   M4A), set title/artist metadata, keep the latest episode per podcast and
+   remove episodes for podcasts no longer in the queue.
+5. In the playback configuration view, choose a downloaded episode (or **Play
+   all**); the media player plays it with play/pause, ±15 s and next/previous.
+
+ntfy.sh caches messages for about 12 hours, so start the watch sync the same
+day you press Skicka till klockan. If the watch syncs when no message is
+cached, it reports "No queue sent from Min Radio".
 
 ## Files
 
-- `manifest.xml` — audio-content-provider app, product `fr965`,
-  permission `Communications` (the only permission PlayRun's app requests too).
+- `manifest.xml` — audio-content-provider app, product `fr965`, permission
+  `Communications`.
 - `monkey.jungle` — Connect IQ project file.
-- `source/MinRadioApp.mc` — app entry, OAuth callback, content/sync delegates.
-- `source/SyncDelegate.mc` — downloads the latest episode of each selected
-  podcast from Sveriges Radio (`Communications.SyncDelegate`).
+- `source/MinRadioApp.mc` — app entry and delegates.
+- `source/SyncDelegate.mc` — reads the relay queue and downloads episodes.
 - `source/ContentDelegate.mc`, `source/ContentIterator.mc` — serve downloaded
-  episodes to the watch media player, with metadata.
-- `source/ConfigureSyncView.mc` — the sync configuration view that starts the
-  phone web flow.
+  episodes to the watch media player.
+- `source/ConfigureSyncView.mc` — sync configuration screen.
 - `source/ConfigurePlaybackView.mc` — choose an episode to play.
-- `source/Store.mc` — persistent object-store helpers (selection, downloads).
-- `source/Constants.mc` — the page URL, result URL and sync parameter.
+- `source/Store.mc` — persistent object-store helpers (downloads, playlist).
+- `source/Constants.mc` — relay host, queue topic and SR episodes API.
 - `resources/` — app name, launcher/provider icon.
 
-## Building
+## Creating a Garmin developer account and installing the SDK Manager
 
-Requires the Garmin Connect IQ SDK Manager (a free Garmin account is needed
-in SDK Manager to download the SDK and the Forerunner 965 device library) and
-Java 21. Create a developer key once:
+1. Go to **https://developer.garmin.com/connect-iq/sdk/** and download **Connect
+   IQ SDK Manager** for your OS (macOS `.dmg`, Windows `.zip`, Linux `.zip`).
+   The Linux download is `connectiq-sdk-manager-linux.zip`.
+2. Install/run SDK Manager and sign in. You can create a Garmin account from
+   the sign-in screen (the same account works at
+   `https://apps.garmin.com/en-US/developer/upload` — Garmin uses SSO for
+   Connect IQ developers).
+3. In SDK Manager: accept the license, download a Connect IQ SDK (the app was
+   compiled against **9.3.1**), and download the **Forerunner 965** device
+   library (Devices tab). SDK Manager needs the device library to compile for
+   `fr965`.
+4. Generate your personal developer key once (never commit it):
 
-```bash
-openssl genrsa -out developer_key.pem 4096
-openssl pkcs8 -topk8 -inform PEM -outform DER -in developer_key.pem -out developer_key.der -nocrypt
-```
+   ```bash
+   openssl genrsa -out developer_key.pem 4096
+   openssl pkcs8 -topk8 -inform PEM -outform DER -in developer_key.pem -out developer_key.der -nocrypt
+   ```
 
-Then, from this `garmin/` folder, with the SDK `bin/` on `PATH`:
+5. From this `garmin/` folder, with the SDK `bin/` on `PATH`:
 
-```bash
-monkeyc -f monkey.jungle -d fr965 -o MinRadio.prg -y developer_key.der
-```
+   ```bash
+   monkeyc -f monkey.jungle -d fr965 -o MinRadio.prg -y developer_key.der
+   ```
 
-The app was compiled cleanly against Connect IQ SDK 9.3.1 for `fr965` with
-`project.typecheck = 1`.
+   The source here compiled cleanly against SDK 9.3.1 with
+   `project.typecheck = 1` for `fr965`.
 
-## Installing / publishing
+## Publishing / installing on the watch
 
-- **Publishing to the Connect IQ Store** needs a Garmin developer account
-  (the owner plans to create one; the manifest already has a fixed app id,
-  `3669a707175909a9c71e8deedfa72036`). Upload the built PRG with the store
-  listing and screenshots.
-- **Personal sideloading** of a PRG is up to Garmin's current Connect IQ
-  install rules; the Connect IQ Store route is the one to use for the phone to
-  receive updates reliably.
+1. Sign in at **https://apps.garmin.com/en-US/developer/upload** (Garmin
+   developer account) and choose **Submit an App**. Upload the `.prg`/`.iq`
+   build; Garmin validates the binary, then asks for the description,
+   screenshots and privacy details. The manifest already carries a fixed app
+   id (`3669a707175909a9c71e8deedfa72036`).
+2. While approval is pending the developer can download the app on their own
+   watch; after approval it appears in the Connect IQ Store.
+3. The alternative — installing an unsigned/local build via USB — is limited on
+   modern watches; the store upload is the reliable route and needs the
+   developer account.
 
 ## Not included
 
-- **Live radio.** Connect IQ's audio content provider model is download-then-
-  play; live SR channels are not part of this app.
-- **Multiple episodes per podcast.** Each sync keeps the latest episode of
-  each chosen podcast; choosing how many episodes to keep is a later addition.
+- **Live radio** — Connect IQ's audio content provider model is download-then-
+  play; SR live channels are not part of this app.
+- **Multiple episodes per podcast** — each sync keeps the latest episode per
+  queued podcast.
 - **Album artwork** from the podcast feed is not set on the watch player yet
   (title and programme name are).
-- It was **not run on the physical Forerunner 965 yet** — the code compiles for
-  the device profile, but Garmin Connect's web-view flow and a real Wi-Fi /
-  Bluetooth download need the owner's watch once the build is installed.
+- **Not run on a physical Forerunner 965 yet** — the code compiles for the
+  device profile; the real watch sync (relay fetch + Wi-Fi/Bluetooth download)
+  must be checked on the owner's watch after installing a build.

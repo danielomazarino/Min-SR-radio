@@ -7,7 +7,7 @@ import { normalizeLineEndings } from './normalize-line-endings.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
-const assets = ['app.js', 'styles.css', 'sw.js', 'index.html', 'manifest.webmanifest', 'garmin.html'];
+const assets = ['app.js', 'styles.css', 'sw.js', 'index.html', 'manifest.webmanifest'];
 
 function hash(bytes) {
   return crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 8);
@@ -49,7 +49,7 @@ for (const module of moduleFiles) {
 }
 
 fs.rmSync(dist, { recursive: true, force: true });
-for (const file of ['index.html', 'app.js', 'styles.css', 'sw.js', 'manifest.webmanifest', 'garmin.html']) copyFile(file);
+for (const file of ['index.html', 'app.js', 'styles.css', 'sw.js', 'manifest.webmanifest']) copyFile(file);
 for (const file of ['app.js', 'styles.css']) {
   const target = path.join(dist, file);
   const text = fs.readFileSync(target, 'utf8');

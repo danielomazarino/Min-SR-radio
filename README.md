@@ -185,13 +185,9 @@ Alla referenser i appen är relativa, så den fungerar under vilken basväg som 
 
 ## Garmin-klocka (Forerunner 965)
 
-Det finns en liten Connect IQ-app i `garmin/` som gör Min Radio till en ljudkälla i klockans mediaspelare, på samma sätt som PlayRun-appen. Den hämtar det senaste avsnittet av de Sveriges Radio-poddar du väljer — helt utan konto eller server hos Min Radio: klockan pratar direkt med SR:s öppna API och laddar ner ljudet själv.
+I Min Radio bygger du en **Garmin-kö**: tryck på klockikonen i huvudet på ett poddkort (Sveriges Radio eller extern iTunes-podd) så läggs podden i kön. I kökortet kan du också söka bland alla poddar som finns i appen och lägga till dem, och ta bort en podd genom att svepa vänster på raden (eller med papperskorgen). Kön ligger kvar i telefonens `localStorage` tills du trycker **Skicka till klockan**; då skickas den som en rad via den anonyma relay-tjänsten ntfy.sh (inget konto; bara poddarnas id, titel och för externa poddar senaste avsnittets ljud-URL) och kön rensas.
 
-- På klockan: **Mediaspelare → Min Radio** öppnar `garmin.html` på telefonen (i Garmin Connects webbvy).
-- På sidan: välj upp till 12 poddar och tryck **Skicka till klockan**. Sidan skickar valet tillbaka till klockan via `http://localhost?sync=<id,id,…>`.
-- Vid synk laddar klockan ner senaste avsnittet av varje vald podd. I uppspelningsvyn väljer du avsnitt eller **Spela alla**.
-
-Appen är kompilerad för `fr965` med Connect IQ SDK 9.3.1, men **inte provad på en riktig klocka än**. För att bygga och publicera behövs Garmin Connect IQ SDK Manager (kräver ett Garmin-konto) och senare ett Garmin-utvecklarkonto för Connect IQ Store; se `garmin/README.md`. Se även `garmin.html` (sidan klockan öppnar) längst upp i repot.
+Klockappen i `garmin/` är en Connect IQ-app (Audio Content Provider) för Forerunner 965. Vid synk läser den kön från samma ntfy.sh-ämne och laddar ner det senaste avsnittet av varje podd: SR-poddar via `api.sr.se`, externa poddar från den URL telefonen skickade. Sedan spelar klockans mediaspelare upp avsnitten. Appen är kompilerad för `fr965` med Connect IQ SDK 9.3.1 men **inte provad på en riktig klocka än**; bygg- och publiceringssteg finns i `garmin/README.md`.
 
 ## Utveckling & verifiering
 

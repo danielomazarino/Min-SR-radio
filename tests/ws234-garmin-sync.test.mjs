@@ -1,16 +1,14 @@
 /**
- * WS234 — Garmin sync for the Forerunner 965.
+ * WS234 — Garmin sync for the Forerunner 965 (queue relay).
  *
- * What the owner gets: a Connect IQ audio-content-provider app under garmin/
- * and a small static page (garmin.html) on the Min Radio site. The watch asks
- * Garmin Connect to open garmin.html in the phone web view; the page lets the
- * owner pick SR podcasts and redirects to http://localhost?sync=<ids>; Garmin
- * returns that value to the watch, and the watch downloads the latest episode
- * of each selected podcast directly from Sveriges Radio.
+ * What the owner gets: a Connect IQ audio-content-provider app under garmin/.
+ * The Min Radio app stores a persistent Garmin queue and publishes it as one
+ * tab-separated line to a random ntfy.sh topic; the watch's SyncDelegate
+ * reads the latest line from the same topic and downloads the latest episode
+ * of every entry (SR API for SR entries, a direct URL for external podcasts).
  *
- * The source-shape checks below guard the contract between those pieces (the
- * URL, the query parameter, the manifest type and the no-account design). The
- * page itself is exercised in the browser rig.
+ * These source-shape checks guard the contract between app.js and the watch
+ * sources. The app UI is exercised in the browser rig.
  */
 
 import { test } from 'node:test';
@@ -23,13 +21,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-const HTML = read('garmin.html');
+const APP_JS = read('app.js');
 const MANIFEST = read('garmin/manifest.xml');
 const CONSTANTS = read('garmin/source/Constants.mc');
 const APP = read('garmin/source/MinRadioApp.mc');
 const SYNC = read('garmin/source/SyncDelegate.mc');
 const SYNC_VIEW = read('garmin/source/ConfigureSyncView.mc');
-const BUILD = read('scripts/build-pages.mjs');
+const CONTENT = read('garmin/source/ContentDelegate.mc');
+const ITERATOR = read('garmin/source/ContentIterator.mc');
 
 test('WS234: the watch app is an audio content provider for the Forerunner 965', () => {
   assert.match(MANIFEST, /type="audio-content-provider-app"/);
@@ -42,36 +41,29 @@ test('WS234: the watch app is an audio content provider for the Forerunner 965',
   assert.match(APP, /function getSyncConfigurationView\(/);
   assert.match(APP, /function getPlaybackConfigurationView\(/);
   assert.match(APP, /function getProviderIconInfo\(/);
+  assert.match(CONTENT, /extends Media\.ContentDelegate/);
+  assert.match(ITERATOR, /extends Media\.ContentIterator/);
 });
 
-test('WS234: watch and page agree on the sync URL, result URL and parameter', () => {
-  const page = /const SYNC_PAGE_URL = "([^"]+)"/.exec(CONSTANTS)?.[1];
-  const result = /const RESULT_URL = "([^"]+)"/.exec(CONSTANTS)?.[1];
-  const param = /const SYNC_PARAM = "([^"]+)"/.exec(CONSTANTS)?.[1];
-  assert.equal(page, 'https://danielomazarino.github.io/Min-SR-radio/garmin.html');
-  assert.equal(result, 'http://localhost');
-  assert.equal(param, 'sync');
-  // The page redirects to exactly the URL the watch listens for. Assert the
-  // JS expression (not just a comment mentioning the URL).
-  assert.match(HTML, /'http:\/\/localhost\?sync='\s*\+\s*selected\.join\(','\)/,
-    'garmin.html must build the redirect from resultUrl + ? + sync parameter + selected ids');
-  assert.match(HTML, /programs\/index\?filter=program\.haspod&filtervalue=true&size=500&format=json/,
-    'the page lists SR programmes that have podcasts');
-  assert.match(HTML, /Skicka till klockan/);
-  assert.match(HTML, /localStorage/);
+test('WS234: app and watch share the same relay topic and endpoint', () => {
+  const topicApp = /const GARMIN_RELAY_TOPIC = '([^']+)'/.exec(APP_JS)?.[1];
+  const baseApp = /const GARMIN_RELAY_BASE = '([^']+)'/.exec(APP_JS)?.[1];
+  const topicWatch = /const QUEUE_TOPIC = "([^"]+)"/.exec(CONSTANTS)?.[1];
+  const baseWatch = /const RELAY_BASE = "([^"]+)"/.exec(CONSTANTS)?.[1];
+  assert.equal(topicApp, topicWatch, 'the app publishes to the topic the watch reads');
+  assert.equal(baseApp, baseWatch, 'both sides use the same relay host');
+  assert.match(topicApp, /^minradio-garmin-[a-f0-9]{16,}$/);
+  assert.equal(baseApp, 'https://ntfy.sh');
+  // App publishes the v1 tab-separated line; watch reads /raw and splits on tab.
+  assert.match(APP_JS, /const tokens = \['v1'\]/);
+  assert.match(APP_JS, /tokens\.join\('\\t'\)/);
+  assert.match(SYNC, /MinRadioConst\.RELAY_BASE \+ "\/" \+ MinRadioConst\.QUEUE_TOPIC \+ "\/raw"/);
+  assert.match(SYNC, /splitBy\(payload, "\\t"\)/);
+  assert.match(SYNC, /"poll" => 1, "since" => "all"/);
 });
 
-test('WS234: sign-in uses the Garmin Connect web view and the OAuth callback', () => {
-  assert.match(SYNC_VIEW, /Communications\.makeOAuthRequest\(\s*MinRadioConst\.SYNC_PAGE_URL/);
-  assert.match(SYNC_VIEW, /MinRadioConst\.RESULT_URL/);
-  assert.match(SYNC_VIEW, /Communications\.OAUTH_RESULT_TYPE_URL/);
-  assert.match(SYNC_VIEW, /MinRadioConst\.SYNC_PARAM\s*=>\s*MinRadioConst\.SYNC_PARAM/);
-  assert.match(APP, /Communications\.registerForOAuthMessages\(method\(:onOAuthMessage\)\)/);
-  assert.match(APP, /function onOAuthMessage\(message as Communications\.OAuthMessage\)/);
-  assert.match(APP, /MinRadioStore\.setSyncSpec\(spec\)/);
-});
-
-test('WS234: sync fetches directly from Sveriges Radio with no account system', () => {
+test('WS234: the watch reads the queue and downloads from Sveriges Radio without an account', () => {
+  assert.match(SYNC, /HTTP_RESPONSE_CONTENT_TYPE_TEXT_PLAIN/);
   assert.match(SYNC, /MinRadioConst\.EPISODES_API/);
   assert.match(SYNC, /"programid" => programId/);
   assert.match(SYNC, /HTTP_RESPONSE_CONTENT_TYPE_JSON/);
@@ -82,12 +74,9 @@ test('WS234: sync fetches directly from Sveriges Radio with no account system', 
   assert.match(SYNC, /Communications\.notifySyncProgress\(/);
   assert.match(SYNC, /Communications\.notifySyncComplete\(/);
   assert.match(SYNC, /contentRef\.getId\(\)/);
-  // No login/account/token in the sync path.
-  assert.ok(!/password|Authorization|Bearer|login/i.test(SYNC),
-    'the watch sync must not depend on an account');
-});
-
-test('WS234: the build ships garmin.html with the site', () => {
-  assert.match(BUILD, /const assets = \[[^\]]*'garmin\.html'/);
-  assert.match(BUILD, /for \(const file of \[[^\]]*'garmin\.html'\]\) copyFile\(file\)/);
+  assert.match(SYNC, /"provider" => "itunes"/);
+  // No login/account/token path on the watch or in the sync config view.
+  assert.ok(!/registerForOAuthMessages|makeOAuthRequest|onOAuthMessage/.test(APP + SYNC_VIEW + SYNC),
+    'the watch must not depend on an account or Garmin web login');
+  assert.ok(!/password|Authorization|Bearer|login/i.test(SYNC));
 });
