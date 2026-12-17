@@ -137,7 +137,7 @@ snapshot.
 
 1. Sign in at **https://apps.garmin.com/en-US/developer/upload** (Garmin
    developer account), open the existing Min Radio beta app and upload the new
-   `.iq` build as version **1.7.0**. Garmin validates the binary, then asks for
+   `.iq` build as version **1.8.0**. Garmin validates the binary, then asks for
    the description, screenshots and privacy details. The manifest carries the
    fixed app id (`a37031ddc99046db93fac17f794fcd12`).
 2. While approval is pending the developer can download the app on their own
@@ -151,8 +151,8 @@ snapshot.
 - **Live radio** — Connect IQ's audio content provider model is download-then-
   play; SR live channels are not part of this app.
 - **Device testing:** earlier beta builds have been synced and played on a
-  physical Forerunner 965. Version 1.7.0 (Next-first controls, plain cached
+  physical Forerunner 965. Version 1.8.0 (Next-first controls, plain cached
   content for playback, download progress callbacks, Garmin -400 response
   handling, artwork on item request/start/resume) compiles for `fr965`, but the
   owner still needs to test playback, artwork, skip buttons and the refreshed
-  menu on the watch after installing build 1.7.0.
+  menu on the watch after installing build 1.8.0.
