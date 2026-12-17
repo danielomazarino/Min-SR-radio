@@ -7,7 +7,7 @@ class ContentIterator extends Media.ContentIterator {
     private var mPlaylist as Array;
     private var mIndex as Number;
 
-    function initialize() {
+    function initialize(startRef as String or Null) {
         ContentIterator.initialize();
         mIndex = 0;
         mPlaylist = [] as Array;
@@ -24,6 +24,16 @@ class ContentIterator extends Media.ContentIterator {
             for (var i = 0; i < refs.size(); i++) {
                 if (refs[i] != null) {
                     mPlaylist.add(refs[i].toString());
+                }
+            }
+        }
+
+        // The ref passed to Media.startPlayback() picks the start episode.
+        if (startRef != null) {
+            for (var i = 0; i < mPlaylist.size(); i++) {
+                if (mPlaylist[i].toString().equals(startRef)) {
+                    mIndex = i;
+                    break;
                 }
             }
         }
@@ -57,20 +67,6 @@ class ContentIterator extends Media.ContentIterator {
         } catch (e) {
         }
         return false;
-    }
-
-    private function applyInfo(content as Media.Content, info as Dictionary or Null) as Media.Content {
-        if (info != null) {
-            try {
-                var md = new Media.ContentMetadata();
-                md.title = info["title"];
-                md.artist = info["programName"];
-                md.album = info["programName"];
-                content.setMetadata(md);
-            } catch (e) {
-            }
-        }
-        return content;
     }
 
     // Resolve one cached episode. First try its stored refId (normalised to a
@@ -110,17 +106,55 @@ class ContentIterator extends Media.ContentIterator {
         return null;
     }
 
+    private function isEmpty(s as Object or Null) as Boolean {
+        return s == null || (s instanceof String && s.toString().length() == 0);
+    }
+
     private function contentAt(index as Number) as Media.Content or Null {
         if (index < 0 || index >= mPlaylist.size()) {
             return null;
         }
         var refId = mPlaylist[index].toString();
         var info = MinRadioStore.findDownloadByRefId(refId);
-        var content = contentFromCached(refId, info);
-        if (content != null) {
-            return applyInfo(content, info);
+        var cached = contentFromCached(refId, info);
+        if (cached == null) {
+            return null;
         }
-        return null;
+        var md = new Media.ContentMetadata();
+        try {
+            var old = cached.getMetadata();
+            if (old != null) {
+                md.title = old.title;
+                md.artist = old.artist;
+                md.album = old.album;
+            }
+        } catch (e) {
+        }
+        if (info != null) {
+            try {
+                if (isEmpty(md.title) && info["title"] != null) {
+                    md.title = info["title"].toString();
+                }
+                if (isEmpty(md.artist) && info["programName"] != null) {
+                    md.artist = info["programName"].toString();
+                }
+                if (isEmpty(md.album) && info["programName"] != null) {
+                    md.album = info["programName"].toString();
+                }
+            } catch (e) {
+            }
+        }
+        if (isEmpty(md.title)) {
+            md.title = "Episode";
+        }
+        if (isEmpty(md.artist)) {
+            md.artist = "Min Radio";
+        }
+        try {
+            return new Media.ActiveContent(cached.getContentRef(), md, 0);
+        } catch (e) {
+            return cached;
+        }
     }
 
     function get() as Media.Content or Null {
@@ -190,15 +224,15 @@ class ContentIterator extends Media.ContentIterator {
         var profile = new Media.PlaybackProfile();
         var delta = MinRadioStore.getSkipInterval();
         profile.attemptSkipAfterThumbsDown = false;
-        // Use Garmin's native controls. The 1.4 custom 48x48 SystemButton
-        // replacement was the change that preceded the two-play-button
-        // regression, so let the media player draw its own controls here.
+        // Same control order as the working PocketCasts provider: the first
+        // entry is the device's media hotkey, so SKIP_BACKWARD leads and
+        // PLAYBACK is not first (which produced the duplicate play control).
         profile.playbackControls = [
+            Media.PLAYBACK_CONTROL_SKIP_BACKWARD,
             Media.PLAYBACK_CONTROL_PLAYBACK,
+            Media.PLAYBACK_CONTROL_SKIP_FORWARD,
             Media.PLAYBACK_CONTROL_PREVIOUS,
             Media.PLAYBACK_CONTROL_NEXT,
-            Media.PLAYBACK_CONTROL_SKIP_FORWARD,
-            Media.PLAYBACK_CONTROL_SKIP_BACKWARD,
         ];
         profile.playbackNotificationThreshold = 1;
         profile.requirePlaybackNotification = false;

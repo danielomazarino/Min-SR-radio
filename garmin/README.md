@@ -52,20 +52,25 @@ account and no Min Radio server are involved.
    - deletes cached episodes whose keys are no longer in the playlist, and
      removes everything when the snapshot is an empty `v3`.
 5. The watch keeps the playlist order in `queueOrder`. In the playback
-   configuration view the top-level menu has three entries:
-   - **Playlist** — the downloaded episodes plus **Play all**. Choosing any
-     episode starts the whole downloaded playlist from that episode, so
-     next/previous skip between all downloaded episodes.
+   configuration view the top-level menu is rebuilt every time it is shown, so
+   the episode count is current after returning from a sync. It has three
+   entries:
+   - **Playlist** — the downloaded episodes (with their saved cover art) plus
+     **Play all**. Choosing any episode starts the whole downloaded playlist
+     from that episode, so next/previous skip between all downloaded episodes.
+     The chosen content-ref id is passed to `Media.startPlayback(ref)` and
+     selected by `getContentDelegate(args)`; the iterator returns
+     `Media.ActiveContent` with metadata.
    - **Settings** — **Skip interval** (15/30/45/60 s). Choosing a value updates
      the Settings row immediately and applies the new ± skip interval to the
-     native player. Version 1.5 uses Garmin's built-in skip controls (the
+     native player. Version 1.6 uses Garmin's built-in skip controls (the
      built-in graphic still shows 30 s; the actual jump uses the chosen
      interval) while the custom icon replacement is isolated.
    - **Sync** — starts a playlist sync directly.
 
    Pause/resume and interruptions (headphone/phone/activity) are handled by
    Garmin's native media player; the app does not pause, stop or seek playback
-   itself, and only updates the episode's cover when a track starts.
+   itself, and only updates the episode's cover when a track starts or resumes.
 
 The Min Radio app publishes the current playlist on app open and on every
 change, but **Garmin decides when the watch syncs** (the web page cannot wake
@@ -86,7 +91,7 @@ snapshot.
   episodes to the watch media player in playlist order, with string-normalised
   ref IDs and a cached-audio fallback for older sync entries.
 - `source/ConfigureSyncView.mc` — sync configuration screen.
-- `source/ConfigurePlaybackView.mc` — Playlist / Settings / Sync menu.
+- `source/ConfigurePlaybackView.mc` — refreshed Playlist / Settings / Sync menu and its delegates.
 - `source/Store.mc` — persistent object-store helpers (downloads, queue order,
   selected playback track).
 - `source/Constants.mc` — relay host and queue topic.
@@ -125,7 +130,7 @@ snapshot.
 
 1. Sign in at **https://apps.garmin.com/en-US/developer/upload** (Garmin
    developer account), open the existing Min Radio beta app and upload the new
-   `.iq` build as version **1.5.0**. Garmin validates the binary, then asks for
+   `.iq` build as version **1.6.0**. Garmin validates the binary, then asks for
    the description, screenshots and privacy details. The manifest carries the
    fixed app id (`a37031ddc99046db93fac17f794fcd12`).
 2. While approval is pending the developer can download the app on their own
@@ -139,7 +144,8 @@ snapshot.
 - **Live radio** — Connect IQ's audio content provider model is download-then-
   play; SR live channels are not part of this app.
 - **Device testing:** earlier beta builds have been synced and played on a
-  physical Forerunner 965. Version 1.5.0 (nested Playlist/Settings/Sync menu,
-  immediate skip-label update, native playback controls, safe ref resolution)
-  compiles for `fr965`, but the owner still needs to test playback, skip
-  buttons and the new menu on the watch after installing build 1.5.0.
+  physical Forerunner 965. Version 1.6.0 (refreshed episode count, artwork
+  icons, selected-ref playback through `ActiveContent`, native control order)
+  compiles for `fr965`, but the owner still needs to test playback, artwork,
+  skip buttons and the refreshed menu on the watch after installing build
+  1.6.0.

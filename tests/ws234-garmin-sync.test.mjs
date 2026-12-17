@@ -48,13 +48,14 @@ test('WS234: the watch app is an audio content provider for the Forerunner 965',
 });
 
 test('WS234: watch config views wire their input delegates so Back and Menu work', () => {
-  assert.match(APP, /return \[new ConfigurePlaybackView\(\), new ConfigurePlaybackInputDelegate\(\)\]/);
+  // SUPERSEDED in 1.6: the initial playback view is a refreshed Menu2, not a
+  // wrapper View with a BehaviorDelegate; Back is handled by ConfigurePlaybackDelegate.
+  assert.match(APP, /return \[new PlaybackMenu\(\), new ConfigurePlaybackDelegate\(\)\]/);
   assert.match(APP, /return \[new ConfigureSyncView\(\), new ConfigureSyncDelegate\(\)\]/);
-  assert.match(PLAYBACK, /class ConfigurePlaybackInputDelegate extends WatchUi\.BehaviorDelegate/);
-  assert.match(PLAYBACK, /function onBack\(\) as Boolean/);
-  assert.match(PLAYBACK, /function onSelect\(\) as Boolean/);
+  assert.match(PLAYBACK, /class PlaybackMenu extends WatchUi\.Menu2/);
+  assert.match(PLAYBACK, /function onShow\(\) as Void/);
+  assert.match(PLAYBACK, /function onBack\(\) as Void/);
   assert.match(PLAYBACK, /Communications\.startSync\(\)/);
-  assert.match(PLAYBACK, /Run Sync to download them/);
   assert.match(SYNC_VIEW, /class ConfigureSyncDelegate extends WatchUi\.BehaviorDelegate/);
   assert.match(SYNC_VIEW, /function onBack\(\) as Boolean/);
   // Callbacks passed with method(:...) must be public; a private symbol is not
@@ -142,7 +143,7 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
   assert.doesNotMatch(STORE, /syncSpec|getSyncIds/);
   assert.match(ITERATOR, /MinRadioStore\.getQueueRefIds\(\)/);
   assert.match(CONTENT, /function resetContentIterator\(\)/);
-  assert.match(CONTENT, /mIterator = new ContentIterator\(\)/);
+  assert.match(CONTENT, /mIterator = new ContentIterator\(null\)/);
   assert.match(PLAYBACK, /MinRadioStore\.getQueueRefIds\(\)/);
   assert.match(PLAYBACK, /refs\[\(selected \+ i\) % refs\.size\(\)\]/);
   assert.match(ITERATOR, /profile\.skipPreviousThreshold = 4/);
@@ -159,8 +160,8 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
   assert.match(ITERATOR, /profile\.skipBackwardTimeDelta = delta/);
   assert.match(PLAYBACK, /Skip interval/);
   assert.match(PLAYBACK, /class ConfigureSkipDelegate extends WatchUi\.Menu2InputDelegate/);
-  // Native player owns pause/resume: onSong only changes artwork on START.
-  assert.match(CONTENT, /if \(songEvent == Media\.SONG_EVENT_START\)/);
+  // Native player owns pause/resume: onSong only changes artwork on START/RESUME.
+  assert.match(CONTENT, /if \(songEvent == Media\.SONG_EVENT_START \|\| songEvent == Media\.SONG_EVENT_RESUME\)/);
   assert.doesNotMatch(CONTENT, /stopPlayback|startPlayback/);
   // A failed download is counted and does not stop the rest of the sync.
   assert.match(SYNC, /mFailed\+\+;\s*advance\(\);/);
@@ -168,36 +169,59 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
   assert.match(SYNC, /Communications\.makeImageRequest\(/);
   assert.match(SYNC, /MinRadioStore\.getArtwork\(existing\["refId"\]\) == null/);
   assert.match(SYNC, /MinRadioStore\.deleteArtwork\(info\["refId"\]\)/);
-  assert.match(CONTENT, /Media\.setAlbumArt\(art as Graphics\.BitmapType\)/);
-  // SUPERSEDED in 1.5: the flat menu's "Press START to sync" hint is replaced
-  // by a real Sync menu item, while START remains a fallback on the message.
-  assert.match(PLAYBACK, /Run Sync to download them/);
+  assert.match(CONTENT, /Media\.setAlbumArt\(MinRadioStore\.getArtworkBitmap\(contentRefId\)\)/);
+  assert.match(STORE, /function getArtworkBitmap\(refId as Object\)/);
+  // The Sync menu item is in the refreshed PlaybackMenu.
   assert.match(PLAYBACK, /Communications\.startSync\(\)/);
 });
 
-test('WS236: Garmin 1.5 top-level menu is Playlist, Settings and Sync', () => {
+test('WS236+237: Garmin menu refreshes counts, groups items, and attaches artwork', () => {
   const manifest = read('garmin/manifest.xml');
   assert.match(manifest, /id="a37031ddc99046db93fac17f794fcd12"/);
-  assert.match(manifest, /version="1\.5\.0"/);
+  assert.match(manifest, /version="1\.6\.0"/);
 
-  const rootMenu = /var menu = new WatchUi\.Menu2\(\{:title => "Min Radio"\}\)[\s\S]*?WatchUi\.pushView\(menu, new ConfigurePlaybackDelegate\(\)/.exec(PLAYBACK)?.[0] || '';
-  assert.match(rootMenu, /new WatchUi\.MenuItem\("Playlist", countLabel, "playlist", null\)/);
-  assert.match(rootMenu, /new WatchUi\.MenuItem\("Settings", "Skip interval", "settings", null\)/);
-  assert.match(rootMenu, /new WatchUi\.MenuItem\("Sync", "Get playlist from phone", "sync", null\)/);
+  const menuClass = /class PlaybackMenu extends WatchUi\.Menu2[\s\S]*?class ConfigurePlaybackDelegate/.exec(PLAYBACK)?.[0] || '';
+  assert.match(menuClass, /function onShow\(\) as Void \{[\s\S]*?deleteItem\(0\)[\s\S]*?fill\(\);[\s\S]*?Menu2\.onShow\(\);/);
+  assert.match(menuClass, /var downloads = MinRadioStore\.getDownloads\(\);/);
+  assert.match(menuClass, /add\(new WatchUi\.MenuItem\("Playlist", countLabel, "playlist", null\)\)/);
+  assert.match(menuClass, /add\(new WatchUi\.MenuItem\("Settings", "Skip interval", "settings", null\)\)/);
+  assert.match(menuClass, /add\(new WatchUi\.MenuItem\("Sync", "Get playlist from phone", "sync", null\)\)/);
   assert.match(PLAYBACK, /if \(key\.equals\("playlist"\)\) \{\s*pushPlaylistMenu\(\);/);
   assert.match(PLAYBACK, /else if \(key\.equals\("settings"\)\) \{\s*pushSettingsMenu\(\);/);
   assert.match(PLAYBACK, /else if \(key\.equals\("sync"\)\) \{\s*Communications\.startSync\(\);/);
 
-  // Playlist submenu holds episodes + Play all, and Settings holds skip interval.
+  // Playlist submenu holds episodes with artwork icons + Play all.
   const playlistMenu = /private function pushPlaylistMenu\(\)[\s\S]*?WatchUi\.pushView\(menu, new ConfigurePlaylistDelegate\(\)/.exec(PLAYBACK)?.[0] || '';
   assert.match(playlistMenu, /new WatchUi\.Menu2\(\{:title => "Playlist"\}\)/);
   assert.match(playlistMenu, /new WatchUi\.MenuItem\("Play all", "Every downloaded episode", "all", null\)/);
   assert.match(playlistMenu, /new WatchUi\.MenuItem\("No episodes yet", "Use Sync to add episodes", "noop", null\)/);
+  assert.match(playlistMenu, /menu\.addItem\(playlistItem\(/);
+  assert.match(PLAYBACK, /private function playlistItem\(label as String, sub as String or Null, refId as String\)[\s\S]*?var art = MinRadioStore\.getArtworkBitmap\(refId\);[\s\S]*?return new WatchUi\.MenuItem\(label, sub, refId, \{:icon => art\}\);/);
   assert.match(PLAYBACK, /class ConfigurePlaylistDelegate extends WatchUi\.Menu2InputDelegate/);
-  assert.match(PLAYBACK, /WatchUi\.popView\(WatchUi\.SLIDE_IMMEDIATE\);\s*Media\.startPlayback\(null\);/);
   const settingsMenu = /private function pushSettingsMenu\(\)[\s\S]*?WatchUi\.pushView\(menu, new ConfigureSettingsDelegate\(skipItem\)/.exec(PLAYBACK)?.[0] || '';
   assert.match(settingsMenu, /new WatchUi\.Menu2\(\{:title => "Settings"\}\)/);
   assert.match(settingsMenu, /new WatchUi\.MenuItem\("Skip interval", current\.toString\(\) \+ " s", "skip", null\)/);
+});
+
+test('WS237: playback passes the chosen ref and uses ActiveContent like a working provider', () => {
+  // The selected episode ref goes through Media.startPlayback(ref) into
+  // getContentDelegate(args), not through a null argument.
+  assert.match(APP, /var startRef = args instanceof String \? args\.toString\(\) : null;/);
+  assert.match(APP, /return new ContentDelegate\(startRef\);/);
+  assert.match(CONTENT, /function initialize\(startRef as String or Null\)/);
+  assert.match(CONTENT, /mIterator = new ContentIterator\(startRef\)/);
+  assert.match(ITERATOR, /function initialize\(startRef as String or Null\)/);
+  assert.match(ITERATOR, /mPlaylist\[i\]\.toString\(\)\.equals\(startRef\)/);
+  assert.match(PLAYBACK, /Media\.startPlayback\(list\[0\]\.toString\(\)\);/);
+  assert.match(PLAYBACK, /Media\.startPlayback\(refs\[selected\]\.toString\(\)\);/);
+  assert.match(PLAYBACK, /Media\.startPlayback\(key\);/);
+  const playlistDelegate = /class ConfigurePlaylistDelegate[\s\S]*?class ConfigureSettingsDelegate/.exec(PLAYBACK)?.[0] || '';
+  assert.doesNotMatch(playlistDelegate, /WatchUi\.popView\([\s\S]*?Media\.startPlayback/,
+    'do not pop the playlist submenu before starting playback');
+  // The provider returns ActiveContent with metadata and start position.
+  assert.match(ITERATOR, /new Media\.ActiveContent\(cached\.getContentRef\(\), md, 0\)/);
+  // Control order matches the working Forerunner 965 audio-provider example.
+  assert.match(ITERATOR, /profile\.playbackControls = \[\s*Media\.PLAYBACK_CONTROL_SKIP_BACKWARD,\s*Media\.PLAYBACK_CONTROL_PLAYBACK,\s*Media\.PLAYBACK_CONTROL_SKIP_FORWARD,\s*Media\.PLAYBACK_CONTROL_PREVIOUS,\s*Media\.PLAYBACK_CONTROL_NEXT,/);
 });
 
 test('WS236: picking a skip interval updates the Settings row immediately', () => {
@@ -223,7 +247,8 @@ test('WS236: Garmin iterator resolves stale ref ids against cached audio', () =>
   assert.match(ITERATOR, /cachedId\.toString\(\)\.equals\(refId\)/);
   assert.match(ITERATOR, /matchesInfo\(cached, info\)/);
   assert.match(ITERATOR, /if \(count == 1 && mPlaylist\.size\(\) == 1\) \{\s*return only;/);
-  assert.match(ITERATOR, /var content = contentFromCached\(refId, info\);/);
+  assert.match(ITERATOR, /var cached = contentFromCached\(refId, info\);/);
   // The native controls stay plain after removing the custom 48x48 override.
-  assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_PLAYBACK,\s*Media\.PLAYBACK_CONTROL_PREVIOUS,\s*Media\.PLAYBACK_CONTROL_NEXT,\s*Media\.PLAYBACK_CONTROL_SKIP_FORWARD,\s*Media\.PLAYBACK_CONTROL_SKIP_BACKWARD,/);
+  assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_SKIP_FORWARD/);
+  assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_SKIP_BACKWARD/);
 });

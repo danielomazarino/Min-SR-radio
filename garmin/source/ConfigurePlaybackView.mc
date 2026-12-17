@@ -1,79 +1,60 @@
 import Toybox.Communications;
-import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Media;
 import Toybox.WatchUi;
 
-// Shown when the Media Player opens Min Radio to configure playback.
-// Top-level menu: Playlist (downloaded episodes + Play all), Settings (skip
-// interval), Sync (pull the current playlist from the Min Radio app).
-class ConfigurePlaybackView extends WatchUi.View {
-    private var mMenuShown as Boolean;
-    private var mMessage as String;
+// Initial playback-configuration view. Rebuilt every time it is shown so the
+// downloaded-episode count is current after returning from a sync.
+class PlaybackMenu extends WatchUi.Menu2 {
+    private var mItemCount as Number;
 
     function initialize() {
-        View.initialize();
-        mMenuShown = false;
-        mMessage = "No episodes yet\nChoose episodes on your phone\nRun Sync to download them";
+        Menu2.initialize({:title => "Min Radio"});
+        mItemCount = 0;
+        fill();
     }
 
     function onShow() as Void {
-        if (!mMenuShown) {
-            var downloads = MinRadioStore.getDownloads();
-            var count = downloads.size();
-            var countLabel = "No episodes yet";
-            if (count == 1) {
-                countLabel = "1 episode";
-            } else if (count > 1) {
-                countLabel = count.toString() + " episodes";
-            }
-            var menu = new WatchUi.Menu2({:title => "Min Radio"});
-            menu.addItem(new WatchUi.MenuItem("Playlist", countLabel, "playlist", null));
-            menu.addItem(new WatchUi.MenuItem("Settings", "Skip interval", "settings", null));
-            menu.addItem(new WatchUi.MenuItem("Sync", "Get playlist from phone", "sync", null));
-            WatchUi.pushView(menu, new ConfigurePlaybackDelegate(), WatchUi.SLIDE_IMMEDIATE);
-            mMenuShown = true;
-        } else {
-            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        while (mItemCount > 0) {
+            deleteItem(0);
+            mItemCount--;
         }
+        fill();
+        Menu2.onShow();
     }
 
-    function onUpdate(dc as Graphics.Dc) as Void {
-        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
-        dc.clear();
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
-        dc.drawText(dc.getWidth() / 2, dc.getHeight() / 2, Graphics.FONT_XTINY, mMessage,
-            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-    }
-}
-
-// Root input for the initial playback view. Without a BehaviorDelegate the
-// watch buttons do nothing while this view is open, so the user cannot leave.
-class ConfigurePlaybackInputDelegate extends WatchUi.BehaviorDelegate {
-    function initialize() {
-        BehaviorDelegate.initialize();
+    private function add(item as WatchUi.MenuItem) as Void {
+        addItem(item);
+        mItemCount++;
     }
 
-    function onBack() as Boolean {
-        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-        return true;
-    }
-
-    // START on any fallback empty screen also starts a sync.
-    function onSelect() as Boolean {
-        Communications.startSync();
-        return true;
-    }
-
-    function onMenu() as Boolean {
-        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-        return true;
+    private function fill() as Void {
+        var downloads = MinRadioStore.getDownloads();
+        var count = downloads.size();
+        var countLabel = "No episodes yet";
+        if (count == 1) {
+            countLabel = "1 episode";
+        } else if (count > 1) {
+            countLabel = count.toString() + " episodes";
+        }
+        add(new WatchUi.MenuItem("Playlist", countLabel, "playlist", null));
+        add(new WatchUi.MenuItem("Settings", "Skip interval", "settings", null));
+        add(new WatchUi.MenuItem("Sync", "Get playlist from phone", "sync", null));
+        setFocus(0);
     }
 }
 
 class ConfigurePlaybackDelegate extends WatchUi.Menu2InputDelegate {
     function initialize() {
         Menu2InputDelegate.initialize();
+    }
+
+    private function playlistItem(label as String, sub as String or Null, refId as String) as WatchUi.MenuItem {
+        var art = MinRadioStore.getArtworkBitmap(refId);
+        if (art != null) {
+            return new WatchUi.MenuItem(label, sub, refId, {:icon => art});
+        }
+        return new WatchUi.MenuItem(label, sub, refId, null);
     }
 
     private function pushPlaylistMenu() as Void {
@@ -89,11 +70,10 @@ class ConfigurePlaybackDelegate extends WatchUi.Menu2InputDelegate {
                     label = info["programName"];
                 }
                 var sub = info["programName"];
-                menu.addItem(new WatchUi.MenuItem(
+                menu.addItem(playlistItem(
                     label == null ? "Episode" : label.toString(),
                     sub == null ? null : sub.toString(),
-                    refId,
-                    null
+                    refId
                 ));
                 count++;
             }
@@ -130,7 +110,11 @@ class ConfigurePlaybackDelegate extends WatchUi.Menu2InputDelegate {
     }
 
     function onBack() as Void {
-        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        if (MinRadioStore.getDownloads().size() > 0) {
+            WatchUi.popView(WatchUi.SLIDE_RIGHT);
+        } else {
+            Media.startPlayback(null);
+        }
     }
 }
 
@@ -154,30 +138,34 @@ class ConfigurePlaylistDelegate extends WatchUi.Menu2InputDelegate {
             for (var i = 0; i < refs.size(); i++) {
                 list.add(refs[i].toString());
             }
-        } else {
-            // Start the WHOLE downloaded playlist at the chosen episode so
-            // next/previous can skip between all downloaded podcasts.
-            var selected = -1;
-            for (var i = 0; i < refs.size(); i++) {
-                if (refs[i].toString().equals(key)) {
-                    selected = i;
-                    break;
-                }
+            if (list.size() == 0) {
+                return;
             }
-            if (selected >= 0) {
-                for (var i = 0; i < refs.size(); i++) {
-                    list.add(refs[(selected + i) % refs.size()].toString());
-                }
-            } else {
-                list.add(key);
-            }
-        }
-        if (list.size() == 0) {
+            MinRadioStore.setPlaylist(list);
+            Media.startPlayback(list[0].toString());
             return;
         }
-        MinRadioStore.setPlaylist(list);
-        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-        Media.startPlayback(null);
+        // Start the whole downloaded playlist at the chosen episode so
+        // next/previous can skip between all downloaded podcasts. The chosen
+        // ref is also passed to getContentDelegate() as the start marker.
+        var selected = -1;
+        for (var i = 0; i < refs.size(); i++) {
+            if (refs[i].toString().equals(key)) {
+                selected = i;
+                break;
+            }
+        }
+        if (selected >= 0) {
+            for (var i = 0; i < refs.size(); i++) {
+                list.add(refs[(selected + i) % refs.size()].toString());
+            }
+            MinRadioStore.setPlaylist(list);
+            Media.startPlayback(refs[selected].toString());
+        } else {
+            list.add(key);
+            MinRadioStore.setPlaylist(list);
+            Media.startPlayback(key);
+        }
     }
 
     function onBack() as Void {

@@ -3,6 +3,7 @@
 //   queueOrder — ordered array of episodeKey values (the phone playlist order)
 //   playlist  — optional array of refIds selected in Configure Playback
 import Toybox.Application;
+import Toybox.Graphics;
 import Toybox.Lang;
 
 module MinRadioStore {
@@ -96,6 +97,19 @@ module MinRadioStore {
 
     function getArtwork(refId as Object) as Object or Null {
         return Application.Storage.getValue(artworkKey(refId));
+    }
+
+    // Stored artwork as a drawable/player bitmap, or null if none is saved.
+    function getArtworkBitmap(refId as Object) as Graphics.BitmapType or Null {
+        var art = getArtwork(refId);
+        if (art == null) {
+            return null;
+        }
+        try {
+            return art as Graphics.BitmapType;
+        } catch (e) {
+            return null;
+        }
     }
 
     function deleteArtwork(refId as Object) as Void {

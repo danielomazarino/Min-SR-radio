@@ -13,7 +13,8 @@ class MinRadioApp extends Application.AudioContentProviderApp {
     }
 
     function getContentDelegate(args as Application.PersistableType) as Media.ContentDelegate {
-        return new ContentDelegate();
+        var startRef = args instanceof String ? args.toString() : null;
+        return new ContentDelegate(startRef);
     }
 
     function getSyncDelegate() as Communications.SyncDelegate or Null {
@@ -21,7 +22,7 @@ class MinRadioApp extends Application.AudioContentProviderApp {
     }
 
     function getPlaybackConfigurationView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
-        return [new ConfigurePlaybackView(), new ConfigurePlaybackInputDelegate()];
+        return [new PlaybackMenu(), new ConfigurePlaybackDelegate()];
     }
 
     function getSyncConfigurationView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
