@@ -5424,13 +5424,45 @@ body.player-gesture-lock {
 }
 .speed-option:active { opacity: 0.7; }
 
-/* ---------- WS235: Garmin watch queue ---------- */
-/* The watch icon joins the 44px card-header family. It sits leftmost in the
-   podcast card's controls, so its right margin solves the same 26.8px air
-   equation as the bookmark/star pair (WS144). */
-.pod-garmin-btn { margin-left: -13.5px; margin-right: -9.2px; }
+/* ---------- WS235 / WS239: Garmin watch playlist ---------- */
+/* WS239: the watch icon sits in the header of the episode's own card (not on
+   podcast episode rows). With that card's extra playlist icon the right-hand
+   group has six glyphs, so the row is laid out from the rendered ink edges.
+   The watch glyph is 11px wide inside its 44px box — much narrower than the
+   other icons — so its margins are derived from that width instead of
+   inheriting .pod-share-btn's -13.5px, which crammed it against the artwork.
+   Every pair in this compact row lands on the same measured air (~25.7px;
+   WS144's 26.8px target minus the 1px needed to fit the sixth icon at 390px). */
+.sheet-header-row.with-watch .garmin-episode-btn {
+  margin-left: -17.35px;
+  margin-right: 0.95px;
+}
+.sheet-header-row.with-watch .garmin-episode-btn:has(+ .epi-bookmark-btn) { margin-right: -1.83px; }
+.sheet-header-row.with-watch .pod-share-app-btn + .pod-share-btn { margin-left: -10.65px; }
+.sheet-header-row.with-watch .epi-bookmark-btn { margin-left: -7.72px; margin-right: 6.95px; }
 .garmin-queue-list { display: flex; flex-direction: column; }
 .garmin-queue-row { margin-bottom: 6px; }
+.garmin-queue-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.garmin-queue-title {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.garmin-queue-pod {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .garmin-send-btn {
   width: 100%;
   min-height: 44px;
@@ -5451,11 +5483,4 @@ body.player-gesture-lock {
   font-size: 12px;
   line-height: 1.4;
   color: var(--text-secondary);
-}
-.garmin-queue-search { margin-top: 4px; }
-.garmin-search-results {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-bottom: 8px;
 }

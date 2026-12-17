@@ -64,7 +64,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '120c45a';
+  const APP_BUILD = '346e959';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -13804,6 +13804,10 @@ function seekMeasureRecordText() {
     {
       month: 'December 2026',
       items: [
+        // ---- WS239 (owner, 2026-12-17): podcasts to modern Garmin watches.
+        // No model list: "modern models with the audio-provider API" is the
+        // reader-facing description the owner asked for.
+        'Poddar till Garmin-klockan: öppna ett avsnitts kort och tryck på klockikonen för att lägga det i Garmin-kön. I kön kan du svepa bort avsnitt och skicka hela listan till klockan igen — sedan synkar du i klockans mediaspelare. Fungerar på moderna Garmin-klockor med musikappar.',
         // ---- WS230 (owner, 2026-12-15): "simplify these the three bullets to
         // two and add info about the latest added things" ----
         // The two share bullets (WS185 + WS191) are now one; the long-press
@@ -15867,12 +15871,22 @@ function seekMeasureRecordText() {
   }
 
   /**
-   * Insert a control at the LEFT end of a card header's icon group, so the
-   * reading order is playlist, then the star/share/save that were already
-   * there, then the close. WS121 put those controls in `.sheet-header-row`.
+   * Insert a control into a card header's icon group. Without an anchor it
+   * goes at the LEFT end (playlist, then the star/share/save that were already
+   * there, then the close). With `afterSelector`, it goes immediately to the
+   * right of that existing control — used so the playlist icon keeps the left
+   * slot and the watch icon takes the position it has on cards without a
+   * playlist.
    */
-  function addHeaderControl(header, btn) {
+  function addHeaderControl(header, btn, afterSelector) {
     const row = header.querySelector('.sheet-header-row') || header;
+    if (afterSelector) {
+      const anchor = row.querySelector(afterSelector);
+      if (anchor) {
+        row.insertBefore(btn, anchor.nextSibling);
+        return;
+      }
+    }
     const closeBtn = row.querySelector('.sheet-close');
     const existing = row.querySelector('.pod-saved-btn, .pod-star-btn, .pod-share-btn, .epi-bookmark-btn, .playlist-btn');
     if (existing) row.insertBefore(btn, existing);
@@ -16904,8 +16918,9 @@ function seekMeasureRecordText() {
             }),
           }));
         }
-        // WS235: the watch icon on the episode's own card, beside the other
-        // episode actions. It queues THIS episode (never a show's latest).
+        // WS239: the watch icon keeps the slot it has on cards without a
+        // playlist. If a playlist icon exists, it sits to its left; the
+        // playlist therefore leads the header group and the watch follows it.
         const garminAudioUrl = track?.audioUrl || ep.audioUrl || null;
         if (episodeId !== null && episodeId !== undefined && garminAudioUrl) {
           const garminBtn = buildGarminEpisodeButton({
@@ -16919,7 +16934,11 @@ function seekMeasureRecordText() {
             publishDateUtc: ep.publishDateUtc ?? null,
             artwork: track?.artwork || ep.artwork || pod.image || null,
           });
-          if (garminBtn) addHeaderControl(header, garminBtn);
+          if (garminBtn) {
+            addHeaderControl(header, garminBtn, '.playlist-btn');
+            const controlsRow = header.querySelector('.sheet-header-row') || header;
+            controlsRow.classList.add('with-watch');
+          }
         }
         const info = el('div', { class: 'epi-info' });
         const paras = descriptionParagraphs(ep.description);
@@ -17054,6 +17073,8 @@ function seekMeasureRecordText() {
     const podcastId = Number(raw.podcastId);
     const duration = Number(raw.duration);
     const publishDateUtc = Number(raw.publishDateUtc);
+    let artwork = safeStr(raw.artwork, 900);
+    if (artwork.startsWith('http://')) artwork = `https://${artwork.slice(7)}`;
     return {
       provider,
       episodeId,
@@ -17063,7 +17084,7 @@ function seekMeasureRecordText() {
       audioUrl,
       duration: Number.isFinite(duration) && duration > 0 ? duration : null,
       publishDateUtc: Number.isFinite(publishDateUtc) ? publishDateUtc : null,
-      artwork: safeStr(raw.artwork, 900) || null,
+      artwork: artwork || null,
     };
   }
 
@@ -17140,13 +17161,14 @@ function seekMeasureRecordText() {
   }
 
   function buildGarminRelayPayload(list) {
-    const tokens = ['v2'];
+    const tokens = ['v3'];
     for (const item of Array.isArray(list) ? list : []) {
       tokens.push(item.provider === 'itunes' ? 'it' : 'sr');
       tokens.push(garminRelayField(item.episodeId, 40));
       tokens.push(garminRelayField(item.title, 110));
       tokens.push(garminRelayField(item.podcastName, 80));
       tokens.push(garminRelayField(item.audioUrl, 900));
+      tokens.push(garminRelayField(item.artwork || '-', 900));
       tokens.push(garminAudioEncoding(item.audioUrl));
     }
     return tokens.join('\t');
@@ -17154,7 +17176,7 @@ function seekMeasureRecordText() {
 
   // Publish the CURRENT playlist snapshot. Calls are serialized so a quick
   // add-then-remove cannot land out of order on the relay; each call reads the
-  // latest local playlist when it runs. An empty queue publishes "v2", which
+  // latest local playlist when it runs. An empty queue publishes "v3", which
   // tells the watch to delete everything it downloaded.
   let garminPublishChain = Promise.resolve();
 
@@ -17304,23 +17326,14 @@ function seekMeasureRecordText() {
   function openGarminQueueCard() {
     openContextCard({
       title: 'Garmin-kö',
-      buildBody: (body, close, header) => {
+      buildBody: (body) => {
         const queueWrap = el('div', { class: 'garmin-queue-list' });
-        const emptyMsg = el('div', { class: 'state-msg', text: 'Ingen episod i Garmin-kön ännu. Lägg till en med klockikonen på ett avsnitt eller sök nedan.' });
+        const emptyMsg = el('div', { class: 'state-msg', text: 'Ingen episod i Garmin-kön ännu. Lägg till en med klockikonen på ett avsnitt.' });
         const sendBtn = el('button', {
           class: 'garmin-send-btn', type: 'button', text: 'Skicka till klockan',
           onclick: () => { sendQueue(); },
         });
         const note = el('p', { class: 'garmin-note', text: 'Kön synkas via ntfy.envs.net – avsnittens id, titel, poddnamn och ljudlänk, inget konto.' });
-        const search = el('input', {
-          class: 'search-input garmin-queue-search', type: 'search',
-          placeholder: 'Sök podd…', 'aria-label': 'Sök podd',
-          autocomplete: 'off', autocorrect: 'off', autocapitalize: 'none', spellcheck: 'false',
-        });
-        const results = el('div', { class: 'garmin-search-results' });
-
-        let searchResults = [];
-        let searchTimer = null;
         let sending = false;
 
         function queueRow(item) {
@@ -17376,56 +17389,6 @@ function seekMeasureRecordText() {
           });
         }
 
-        function renderResults() {
-          results.textContent = '';
-          if (!search.value.trim()) return;
-          if (!searchResults.length) {
-            results.appendChild(el('div', { class: 'state-msg', text: 'Inga träffar.' }));
-            return;
-          }
-          for (const item of searchResults) {
-            const provider = item.provider === 'itunes' ? 'itunes' : 'sr';
-            const btn = el('button', {
-              class: 'pick-item',
-              type: 'button',
-              onclick: () => {
-                close();
-                openPodcastCard({ ...item, provider });
-              },
-            });
-            if (item.image) btn.appendChild(el('img', { class: 'pick-logo', src: item.image, alt: '', loading: 'lazy' }));
-            else btn.appendChild(el('div', { class: 'pick-placeholder', 'aria-hidden': 'true', text: (item.name || '?').slice(0, 1).toUpperCase() }));
-            btn.appendChild(el('div', {},
-              el('div', { class: 'pick-name', text: item.name }),
-              el('div', { class: 'pick-sub', text: provider === 'itunes' ? (item.description || item.artist || '') : 'Sveriges Radio' })));
-            results.appendChild(btn);
-          }
-        }
-
-        search.addEventListener('input', () => {
-          clearTimeout(searchTimer);
-          const q = search.value.trim();
-          if (!q) {
-            searchResults = [];
-            results.textContent = '';
-            return;
-          }
-          searchTimer = setTimeout(async () => {
-            try {
-              const all = await fetchPodcasts();
-              const ql = q.toLowerCase();
-              const srRows = all.filter((p) => (p.name || '').toLowerCase().includes(ql)
-                || (p.description || '').toLowerCase().includes(ql));
-              let extRows = [];
-              try { extRows = await extSearch(q); } catch { extRows = []; }
-              searchResults = [...srRows, ...extRows].slice(0, 60);
-            } catch {
-              searchResults = [];
-            }
-            renderResults();
-          }, 300);
-        });
-
         enableGarminQueueSwipe(queueWrap, (key) => {
           const item = loadGarminQueue().find((x) => garminQueueKey(x) === key);
           if (item) removeItem(item);
@@ -17456,8 +17419,6 @@ function seekMeasureRecordText() {
         body.appendChild(emptyMsg);
         body.appendChild(sendBtn);
         body.appendChild(note);
-        body.appendChild(search);
-        body.appendChild(results);
         refreshQueue();
       },
     });
@@ -17531,18 +17492,8 @@ function seekMeasureRecordText() {
             row.appendChild(el('span', { class: 'card-title', text: ep.title || '' }));
             if (duration) row.appendChild(el('span', { class: 'card-state', text: fmtDur(duration) }));
             const publishDateUtc = parseSrDate(ep.publishdateutc);
-            const garminBtn = audioUrl ? buildGarminEpisodeButton({
-              provider: 'sr',
-              episodeId: ep.id,
-              podcastId: pod.id ?? null,
-              title: ep.title || pod.name,
-              podcastName: pod.name || '',
-              audioUrl,
-              duration,
-              publishDateUtc,
-              artwork: pod.image || null,
-            }) : null;
-            if (garminBtn) row.appendChild(garminBtn);
+            // WS239: the watch icon lives on the episode's own info card, not
+            // on every episode row, so the row stays uncluttered.
             // WS114: the per-episode bookmark. It is a SIBLING of the row's
             // text spans, inside the row button, and its own click stops
             // propagation so saving never also plays. The snapshot is the
@@ -17632,18 +17583,8 @@ function seekMeasureRecordText() {
             row.appendChild(el('span', { class: 'card-time', text: formatDay(ep.publishDateUtc) || '' }));
             row.appendChild(el('span', { class: 'card-title', text: ep.title || '' }));
             if (ep.duration) row.appendChild(el('span', { class: 'card-state', text: fmtDur(ep.duration) }));
-            const garminBtn = ep.audioUrl ? buildGarminEpisodeButton({
-              provider: pod.provider || 'itunes',
-              episodeId: ep.id,
-              podcastId: pod.id ?? null,
-              title: ep.title || pod.name,
-              podcastName: pod.name || '',
-              audioUrl: ep.audioUrl,
-              duration: ep.duration,
-              publishDateUtc: ep.publishDateUtc,
-              artwork: ep.artwork || pod.image || null,
-            }) : null;
-            if (garminBtn) row.appendChild(garminBtn);
+            // WS239: the watch icon lives on the episode's own info card, not
+            // on every episode row, so the row stays uncluttered.
             // WS114: the per-episode bookmark, same control and same rule as
             // the SR card. Provider 'itunes' keeps the two id spaces apart.
             row.appendChild(buildEpisodeBookmarkButton('itunes', ep.id, {
@@ -21340,7 +21281,7 @@ function seekMeasureRecordText() {
     const sharedLink = readAppEpisodeLink();
     if (sharedLink) openAppEpisodeLink(sharedLink);
     // Keep the relay's playlist snapshot equal to this phone's playlist on
-    // every app open (including an empty "v2"), so removed or legacy snapshots
+    // every app open (including an empty "v3"), so removed or legacy snapshots
     // can never linger, and the snapshot's ~12h cache stays fresh.
     publishGarminQueue().catch(() => null);
     // Fire-and-forget: the header must never wait on a GPS fix. It paints the
