@@ -2686,6 +2686,13 @@ body.player-gesture-lock {
   z-index: 1;
   background: var(--surface);
 }
+/* WS241: while the finger is actively expanding the panel, its height and
+   opening animation must not make it lag behind the touch. Restore the normal
+   transition only when the gesture releases. */
+.player.gesture-owning .player-expand {
+  transition: none;
+  animation: none;
+}
 /* ---- WS100 (owner, 2026-12-05): A STRAY `}` WAS EATING THE NEXT RULE ----
  * There was an extra closing brace here, and it had been there since before
  * WS97 -- it is present in the 2f990c0 baseline. A stray `}` at top level is

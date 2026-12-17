@@ -12126,7 +12126,12 @@ function seekMeasureRecordText() {
       const safeBottom = parseFloat(
         getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom'),
       ) || 0;
-      ignored = e.touches[0].clientY >= window.innerHeight - (safeBottom + 8);
+      // WS241: the open info panel has its own fold gesture and scroll area.
+      // Letting the same touch bubble into this player gesture moved the panel
+      // and the whole player together, and a quick drag minimized the player
+      // instead of folding the panel. The panel owns touches that start in it.
+      const inPanel = !!(e.target && e.target.closest && e.target.closest('.player-expand'));
+      ignored = inPanel || e.touches[0].clientY >= window.innerHeight - (safeBottom + 8);
       if (ignored) return;
       hadPanel = Boolean(surface.querySelector('.player-expand'));
       startY = e.touches[0].clientY;

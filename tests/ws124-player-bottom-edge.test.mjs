@@ -75,3 +75,110 @@ test('WS124: every stolen-touch path restores the panel', () => {
     assert.match(src, /restorePanelAfterCancel\(\)/, `${name} must restore the panel mode`);
   });
 });
+
+// ---------------------------------------------------------------------------
+// WS241 — dragging the expanded info panel down must fold the panel, not move
+// the panel and player together or minimize the player.
+//
+// The panel has its own enableSwipeToClose() fold gesture. Its touch events
+// also bubble into enablePlayerGestures() on the player, which used to move
+// the whole player as well and commit minimize on a quick drag. The panel must
+// own touches that start inside it; the player gesture must ignore those.
+// ---------------------------------------------------------------------------
+function extractEnablePlayerGestures() {
+  const decl = APP.indexOf('function enablePlayerGestures(');
+  assert.notEqual(decl, -1, 'enablePlayerGestures must exist');
+  let i = APP.indexOf('(', decl);
+  let p = 0;
+  for (; i < APP.length; i++) {
+    if (APP[i] === '(') p++;
+    else if (APP[i] === ')') { p--; if (p === 0) { i++; break; } }
+  }
+  while (i < APP.length && APP[i] !== '{') i++;
+  let d = 0, end = i;
+  for (; i < APP.length; i++) {
+    if (APP[i] === '{') d++;
+    else if (APP[i] === '}') { d--; if (d === 0) { end = i; break; } }
+  }
+  return APP.slice(decl, end + 1);
+}
+
+function gestureHarness() {
+  const makeClassList = () => ({
+    added: [], removed: [],
+    add(n) { this.added.push(n); },
+    remove(n) { this.removed.push(n); },
+  });
+  const surface = {
+    classList: makeClassList(),
+    style: {},
+    _handlers: {},
+    addEventListener(type, fn) { this._handlers[type] = fn; },
+    removeEventListener() {},
+    querySelector() { return null; },
+  };
+  const bodyClass = makeClassList();
+  const noop = () => {};
+  const windowStub = { innerHeight: 800, addEventListener: noop };
+  const documentStub = {
+    body: { classList: bodyClass },
+    documentElement: {},
+    hidden: false,
+    addEventListener: noop,
+  };
+  const getComputedStyleStub = () => ({ getPropertyValue: () => '0' });
+  const factory = new Function(
+    'window', 'document', 'getComputedStyle', 'metaDiagCountAdd', 'metaDiagCountRemove',
+    `${extractEnablePlayerGestures()}; return enablePlayerGestures;`,
+  );
+  const enable = factory(windowStub, documentStub, getComputedStyleStub, noop, noop);
+  return { enable, surface, bodyClass, handlers: surface._handlers };
+}
+
+test('WS241: a drag starting in the open panel never drives the player gesture', () => {
+  const { enable, surface, bodyClass, handlers } = gestureHarness();
+  let minimized = 0, expanded = 0;
+  enable(surface, { onExpand: () => expanded++, onMinimize: () => minimized++ });
+  const panelTarget = { closest: (sel) => (sel === '.player-expand' ? {} : null) };
+  let prevented = false;
+  handlers.touchstart({ touches: [{ clientX: 100, clientY: 500 }], target: panelTarget });
+  handlers.touchmove({
+    touches: [{ clientX: 100, clientY: 650 }],
+    preventDefault() { prevented = true; },
+  });
+  assert.equal(surface.style.transform, undefined,
+    'the player must not translate while the panel fold gesture owns the drag');
+  assert.equal(prevented, false,
+    'the player gesture must not preventDefault a panel drag');
+  assert.ok(!surface.classList.added.includes('gesture-owning'),
+    'the player must not claim gesture ownership from inside the panel');
+  assert.ok(!bodyClass.added.includes('player-gesture-lock'),
+    'the panel drag must not lock page scroll through the player gesture');
+  handlers.touchend({ type: 'touchend', changedTouches: [{ clientY: 650 }] });
+  assert.equal(minimized, 0, 'a quick panel drag must not minimize the player');
+  assert.equal(expanded, 0, 'a panel drag must not trigger expand again');
+});
+
+test('WS241: a drag starting on the player itself still minimizes normally', () => {
+  const { enable, surface, handlers } = gestureHarness();
+  let minimized = 0;
+  enable(surface, { onExpand: () => {}, onMinimize: () => minimized++ });
+  const playerTarget = { closest: () => null };
+  handlers.touchstart({ touches: [{ clientX: 100, clientY: 620 }], target: playerTarget });
+  handlers.touchmove({
+    touches: [{ clientX: 100, clientY: 700 }],
+    preventDefault() {},
+  });
+  assert.equal(surface.style.transform, 'translateY(80px)');
+  handlers.touchend({ type: 'touchend', changedTouches: [{ clientY: 700 }] });
+  assert.equal(minimized, 1, 'a quick downward flick on the player still minimizes');
+});
+
+test('WS241: the panel drops its height animation while the finger drives it', () => {
+  const css = stripComments(fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8'));
+  assert.match(
+    css,
+    /\.player\.gesture-owning \.player-expand \{[^}]*transition:\s*none;[^}]*animation:\s*none;[^}]*\}/s,
+    'the opening panel must not animate height or translate while gesture-owning',
+  );
+});
