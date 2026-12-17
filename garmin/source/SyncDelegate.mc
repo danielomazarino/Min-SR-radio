@@ -234,16 +234,19 @@ class SyncDelegate extends Communications.SyncDelegate {
             advance();
             return;
         }
-        var refId = contentRef.getId();
-        if (refId == null) {
+        var rawRefId = contentRef.getId();
+        if (rawRefId == null) {
             mFailed++;
             advance();
             return;
         }
+        // Audio ContentRef ids are strings. Older sync builds stored whatever
+        // getId() returned, so normalise here and in the store/iterator too.
+        var refId = rawRefId.toString();
         var oldRefId = ctx["oldRefId"];
-        if (oldRefId != null && oldRefId instanceof String) {
+        if (oldRefId != null) {
             try {
-                Media.deleteCachedItem(new Media.ContentRef(oldRefId, Media.CONTENT_TYPE_AUDIO));
+                Media.deleteCachedItem(new Media.ContentRef(oldRefId.toString(), Media.CONTENT_TYPE_AUDIO));
             } catch (e) {
             }
         }
@@ -269,7 +272,7 @@ class SyncDelegate extends Communications.SyncDelegate {
         MinRadioStore.clearPlaylist();
         var artUrl = ctx["artworkUrl"];
         if (artUrl != null && artUrl.toString().length() > 8 && !artUrl.toString().equals("-")) {
-            mArtworkRef = refId.toString();
+            mArtworkRef = refId;
             startArtwork(artUrl.toString());
         } else {
             advance();
@@ -318,7 +321,7 @@ class SyncDelegate extends Communications.SyncDelegate {
                 var info = downloads[keys[i]];
                 if (info instanceof Dictionary && info["refId"] != null) {
                     try {
-                        Media.deleteCachedItem(new Media.ContentRef(info["refId"], Media.CONTENT_TYPE_AUDIO));
+                        Media.deleteCachedItem(new Media.ContentRef(info["refId"].toString(), Media.CONTENT_TYPE_AUDIO));
                     } catch (e) {
                     }
                     try {

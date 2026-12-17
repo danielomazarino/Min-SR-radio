@@ -1,20 +1,5 @@
-import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Media;
-import Toybox.WatchUi;
-
-class SkipButton extends Media.SystemButton {
-    private var mIcon;
-
-    function initialize(type as Media.PlaybackControl, icon) {
-        Media.SystemButton.initialize(type, null);
-        mIcon = icon;
-    }
-
-    function getImage(image as Media.ButtonImage, state as Media.ButtonState, highlighted as Boolean) as Graphics.BitmapType or Graphics.ColorType or Null {
-        return WatchUi.loadResource(mIcon) as Graphics.BitmapType;
-    }
-}
 
 // Supplies the downloaded episodes to the native media player, in the order
 // chosen in Configure Playback or (when no playlist is set) in sync order.
@@ -30,65 +15,167 @@ class ContentIterator extends Media.ContentIterator {
         var playlist = MinRadioStore.getPlaylist();
         if (playlist != null && playlist.size() > 0) {
             for (var i = 0; i < playlist.size(); i++) {
-                mPlaylist.add(playlist[i]);
+                if (playlist[i] != null) {
+                    mPlaylist.add(playlist[i].toString());
+                }
             }
         } else {
             var refs = MinRadioStore.getQueueRefIds();
             for (var i = 0; i < refs.size(); i++) {
-                mPlaylist.add(refs[i]);
+                if (refs[i] != null) {
+                    mPlaylist.add(refs[i].toString());
+                }
             }
         }
+    }
+
+    // getCachedContentObj throws for a stale or non-string audio refId. Never
+    // let one bad entry take down the whole iterator.
+    private function cachedContent(ref as Media.ContentRef) as Media.Content or Null {
+        try {
+            var content = Media.getCachedContentObj(ref);
+            if (content != null) {
+                return content;
+            }
+        } catch (e) {
+        }
+        return null;
+    }
+
+    private function matchesInfo(content as Media.Content, info as Dictionary) as Boolean {
+        try {
+            var md = content.getMetadata();
+            var wantedTitle = info["title"];
+            if (md != null && md.title != null && wantedTitle != null
+                    && md.title.toString().equals(wantedTitle.toString())) {
+                var wantedArtist = info["programName"];
+                if (wantedArtist == null || md.artist == null
+                        || md.artist.toString().equals(wantedArtist.toString())) {
+                    return true;
+                }
+            }
+        } catch (e) {
+        }
+        return false;
+    }
+
+    private function applyInfo(content as Media.Content, info as Dictionary or Null) as Media.Content {
+        if (info != null) {
+            try {
+                var md = new Media.ContentMetadata();
+                md.title = info["title"];
+                md.artist = info["programName"];
+                md.album = info["programName"];
+                content.setMetadata(md);
+            } catch (e) {
+            }
+        }
+        return content;
+    }
+
+    // Resolve one cached episode. First try its stored refId (normalised to a
+    // String), then scan the watch's cached audio: match by id, then by the
+    // episode title/program, and finally accept the only cached episode when
+    // the playlist also has a single entry.
+    private function contentFromCached(refId as String, info as Dictionary or Null) as Media.Content or Null {
+        var direct = cachedContent(new Media.ContentRef(refId, Media.CONTENT_TYPE_AUDIO));
+        if (direct != null) {
+            return direct;
+        }
+        var only = direct;
+        var count = 0;
+        try {
+            var iter = Media.getContentRefIter({:contentType => Media.CONTENT_TYPE_AUDIO});
+            var cachedRef = iter.next();
+            while (cachedRef != null) {
+                count++;
+                var cached = cachedContent(cachedRef);
+                if (cached != null) {
+                    only = cached;
+                    var cachedId = cachedRef.getId();
+                    if (cachedId != null && cachedId.toString().equals(refId)) {
+                        return cached;
+                    }
+                    if (info != null && matchesInfo(cached, info)) {
+                        return cached;
+                    }
+                }
+                cachedRef = iter.next();
+            }
+        } catch (e) {
+        }
+        if (count == 1 && mPlaylist.size() == 1) {
+            return only;
+        }
+        return null;
     }
 
     private function contentAt(index as Number) as Media.Content or Null {
         if (index < 0 || index >= mPlaylist.size()) {
             return null;
         }
-        var refId = mPlaylist[index];
-        var ref = new Media.ContentRef(refId, Media.CONTENT_TYPE_AUDIO);
-        var content = Media.getCachedContentObj(ref);
+        var refId = mPlaylist[index].toString();
+        var info = MinRadioStore.findDownloadByRefId(refId);
+        var content = contentFromCached(refId, info);
         if (content != null) {
-            var info = MinRadioStore.findDownloadByRefId(refId);
-            if (info != null) {
-                try {
-                    var md = new Media.ContentMetadata();
-                    md.title = info["title"];
-                    md.artist = info["programName"];
-                    md.album = info["programName"];
-                    content.setMetadata(md);
-                } catch (e) {
-                }
-            }
+            return applyInfo(content, info);
+        }
+        return null;
+    }
+
+    function get() as Media.Content or Null {
+        var content = contentAt(mIndex);
+        while (content == null && mIndex < mPlaylist.size() - 1) {
+            mIndex++;
+            content = contentAt(mIndex);
         }
         return content;
     }
 
-    function get() as Media.Content or Null {
-        return contentAt(mIndex);
-    }
-
     function next() as Media.Content or Null {
-        if (mIndex < mPlaylist.size() - 1) {
+        while (mIndex < mPlaylist.size() - 1) {
             mIndex++;
-            return contentAt(mIndex);
+            var content = contentAt(mIndex);
+            if (content != null) {
+                return content;
+            }
         }
         return null;
     }
 
     function previous() as Media.Content or Null {
-        if (mIndex > 0) {
+        while (mIndex > 0) {
             mIndex--;
-            return contentAt(mIndex);
+            var content = contentAt(mIndex);
+            if (content != null) {
+                return content;
+            }
         }
         return null;
     }
 
     function peekNext() as Media.Content or Null {
-        return contentAt(mIndex + 1);
+        var i = mIndex + 1;
+        while (i < mPlaylist.size()) {
+            var content = contentAt(i);
+            if (content != null) {
+                return content;
+            }
+            i++;
+        }
+        return null;
     }
 
     function peekPrevious() as Media.Content or Null {
-        return contentAt(mIndex - 1);
+        var i = mIndex - 1;
+        while (i >= 0) {
+            var content = contentAt(i);
+            if (content != null) {
+                return content;
+            }
+            i--;
+        }
+        return null;
     }
 
     function canSkip() as Boolean {
@@ -99,37 +186,19 @@ class ContentIterator extends Media.ContentIterator {
         return false;
     }
 
-    private function skipButton(forward as Boolean, seconds as Number) as Media.SystemButton {
-        if (forward) {
-            if (seconds == 15) {
-                return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_FORWARD, Rez.Drawables.SkipForward15);
-            } else if (seconds == 45) {
-                return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_FORWARD, Rez.Drawables.SkipForward45);
-            } else if (seconds == 60) {
-                return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_FORWARD, Rez.Drawables.SkipForward60);
-            }
-            return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_FORWARD, Rez.Drawables.SkipForward30);
-        }
-        if (seconds == 15) {
-            return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_BACKWARD, Rez.Drawables.SkipBack15);
-        } else if (seconds == 45) {
-            return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_BACKWARD, Rez.Drawables.SkipBack45);
-        } else if (seconds == 60) {
-            return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_BACKWARD, Rez.Drawables.SkipBack60);
-        }
-        return new SkipButton(Media.PLAYBACK_CONTROL_SKIP_BACKWARD, Rez.Drawables.SkipBack30);
-    }
-
     function getPlaybackProfile() as Media.PlaybackProfile or Null {
         var profile = new Media.PlaybackProfile();
         var delta = MinRadioStore.getSkipInterval();
         profile.attemptSkipAfterThumbsDown = false;
+        // Use Garmin's native controls. The 1.4 custom 48x48 SystemButton
+        // replacement was the change that preceded the two-play-button
+        // regression, so let the media player draw its own controls here.
         profile.playbackControls = [
             Media.PLAYBACK_CONTROL_PLAYBACK,
             Media.PLAYBACK_CONTROL_PREVIOUS,
             Media.PLAYBACK_CONTROL_NEXT,
-            skipButton(true, delta),
-            skipButton(false, delta),
+            Media.PLAYBACK_CONTROL_SKIP_FORWARD,
+            Media.PLAYBACK_CONTROL_SKIP_BACKWARD,
         ];
         profile.playbackNotificationThreshold = 1;
         profile.requirePlaybackNotification = false;

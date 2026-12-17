@@ -54,7 +54,7 @@ test('WS234: watch config views wire their input delegates so Back and Menu work
   assert.match(PLAYBACK, /function onBack\(\) as Boolean/);
   assert.match(PLAYBACK, /function onSelect\(\) as Boolean/);
   assert.match(PLAYBACK, /Communications\.startSync\(\)/);
-  assert.match(PLAYBACK, /Press START to sync/);
+  assert.match(PLAYBACK, /Run Sync to download them/);
   assert.match(SYNC_VIEW, /class ConfigureSyncDelegate extends WatchUi\.BehaviorDelegate/);
   assert.match(SYNC_VIEW, /function onBack\(\) as Boolean/);
   // Callbacks passed with method(:...) must be public; a private symbol is not
@@ -130,7 +130,9 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
   assert.match(SYNC, /if \(mQueue\.size\(\) == 0\) \{\s*cleanup\(\);/);
   // Cleanup deletes cached episodes whose key is no longer in the playlist.
   assert.match(SYNC, /if \(active\.indexOf\(key\) == -1\)/);
-  assert.match(SYNC, /Media\.deleteCachedItem\(new Media\.ContentRef\(info\["refId"\], Media\.CONTENT_TYPE_AUDIO\)\)/);
+  // SUPERSEDED in 1.5: ref ids are normalised to strings before any ContentRef
+  // lookup or cleanup, so legacy numeric ids do not throw.
+  assert.match(SYNC, /Media\.deleteCachedItem\(new Media\.ContentRef\(info\["refId"\]\.toString\(\), Media\.CONTENT_TYPE_AUDIO\)\)/);
   assert.match(SYNC, /downloads\.remove\(keys\[i\]\)/);
   assert.match(SYNC, /MinRadioStore\.setQueueOrder\(active\)/);
   // Store and iterator use episode keys/order.
@@ -144,10 +146,15 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
   assert.match(PLAYBACK, /MinRadioStore\.getQueueRefIds\(\)/);
   assert.match(PLAYBACK, /refs\[\(selected \+ i\) % refs\.size\(\)\]/);
   assert.match(ITERATOR, /profile\.skipPreviousThreshold = 4/);
-  // Configurable skip interval (15/30/45/60 s) with matching custom icons.
+  // Configurable skip interval (15/30/45/60 s). SUPERSEDED in 1.5: the 1.4
+  // custom 48x48 SystemButton replacement was suspected in the two-play-button
+  // regression, so 1.5 lets Garmin draw its native skip controls and applies
+  // the chosen interval through the profile deltas.
   assert.match(STORE, /function getSkipInterval\(\)/);
   assert.match(STORE, /function setSkipInterval\(seconds as Number\)/);
-  assert.match(ITERATOR, /class SkipButton extends Media\.SystemButton/);
+  assert.ok(!/SkipButton/.test(ITERATOR), '1.5 uses native skip controls, not custom SystemButton icons');
+  assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_SKIP_FORWARD/);
+  assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_SKIP_BACKWARD/);
   assert.match(ITERATOR, /profile\.skipForwardTimeDelta = delta/);
   assert.match(ITERATOR, /profile\.skipBackwardTimeDelta = delta/);
   assert.match(PLAYBACK, /Skip interval/);
@@ -162,5 +169,61 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
   assert.match(SYNC, /MinRadioStore\.getArtwork\(existing\["refId"\]\) == null/);
   assert.match(SYNC, /MinRadioStore\.deleteArtwork\(info\["refId"\]\)/);
   assert.match(CONTENT, /Media\.setAlbumArt\(art as Graphics\.BitmapType\)/);
-  assert.match(PLAYBACK, /Press START to sync/);
+  // SUPERSEDED in 1.5: the flat menu's "Press START to sync" hint is replaced
+  // by a real Sync menu item, while START remains a fallback on the message.
+  assert.match(PLAYBACK, /Run Sync to download them/);
+  assert.match(PLAYBACK, /Communications\.startSync\(\)/);
+});
+
+test('WS236: Garmin 1.5 top-level menu is Playlist, Settings and Sync', () => {
+  const manifest = read('garmin/manifest.xml');
+  assert.match(manifest, /id="a37031ddc99046db93fac17f794fcd12"/);
+  assert.match(manifest, /version="1\.5\.0"/);
+
+  const rootMenu = /var menu = new WatchUi\.Menu2\(\{:title => "Min Radio"\}\)[\s\S]*?WatchUi\.pushView\(menu, new ConfigurePlaybackDelegate\(\)/.exec(PLAYBACK)?.[0] || '';
+  assert.match(rootMenu, /new WatchUi\.MenuItem\("Playlist", countLabel, "playlist", null\)/);
+  assert.match(rootMenu, /new WatchUi\.MenuItem\("Settings", "Skip interval", "settings", null\)/);
+  assert.match(rootMenu, /new WatchUi\.MenuItem\("Sync", "Get playlist from phone", "sync", null\)/);
+  assert.match(PLAYBACK, /if \(key\.equals\("playlist"\)\) \{\s*pushPlaylistMenu\(\);/);
+  assert.match(PLAYBACK, /else if \(key\.equals\("settings"\)\) \{\s*pushSettingsMenu\(\);/);
+  assert.match(PLAYBACK, /else if \(key\.equals\("sync"\)\) \{\s*Communications\.startSync\(\);/);
+
+  // Playlist submenu holds episodes + Play all, and Settings holds skip interval.
+  const playlistMenu = /private function pushPlaylistMenu\(\)[\s\S]*?WatchUi\.pushView\(menu, new ConfigurePlaylistDelegate\(\)/.exec(PLAYBACK)?.[0] || '';
+  assert.match(playlistMenu, /new WatchUi\.Menu2\(\{:title => "Playlist"\}\)/);
+  assert.match(playlistMenu, /new WatchUi\.MenuItem\("Play all", "Every downloaded episode", "all", null\)/);
+  assert.match(playlistMenu, /new WatchUi\.MenuItem\("No episodes yet", "Use Sync to add episodes", "noop", null\)/);
+  assert.match(PLAYBACK, /class ConfigurePlaylistDelegate extends WatchUi\.Menu2InputDelegate/);
+  assert.match(PLAYBACK, /WatchUi\.popView\(WatchUi\.SLIDE_IMMEDIATE\);\s*Media\.startPlayback\(null\);/);
+  const settingsMenu = /private function pushSettingsMenu\(\)[\s\S]*?WatchUi\.pushView\(menu, new ConfigureSettingsDelegate\(skipItem\)/.exec(PLAYBACK)?.[0] || '';
+  assert.match(settingsMenu, /new WatchUi\.Menu2\(\{:title => "Settings"\}\)/);
+  assert.match(settingsMenu, /new WatchUi\.MenuItem\("Skip interval", current\.toString\(\) \+ " s", "skip", null\)/);
+});
+
+test('WS236: picking a skip interval updates the Settings row immediately', () => {
+  const skipDelegate = /class ConfigureSkipDelegate[\s\S]*$/.exec(PLAYBACK)?.[0] || '';
+  assert.match(skipDelegate, /mSkipItem\.setSubLabel\(seconds\.toString\(\) \+ " s"\);/);
+  assert.match(skipDelegate, /Media\.requestPlaybackProfileUpdate\(\);/);
+  assert.match(skipDelegate, /WatchUi\.popView\(WatchUi\.SLIDE_IMMEDIATE\);/);
+  // The Settings delegate passes the row through, so the update targets the
+  // visible Settings item rather than rebuilding only on next open.
+  assert.match(PLAYBACK, /new ConfigureSkipDelegate\(mSkipItem\)/);
+  assert.match(PLAYBACK, /new ConfigureSettingsDelegate\(skipItem\)/);
+});
+
+test('WS236: Garmin iterator resolves stale ref ids against cached audio', () => {
+  // Sync stores audio ref ids as strings; older entries may still be numeric.
+  assert.match(SYNC, /var refId = rawRefId\.toString\(\);/);
+  assert.match(STORE, /var target = refId\.toString\(\);/);
+  assert.match(STORE, /out\.add\(info\["refId"\]\.toString\(\)\);/);
+  // Lookup is exception-safe, then scans cached audio by id/title.
+  assert.match(ITERATOR, /try \{\s*var content = Media\.getCachedContentObj\(ref\);/);
+  assert.match(ITERATOR, /catch \(e\) \{\s*\}/);
+  assert.match(ITERATOR, /Media\.getContentRefIter\(\{:contentType => Media\.CONTENT_TYPE_AUDIO\}\)/);
+  assert.match(ITERATOR, /cachedId\.toString\(\)\.equals\(refId\)/);
+  assert.match(ITERATOR, /matchesInfo\(cached, info\)/);
+  assert.match(ITERATOR, /if \(count == 1 && mPlaylist\.size\(\) == 1\) \{\s*return only;/);
+  assert.match(ITERATOR, /var content = contentFromCached\(refId, info\);/);
+  // The native controls stay plain after removing the custom 48x48 override.
+  assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_PLAYBACK,\s*Media\.PLAYBACK_CONTROL_PREVIOUS,\s*Media\.PLAYBACK_CONTROL_NEXT,\s*Media\.PLAYBACK_CONTROL_SKIP_FORWARD,\s*Media\.PLAYBACK_CONTROL_SKIP_BACKWARD,/);
 });

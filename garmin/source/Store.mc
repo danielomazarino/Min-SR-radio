@@ -42,9 +42,11 @@ module MinRadioStore {
     function findDownloadByRefId(refId as Object) as Dictionary or Null {
         var d = getDownloads();
         var keys = d.keys();
+        var target = refId.toString();
         for (var i = 0; i < keys.size(); i++) {
             var info = d[keys[i]];
-            if (info instanceof Dictionary && info["refId"] != null && info["refId"].equals(refId)) {
+            if (info instanceof Dictionary && info["refId"] != null
+                    && info["refId"].toString().equals(target)) {
                 return info as Dictionary;
             }
         }
@@ -59,7 +61,7 @@ module MinRadioStore {
             for (var i = 0; i < keys.size(); i++) {
                 var info = getDownload(keys[i].toString());
                 if (info != null && info["refId"] != null) {
-                    out.add(info["refId"]);
+                    out.add(info["refId"].toString());
                 }
             }
         } else {
@@ -68,7 +70,7 @@ module MinRadioStore {
             for (var i = 0; i < dkeys.size(); i++) {
                 var info = downloads[dkeys[i]];
                 if (info instanceof Dictionary && info["refId"] != null) {
-                    out.add(info["refId"]);
+                    out.add(info["refId"].toString());
                 }
             }
         }
