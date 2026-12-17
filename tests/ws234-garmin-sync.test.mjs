@@ -178,7 +178,7 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
 test('WS236+237: Garmin menu refreshes counts, groups items, and attaches artwork', () => {
   const manifest = read('garmin/manifest.xml');
   assert.match(manifest, /id="a37031ddc99046db93fac17f794fcd12"/);
-  assert.match(manifest, /version="1\.6\.0"/);
+  assert.match(manifest, /version="1\.7\.0"/);
 
   const menuClass = /class PlaybackMenu extends WatchUi\.Menu2[\s\S]*?class ConfigurePlaybackDelegate/.exec(PLAYBACK)?.[0] || '';
   assert.match(menuClass, /function onShow\(\) as Void \{[\s\S]*?deleteItem\(0\)[\s\S]*?fill\(\);[\s\S]*?Menu2\.onShow\(\);/);
@@ -203,7 +203,7 @@ test('WS236+237: Garmin menu refreshes counts, groups items, and attaches artwor
   assert.match(settingsMenu, /new WatchUi\.MenuItem\("Skip interval", current\.toString\(\) \+ " s", "skip", null\)/);
 });
 
-test('WS237: playback passes the chosen ref and uses ActiveContent like a working provider', () => {
+test('WS237: playback passes the chosen ref and returns plain cached content', () => {
   // The selected episode ref goes through Media.startPlayback(ref) into
   // getContentDelegate(args), not through a null argument.
   assert.match(APP, /var startRef = args instanceof String \? args\.toString\(\) : null;/);
@@ -218,10 +218,28 @@ test('WS237: playback passes the chosen ref and uses ActiveContent like a workin
   const playlistDelegate = /class ConfigurePlaylistDelegate[\s\S]*?class ConfigureSettingsDelegate/.exec(PLAYBACK)?.[0] || '';
   assert.doesNotMatch(playlistDelegate, /WatchUi\.popView\([\s\S]*?Media\.startPlayback/,
     'do not pop the playlist submenu before starting playback');
-  // The provider returns ActiveContent with metadata and start position.
-  assert.match(ITERATOR, /new Media\.ActiveContent\(cached\.getContentRef\(\), md, 0\)/);
-  // Control order matches the working Forerunner 965 audio-provider example.
-  assert.match(ITERATOR, /profile\.playbackControls = \[\s*Media\.PLAYBACK_CONTROL_SKIP_BACKWARD,\s*Media\.PLAYBACK_CONTROL_PLAYBACK,\s*Media\.PLAYBACK_CONTROL_SKIP_FORWARD,\s*Media\.PLAYBACK_CONTROL_PREVIOUS,\s*Media\.PLAYBACK_CONTROL_NEXT,/);
+  // SUPERSEDED in 1.7: return the cached Content directly, as the working
+  // Garmin podcast providers do for start-at-zero playback.
+  assert.match(ITERATOR, /return contentFromCached\(refId, info\);/);
+  assert.doesNotMatch(ITERATOR, /Media\.ActiveContent/);
+  // NEXT leads (the watch's lower-left hotkey); PLAYBACK is Garmin's own
+  // hardware control and is omitted so it cannot duplicate.
+  assert.match(ITERATOR, /profile\.playbackControls = \[\s*Media\.PLAYBACK_CONTROL_NEXT,\s*Media\.PLAYBACK_CONTROL_PREVIOUS,\s*Media\.PLAYBACK_CONTROL_SKIP_FORWARD,\s*Media\.PLAYBACK_CONTROL_SKIP_BACKWARD,/);
+  assert.doesNotMatch(ITERATOR, /PLAYBACK_CONTROL_PLAYBACK/);
+  // Artwork also applies as soon as the player asks for the current item.
+  assert.match(ITERATOR, /private function applyArtwork\(content as Media\.Content\)/);
+  assert.match(ITERATOR, /Media\.setAlbumArt\(MinRadioStore\.getArtworkBitmap\(ref\.getId\(\)\)\)/);
+  assert.match(ITERATOR, /if \(content != null\) \{\s*applyArtwork\(content\);/);
+});
+
+test('WS238: 1.7 hardens audio and artwork downloads', () => {
+  assert.match(SYNC, /MinRadioStore\.deleteArtwork\(oldRefId\)/);
+  // Progress callback present and public; Garmin's -400-with-valid-data response accepted.
+  assert.match(SYNC, /:fileDownloadProgressCallback => method\(:onAudioProgress\)/);
+  assert.match(SYNC, /function onAudioProgress\(bytesTransferred as Number, fileSize as Number or Null\) as Void/);
+  assert.ok(!/private function onAudioProgress/.test(SYNC), 'progress callback must be public');
+  assert.match(SYNC, /var okCode = responseCode == 200 \|\| responseCode == -400;\s*if \(!okCode \|\| data == null/);
+  assert.match(SYNC, /var okCode = responseCode == 200 \|\| responseCode == -400;\s*if \(okCode && data != null && mArtworkRef != null\)/);
 });
 
 test('WS236: picking a skip interval updates the Settings row immediately', () => {
@@ -247,7 +265,7 @@ test('WS236: Garmin iterator resolves stale ref ids against cached audio', () =>
   assert.match(ITERATOR, /cachedId\.toString\(\)\.equals\(refId\)/);
   assert.match(ITERATOR, /matchesInfo\(cached, info\)/);
   assert.match(ITERATOR, /if \(count == 1 && mPlaylist\.size\(\) == 1\) \{\s*return only;/);
-  assert.match(ITERATOR, /var cached = contentFromCached\(refId, info\);/);
+  assert.match(ITERATOR, /return contentFromCached\(refId, info\);/);
   // The native controls stay plain after removing the custom 48x48 override.
   assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_SKIP_FORWARD/);
   assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_SKIP_BACKWARD/);

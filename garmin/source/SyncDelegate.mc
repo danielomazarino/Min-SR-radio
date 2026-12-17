@@ -215,12 +215,31 @@ class SyncDelegate extends Communications.SyncDelegate {
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_AUDIO,
             :mediaEncoding => encoding,
             :context => pending,
+            :fileDownloadProgressCallback => method(:onAudioProgress),
         };
         Communications.makeWebRequest(audioUrl, null, options, method(:onAudio));
     }
 
+    // Public so the indirect callback lookup can find it.
+    function onAudioProgress(bytesTransferred as Number, fileSize as Number or Null) as Void {
+        if (mQueue.size() == 0) {
+            return;
+        }
+        var fraction = 0.0;
+        if (fileSize != null && fileSize > 0) {
+            fraction = bytesTransferred.toFloat() / fileSize.toFloat();
+        }
+        var percent = (((mIndex.toFloat() + fraction) * 100.0) / mQueue.size().toFloat()).toNumber();
+        if (percent > 100) {
+            percent = 100;
+        }
+        Communications.notifySyncProgress(percent);
+    }
+
     function onAudio(responseCode as Number, data as Communications.ContentType or Null, context as Object) as Void {
-        if (responseCode != 200 || data == null || !(context instanceof Dictionary)) {
+        // Some devices return -400 together with a valid ContentRef.
+        var okCode = responseCode == 200 || responseCode == -400;
+        if (!okCode || data == null || !(context instanceof Dictionary)) {
             mFailed++;
             advance();
             return;
@@ -228,12 +247,13 @@ class SyncDelegate extends Communications.SyncDelegate {
         var ctx = context as Dictionary;
         // An audio response hands back a Media.ContentRef, not bytes (the SDK's
         // callback type union does not list it, so recover it by cast).
-        var contentRef = data as Media.ContentRef;
-        if (!(contentRef instanceof Media.ContentRef)) {
+        var rawData = data as Object;
+        if (!(rawData instanceof Media.ContentRef)) {
             mFailed++;
             advance();
             return;
         }
+        var contentRef = rawData as Media.ContentRef;
         var rawRefId = contentRef.getId();
         if (rawRefId == null) {
             mFailed++;
@@ -247,6 +267,10 @@ class SyncDelegate extends Communications.SyncDelegate {
         if (oldRefId != null) {
             try {
                 Media.deleteCachedItem(new Media.ContentRef(oldRefId.toString(), Media.CONTENT_TYPE_AUDIO));
+            } catch (e) {
+            }
+            try {
+                MinRadioStore.deleteArtwork(oldRefId);
             } catch (e) {
             }
         }
@@ -290,7 +314,9 @@ class SyncDelegate extends Communications.SyncDelegate {
 
     // Public so the indirect callback lookup can find it (private callbacks crash).
     function onArtwork(responseCode as Number, data as WatchUi.BitmapResource or Graphics.BitmapReference or Null) as Void {
-        if (responseCode == 200 && data != null && mArtworkRef != null) {
+        // Some devices return -400 together with a valid bitmap.
+        var okCode = responseCode == 200 || responseCode == -400;
+        if (okCode && data != null && mArtworkRef != null) {
             try {
                 MinRadioStore.setArtwork(mArtworkRef, data);
             } catch (e) {

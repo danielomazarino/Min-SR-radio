@@ -39,7 +39,6 @@ class ContentDelegate extends Media.ContentDelegate {
             try {
                 Media.setAlbumArt(MinRadioStore.getArtworkBitmap(contentRefId));
             } catch (e) {
-                Media.setAlbumArt(null);
             }
         }
     }

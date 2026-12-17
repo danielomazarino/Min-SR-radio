@@ -59,18 +59,25 @@ account and no Min Radio server are involved.
      **Play all**. Choosing any episode starts the whole downloaded playlist
      from that episode, so next/previous skip between all downloaded episodes.
      The chosen content-ref id is passed to `Media.startPlayback(ref)` and
-     selected by `getContentDelegate(args)`; the iterator returns
-     `Media.ActiveContent` with metadata.
+     selected by `getContentDelegate(args)`; the iterator returns the cached
+     `Media.Content` directly (start-at-zero) as the working Garmin podcast
+     providers do.
    - **Settings** — **Skip interval** (15/30/45/60 s). Choosing a value updates
      the Settings row immediately and applies the new ± skip interval to the
-     native player. Version 1.6 uses Garmin's built-in skip controls (the
+     native player. Version 1.7 uses Garmin's built-in skip controls (the
      built-in graphic still shows 30 s; the actual jump uses the chosen
      interval) while the custom icon replacement is isolated.
    - **Sync** — starts a playlist sync directly.
 
+   The first playback control is **Next episode**, so the watch's lower-left
+   media hotkey skips to the next episode; **Previous**, **Skip forward** and
+   **Skip backward** are in the player's control menu, and play/pause is
+   Garmin's native hardware control. The app applies the episode's saved cover
+   when the player requests the item and again on start/resume.
+
    Pause/resume and interruptions (headphone/phone/activity) are handled by
    Garmin's native media player; the app does not pause, stop or seek playback
-   itself, and only updates the episode's cover when a track starts or resumes.
+   itself.
 
 The Min Radio app publishes the current playlist on app open and on every
 change, but **Garmin decides when the watch syncs** (the web page cannot wake
@@ -130,7 +137,7 @@ snapshot.
 
 1. Sign in at **https://apps.garmin.com/en-US/developer/upload** (Garmin
    developer account), open the existing Min Radio beta app and upload the new
-   `.iq` build as version **1.6.0**. Garmin validates the binary, then asks for
+   `.iq` build as version **1.7.0**. Garmin validates the binary, then asks for
    the description, screenshots and privacy details. The manifest carries the
    fixed app id (`a37031ddc99046db93fac17f794fcd12`).
 2. While approval is pending the developer can download the app on their own
@@ -144,8 +151,8 @@ snapshot.
 - **Live radio** — Connect IQ's audio content provider model is download-then-
   play; SR live channels are not part of this app.
 - **Device testing:** earlier beta builds have been synced and played on a
-  physical Forerunner 965. Version 1.6.0 (refreshed episode count, artwork
-  icons, selected-ref playback through `ActiveContent`, native control order)
-  compiles for `fr965`, but the owner still needs to test playback, artwork,
-  skip buttons and the refreshed menu on the watch after installing build
-  1.6.0.
+  physical Forerunner 965. Version 1.7.0 (Next-first controls, plain cached
+  content for playback, download progress callbacks, Garmin -400 response
+  handling, artwork on item request/start/resume) compiles for `fr965`, but the
+  owner still needs to test playback, artwork, skip buttons and the refreshed
+  menu on the watch after installing build 1.7.0.

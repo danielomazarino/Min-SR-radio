@@ -106,54 +106,22 @@ class ContentIterator extends Media.ContentIterator {
         return null;
     }
 
-    private function isEmpty(s as Object or Null) as Boolean {
-        return s == null || (s instanceof String && s.toString().length() == 0);
-    }
-
     private function contentAt(index as Number) as Media.Content or Null {
         if (index < 0 || index >= mPlaylist.size()) {
             return null;
         }
         var refId = mPlaylist[index].toString();
         var info = MinRadioStore.findDownloadByRefId(refId);
-        var cached = contentFromCached(refId, info);
-        if (cached == null) {
-            return null;
-        }
-        var md = new Media.ContentMetadata();
+        return contentFromCached(refId, info);
+    }
+
+    private function applyArtwork(content as Media.Content) as Void {
         try {
-            var old = cached.getMetadata();
-            if (old != null) {
-                md.title = old.title;
-                md.artist = old.artist;
-                md.album = old.album;
+            var ref = content.getContentRef();
+            if (ref != null && ref.getId() != null) {
+                Media.setAlbumArt(MinRadioStore.getArtworkBitmap(ref.getId()));
             }
         } catch (e) {
-        }
-        if (info != null) {
-            try {
-                if (isEmpty(md.title) && info["title"] != null) {
-                    md.title = info["title"].toString();
-                }
-                if (isEmpty(md.artist) && info["programName"] != null) {
-                    md.artist = info["programName"].toString();
-                }
-                if (isEmpty(md.album) && info["programName"] != null) {
-                    md.album = info["programName"].toString();
-                }
-            } catch (e) {
-            }
-        }
-        if (isEmpty(md.title)) {
-            md.title = "Episode";
-        }
-        if (isEmpty(md.artist)) {
-            md.artist = "Min Radio";
-        }
-        try {
-            return new Media.ActiveContent(cached.getContentRef(), md, 0);
-        } catch (e) {
-            return cached;
         }
     }
 
@@ -162,6 +130,9 @@ class ContentIterator extends Media.ContentIterator {
         while (content == null && mIndex < mPlaylist.size() - 1) {
             mIndex++;
             content = contentAt(mIndex);
+        }
+        if (content != null) {
+            applyArtwork(content);
         }
         return content;
     }
@@ -224,15 +195,15 @@ class ContentIterator extends Media.ContentIterator {
         var profile = new Media.PlaybackProfile();
         var delta = MinRadioStore.getSkipInterval();
         profile.attemptSkipAfterThumbsDown = false;
-        // Same control order as the working PocketCasts provider: the first
-        // entry is the device's media hotkey, so SKIP_BACKWARD leads and
-        // PLAYBACK is not first (which produced the duplicate play control).
+        // The first entry is the device's media hotkey. NEXT leads so the
+        // watch's lower-left media button skips to the next episode. Play/pause
+        // is Garmin's own hardware control; omitting PLAYBACK here avoids the
+        // duplicate play control seen when PLAYBACK was placed first.
         profile.playbackControls = [
-            Media.PLAYBACK_CONTROL_SKIP_BACKWARD,
-            Media.PLAYBACK_CONTROL_PLAYBACK,
-            Media.PLAYBACK_CONTROL_SKIP_FORWARD,
-            Media.PLAYBACK_CONTROL_PREVIOUS,
             Media.PLAYBACK_CONTROL_NEXT,
+            Media.PLAYBACK_CONTROL_PREVIOUS,
+            Media.PLAYBACK_CONTROL_SKIP_FORWARD,
+            Media.PLAYBACK_CONTROL_SKIP_BACKWARD,
         ];
         profile.playbackNotificationThreshold = 1;
         profile.requirePlaybackNotification = false;
