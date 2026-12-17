@@ -37,6 +37,18 @@ test('WS234: the watch app is an audio content provider for the Forerunner 965',
   assert.match(MANIFEST, /<iq:product id="fr965"\s*\/>/);
   assert.match(MANIFEST, /<iq:uses-permission id="Communications"\s*\/>/);
   assert.match(MANIFEST, /entry="MinRadioApp"/);
+  // WS239: the package covers the modern audio-provider models (API 5.0–6.0),
+  // checks from the same family as fr965 to the latest API-level devices, and
+  // keeps the API 4.2.4 minimum required by the skip-interval controls.
+  assert.match(MANIFEST, /version="1\.9\.0"/);
+  assert.match(MANIFEST, /minApiLevel="4\.2\.4"/);
+  assert.equal((MANIFEST.match(/<iq:product id=/g) || []).length, 61,
+    'all compatible modern audio-provider product IDs are listed');
+  for (const p of ['fr965', 'fr970', 'fenix9pro47mm', 'venu2', 'venux1']) {
+    assert.match(MANIFEST, new RegExp(`<iq:product id="${p}"\\s*/>`), `${p} must be in the package`);
+  }
+  assert.ok(!/<iq:product id="fr245m"/.test(MANIFEST),
+    'older API 3.x watches are excluded by the API 4.2.4 feature requirement');
   assert.match(APP, /extends Application\.AudioContentProviderApp/);
   assert.match(APP, /function getContentDelegate\(/);
   assert.match(APP, /function getSyncDelegate\(/);
@@ -178,7 +190,7 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
 test('WS236+237: Garmin menu refreshes counts, groups items, and attaches artwork', () => {
   const manifest = read('garmin/manifest.xml');
   assert.match(manifest, /id="a37031ddc99046db93fac17f794fcd12"/);
-  assert.match(manifest, /version="1\.8\.0"/);
+  assert.match(manifest, /version="1\.9\.0"/);
 
   const menuClass = /class PlaybackMenu extends WatchUi\.Menu2[\s\S]*?class ConfigurePlaybackDelegate/.exec(PLAYBACK)?.[0] || '';
   assert.match(menuClass, /function onShow\(\) as Void \{[\s\S]*?deleteItem\(0\)[\s\S]*?fill\(\);[\s\S]*?Menu2\.onShow\(\);/);
@@ -219,8 +231,14 @@ test('WS237: playback passes the chosen ref and returns plain cached content', (
   assert.doesNotMatch(playlistDelegate, /WatchUi\.popView\([\s\S]*?Media\.startPlayback/,
     'do not pop the playlist submenu before starting playback');
   // SUPERSEDED in 1.7: return the cached Content directly, as the working
-  // Garmin podcast providers do for start-at-zero playback.
-  assert.match(ITERATOR, /return contentFromCached\(refId, info\);/);
+  // Garmin podcast providers do for start-at-zero playback. WS239 applies
+  // episode metadata from the download record before returning it.
+  assert.match(ITERATOR, /var content = contentFromCached\(refId, info\);/);
+  assert.match(ITERATOR, /applyInfo\(content, info\);/);
+  assert.match(ITERATOR, /private function applyInfo\(content as Media\.Content, info as Dictionary or Null\)/);
+  assert.match(ITERATOR, /md\.title = title\.toString\(\);/);
+  assert.match(ITERATOR, /md\.artist = program\.toString\(\);/);
+  assert.match(ITERATOR, /content\.setMetadata\(md\);/);
   assert.doesNotMatch(ITERATOR, /Media\.ActiveContent/);
   // NEXT leads (the watch's lower-left hotkey); PLAYBACK is Garmin's own
   // hardware control and is omitted so it cannot duplicate.
@@ -265,7 +283,7 @@ test('WS236: Garmin iterator resolves stale ref ids against cached audio', () =>
   assert.match(ITERATOR, /cachedId\.toString\(\)\.equals\(refId\)/);
   assert.match(ITERATOR, /matchesInfo\(cached, info\)/);
   assert.match(ITERATOR, /if \(count == 1 && mPlaylist\.size\(\) == 1\) \{\s*return only;/);
-  assert.match(ITERATOR, /return contentFromCached\(refId, info\);/);
+  assert.match(ITERATOR, /var content = contentFromCached\(refId, info\);/);
   // The native controls stay plain after removing the custom 48x48 override.
   assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_SKIP_FORWARD/);
   assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_SKIP_BACKWARD/);

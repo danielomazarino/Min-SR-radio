@@ -131,6 +131,7 @@ localStorage (favoriter, ordning, inställningar, språk, sparade avsnitt, posit
 ├── manifest.webmanifest    # relativa sökvägar (fungerar under /repo-namn/)
 ├── sw.js                   # service worker (relativa sökvägar)
 ├── icons/                  # appikoner, favicon och P2 Musik-ikonen
+├── garmin/                 # Connect IQ-appen för Garmin + byggd MinRadio-1.9.0.iq
 ├── scripts/
 │   ├── build-pages.mjs     # produktionsbuild: hash, build-id, SW-cache, dist + root
 │   ├── cdp-eval.mjs        # CDP-klient för Chrome på port 9222 (testrigg)
@@ -183,13 +184,13 @@ Alla referenser i appen är relativa, så den fungerar under vilken basväg som 
 
 ---
 
-## Garmin-klocka (Forerunner 965)
+## Garmin-klocka (moderna modeller)
 
-I Min Radio bygger du en **Garmin-spellista** av valda **avsnitt** (inte hela poddar eller "senaste avsnittet"): varje podcastavsnitt har en klockikon bredvid bokmärket och informationsikonen, och klockikonen finns även i avsnittets informationskort. Tryck på klockikonen så läggs just det avsnittet i spellistan (upp till 12 avsnitt) och kökortet öppnas. I kökortet kan du söka bland alla poddar i appen och öppna en podd för att välja avsnitt, samt ta bort ett avsnitt genom att svepa vänster på raden (eller med papperskorgen) med ångra.
+I Min Radio bygger du en **Garmin-spellista** av valda **avsnitt** (inte hela poddar eller "senaste avsnittet"): öppna ett avsnitts informationskort och tryck på klockikonen för att lägga just det avsnittet i spellistan (upp till 12 avsnitt) och öppna kökortet. I kökortet ser du de valda avsnitten; du tar bort ett avsnitt genom att svepa vänster på raden (eller med papperskorgen) med ångra.
 
 Spellistan ligger kvar i telefonens `localStorage`. Varje tillägg och varje borttagning publicerar omedelbart hela spellistan som en `v3`-rad via den anonyma relay-tjänsten ntfy.envs.net (inget konto; avsnittens id, titel, poddnamn, ljudlänk och omslagsbild-URL skickas). **Skicka till klockan** publicerar om samma spellista men rensar den inte. När appen öppnas publiceras den aktuella spellistan igen, även en tom, så att relayen alltid speglar telefonens spellista.
 
-Klockappen i `garmin/` är en Connect IQ-app (Audio Content Provider) för Forerunner 965. Vid synk läser den senaste spellistan från samma ntfy.envs.net-ämne, laddar ner exakt de valda avsnitten direkt från deras ljudlänkar och raderar avsnitt som tagits bort från spellistan. Sedan spelar klockans mediaspelare upp avsnitten i spellistans ordning. Garmin bestämmer när klockan synkar (öppna mediaspelaren → Min Radio → synka); appen kan inte väcka klockan på avstånd. Appen är kompilerad för `fr965` med Connect IQ SDK 9.3.1 men **inte provad på en riktig klocka än**; bygg- och publiceringssteg finns i `garmin/README.md`.
+Klockappen i `garmin/` är en Connect IQ-app (Audio Content Provider) för moderna Garmin-klockor med musikappar. Vid synk läser den senaste spellistan från samma ntfy.envs.net-ämne, laddar ner exakt de valda avsnitten direkt från deras ljudlänkar, hämtar omslagen och raderar avsnitt som tagits bort från spellistan. Sedan spelar klockans mediaspelare upp avsnitten i spellistans ordning med avsnittets titel, poddnamn och omslag. Garmin bestämmer när klockan synkar (öppna mediaspelaren → Min Radio → synka); appen kan inte väcka klockan på avstånd. Appen är byggd med Connect IQ SDK 9.3.1, **verifierad på Forerunner 965** och kompilerad för de moderna Garmin-modeller som stöder Audio Content Provider-API:et. Byggd fil finns i repot: [MinRadio-1.9.0.iq](garmin/MinRadio-1.9.0.iq). Bygg- och publiceringssteg finns i `garmin/README.md`.
 
 ## Utveckling & verifiering
 

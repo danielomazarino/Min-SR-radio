@@ -194,6 +194,10 @@ test('the playlist control rides at the LEFT of the header icons, evenly spaced'
   const add = grab('addHeaderControl');
   assert.match(add, /row\.insertBefore\(btn, existing\)/,
     'a new control goes before the icons that are already there');
+  // WS239: the watch icon anchors after the playlist icon on episode cards,
+  // leaving the playlist in the left slot and the watch in its normal slot.
+  assert.match(add, /if \(afterSelector\) \{[\s\S]*?row\.insertBefore\(btn, anchor\.nextSibling\);/,
+    'an anchor places a control immediately right of the named control');
   // SUPERSEDED 2026-12-09 (WS144), at least as strongly. WS137 gated its
   // spacing on a `.has-playlist` marker, so a card WITHOUT a playlist — an
   // iTunes episode, a podcast card — kept uneven gaps, which the owner then

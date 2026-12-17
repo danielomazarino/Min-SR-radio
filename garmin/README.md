@@ -1,21 +1,26 @@
-# Min Radio for Garmin (Forerunner 965)
+# Min Radio for Garmin (modern Connect IQ models)
 
 A small Connect IQ **audio content provider** app, in the same family as the
 PlayRun watch app: it appears in the watch's **Media Player as a music source**
 and mirrors the **episode playlist** built in the Min Radio app. No Min Radio
 account and no Min Radio server are involved.
 
+**Built package in this repository:** [MinRadio-1.9.0.iq](MinRadio-1.9.0.iq).
+It is compiled with Connect IQ SDK 9.3.1 for the modern Garmin models that
+support the Audio Content Provider API (API level 5.0–6.0). Forerunner 965 is
+the device-verified model; the same source is compile-tested across the other
+modern audio-provider models.
+
 ## How it works
 
-1. In the Min Radio app, every podcast episode row (SR and external iTunes) has
-   a Garmin watch icon beside the bookmark and info icons; the episode info
-   card carries the same icon. Tapping it adds **that selected episode** to the
+1. In the Min Radio app, open a podcast episode's information card and tap the
+   Garmin watch icon. Tapping it adds **that selected episode** to the
    persistent **Garmin-kö** playlist (localStorage, up to 12 episodes) and
-   opens the playlist card.
-2. The playlist card searches all SR podcasts and external iTunes podcasts.
-   Tapping a result opens that podcast's episode list so you can choose an
-   episode. Rows are removed by swiping left or with the trash button, with an
-   undo.
+   opens the queue card. The watch icon is on the episode card, not on every
+   podcast episode row.
+2. The queue card lists the selected episodes. Rows are removed by swiping left
+   or with the trash button, with an undo. **Skicka till klockan** re-publishes
+   the current queue.
 3. Every addition and deletion saves the playlist and **immediately publishes
    the whole playlist as one tab-separated snapshot line (`v3`)** to a random
    public ntfy topic on ntfy.envs.net (no account). The playlist is never cleared by a send: it is
@@ -43,8 +48,12 @@ account and no Min Radio server are involved.
    `https://ntfy.envs.net/<topic>/raw?poll=1&since=all` as `text/plain`, takes
    the latest line and mirrors the playlist:
    - downloads each selected episode directly from its `audioUrl` using
-     Garmin's audio content response type (`mediaEncoding` MP3 or M4A);
-   - sets title/artist metadata;
+     Garmin's audio content response type (`mediaEncoding` MP3 or M4A); the
+     download reports byte progress and accepts Garmin's `-400` response when
+     it still carries a valid ContentRef;
+   - writes the queued episode title and podcast name onto the cached content
+     before the player reads it, so external podcasts without ID3 tags show
+     the same name and artist as SR episodes;
    - downloads each episode's cover image (scaled to 100×100) and shows it with
      that episode in the player (`Media.setAlbumArt`), falling back to the
      system placeholder when there is no cover;
@@ -64,7 +73,7 @@ account and no Min Radio server are involved.
      providers do.
    - **Settings** — **Skip interval** (15/30/45/60 s). Choosing a value updates
      the Settings row immediately and applies the new ± skip interval to the
-     native player. Version 1.7 uses Garmin's built-in skip controls (the
+     native player. Version 1.9 uses Garmin's built-in skip controls (the
      built-in graphic still shows 30 s; the actual jump uses the chosen
      interval) while the custom icon replacement is isolated.
    - **Sync** — starts a playlist sync directly.
@@ -88,8 +97,8 @@ snapshot.
 
 ## Files
 
-- `manifest.xml` — audio-content-provider app, product `fr965`, permission
-  `Communications`.
+- `manifest.xml` — audio-content-provider app for the modern audio-provider
+  models, minimum API level `4.2.4`, permission `Communications`.
 - `monkey.jungle` — Connect IQ project file.
 - `source/MinRadioApp.mc` — app entry and delegates.
 - `source/SyncDelegate.mc` — reads the relay playlist and mirrors episode
@@ -114,9 +123,8 @@ snapshot.
    `https://apps.garmin.com/en-US/developer/upload` — Garmin uses SSO for
    Connect IQ developers).
 3. In SDK Manager: accept the license, download a Connect IQ SDK (the app was
-   compiled against **9.3.1**), and download the **Forerunner 965** device
-   library (Devices tab). SDK Manager needs the device library to compile for
-   `fr965`.
+   compiled against **9.3.1**), and download the device libraries for the
+   modern models you want to build for (Devices tab).
 4. Generate your personal developer key once (never commit it):
 
    ```bash
@@ -127,19 +135,24 @@ snapshot.
 5. From this `garmin/` folder, with the SDK `bin/` on `PATH`:
 
    ```bash
+   # one device, e.g. Forerunner 965
    monkeyc -f monkey.jungle -d fr965 -o MinRadio.prg -y developer_key.der
+
+   # the multi-model .iq package checked into this repository
+   monkeyc -e -r -f monkey.jungle -o MinRadio-1.9.0.iq -y developer_key.der
    ```
 
-   The source here compiled cleanly against SDK 9.3.1 with
-   `project.typecheck = 1` for `fr965`.
+   The source here compiles cleanly against SDK 9.3.1 with
+   `project.typecheck = 1` for the modern audio-provider models.
 
 ## Publishing / installing on the watch
 
 1. Sign in at **https://apps.garmin.com/en-US/developer/upload** (Garmin
    developer account), open the existing Min Radio beta app and upload the new
-   `.iq` build as version **1.8.0**. Garmin validates the binary, then asks for
-   the description, screenshots and privacy details. The manifest carries the
-   fixed app id (`a37031ddc99046db93fac17f794fcd12`).
+   `.iq` build as version **1.9.0** (the built file is
+   [MinRadio-1.9.0.iq](MinRadio-1.9.0.iq)). Garmin validates the binary, then
+   asks for the description, screenshots and privacy details. The manifest
+   carries the fixed app id (`a37031ddc99046db93fac17f794fcd12`).
 2. While approval is pending the developer can download the app on their own
    watch; after approval it appears in the Connect IQ Store.
 3. The alternative — installing an unsigned/local build via USB — is limited on
@@ -150,9 +163,8 @@ snapshot.
 
 - **Live radio** — Connect IQ's audio content provider model is download-then-
   play; SR live channels are not part of this app.
-- **Device testing:** earlier beta builds have been synced and played on a
-  physical Forerunner 965. Version 1.8.0 (Next-first controls, plain cached
-  content for playback, download progress callbacks, Garmin -400 response
-  handling, artwork on item request/start/resume) compiles for `fr965`, but the
-  owner still needs to test playback, artwork, skip buttons and the refreshed
-  menu on the watch after installing build 1.8.0.
+- **Device testing:** build **1.8.0** was synced and played on a physical
+  Forerunner 965, with playback and artwork confirmed by the owner. Version
+  **1.9.0** adds the newer UI/metadata fixes and the wider modern-model package;
+  it is compile-tested for the supported modern models and still needs the
+  owner's check on the Forerunner 965 after installing build 1.9.0.

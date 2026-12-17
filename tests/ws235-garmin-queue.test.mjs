@@ -227,36 +227,36 @@ test('WS235: every mutation publishes a new snapshot (add, remove, undo)', () =>
   assert.doesNotMatch(queueCard, /saveGarminQueue\(\[\]\)/);
 });
 
-test('WS235: the watch icon is on episode rows/cards, not on podcast headers', () => {
+test('WS235+239: the watch icon is on episode info cards, not on podcast episode rows or headers', () => {
   assert.match(APP_RAW, /function buildGarminEpisodeButton\(item\)/);
   assert.doesNotMatch(APP, /buildGarminWatchButton/);
   assert.doesNotMatch(APP, /addHeaderControl\(header, buildGarminEpisodeButton/);
+  // WS239: the episode rows on both podcast cards stay uncluttered.
   for (const name of ['openPodcastCard', 'openExternalPodcastCard']) {
     const fn = grab(name);
-    assert.match(fn, /row\.appendChild\(garminBtn\)/, `${name} row must mount the watch button`);
-    assert.match(fn, /episodeId: ep\.id/, `${name} must queue THIS episode's id`);
-    assert.match(fn, /audioUrl/, `${name} must carry the selected episode's audio URL`);
-    assert.match(fn, /buildGarminEpisodeButton\(\{/, `${name} must build the episode button with its own episode`);
+    assert.doesNotMatch(fn, /buildGarminEpisodeButton/, `${name} must not mount a watch button on episode rows`);
+    assert.doesNotMatch(fn, /row\.appendChild\(garminBtn\)/, `${name} must not append a watch button`);
   }
   const infoCard = grab('openEpisodeInfoCard');
   assert.match(infoCard, /buildGarminEpisodeButton\(\{/);
-  assert.match(infoCard, /addHeaderControl\(header, garminBtn\)/);
+  assert.match(infoCard, /addHeaderControl\(header, garminBtn, '\.playlist-btn'\)/,
+    'the watch follows the playlist icon when one exists');
+  assert.match(infoCard, /controlsRow\.classList\.add\('with-watch'\)/,
+    'the row carries the measured with-watch spacing class');
   assert.match(infoCard, /episodeId/);
   assert.match(infoCard, /audioUrl: garminAudioUrl/);
 });
 
-test('WS235: the queue card lists queued episodes, searches shows, and swipes to remove', () => {
+test('WS235+239: the queue card lists queued episodes, removes by swipe, and has no search box', () => {
   const queueCard = grab('openGarminQueueCard');
   assert.match(queueCard, /title: 'Garmin-kö'/);
   assert.match(queueCard, /'data-key': garminQueueKey\(item\)/);
   assert.match(queueCard, /class: 'garmin-queue-title', text: item\.title/);
   assert.match(queueCard, /class: 'garmin-queue-pod', text: item\.podcastName/);
   assert.match(queueCard, /text: 'Skicka till klockan'/);
-  assert.match(queueCard, /const all = await fetchPodcasts\(\)/);
-  assert.match(queueCard, /extSearch\(q\)/);
-  // Search results open the show so the user chooses an episode; they never
-  // silently add "the latest episode" of a show.
-  assert.match(queueCard, /close\(\);\s*openPodcastCard\(\{ \.\.\.item, provider \}\)/);
+  // WS239 SUPERSEDES the queue-card search: the owner asked to remove it.
+  assert.doesNotMatch(queueCard, /garmin-queue-search|Sök podd|fetchPodcasts|extSearch|renderResults/);
+  assert.doesNotMatch(queueCard, /openPodcastCard/);
   assert.match(queueCard, /enableGarminQueueSwipe\(queueWrap, \(key\) =>/);
   assert.match(APP, /function enableGarminQueueSwipe\(container, onRemove\)/);
   assert.match(APP, /onRemove\(st\.row\.dataset\.key \|\| ''\)/);
@@ -266,8 +266,16 @@ test('WS235: the queue card lists queued episodes, searches shows, and swipes to
   assert.match(queueCard, /Ta bort från Garmin-kön/);
 });
 
-test('WS235: the episode watch button and queue styles exist', () => {
-  assert.match(STYLES, /\.card-row \.garmin-episode-btn \{/);
+test('WS235+239: the episode watch header and queue styles exist', () => {
+  // WS239 pins the measured spacing around the narrow 11px watch glyph; the
+  // browser rig measured all six card-header gaps at 25.69–25.78px at 390px.
+  assert.match(STYLES, /\.sheet-header-row\.with-watch \.garmin-episode-btn \{[^}]*margin-left:\s*-17\.35px;[^}]*margin-right:\s*0\.95px;/);
+  assert.match(STYLES, /\.sheet-header-row\.with-watch \.pod-share-app-btn \+ \.pod-share-btn \{ margin-left: -10\.65px; \}/);
+  assert.match(STYLES, /\.sheet-header-row\.with-watch \.epi-bookmark-btn \{ margin-left: -7\.72px; margin-right: 6\.95px; \}/);
+  assert.doesNotMatch(STYLES, /\.card-row \.garmin-episode-btn \{/,
+    'the removed episode-row watch icon must not leave dead styles');
+  assert.doesNotMatch(STYLES, /\.garmin-queue-search|\.garmin-search-results/,
+    'the removed queue search must not leave dead styles');
   assert.match(STYLES, /\.garmin-send-btn \{/);
   assert.match(STYLES, /\.garmin-queue-list \{/);
   assert.match(STYLES, /\.garmin-queue-title \{/);

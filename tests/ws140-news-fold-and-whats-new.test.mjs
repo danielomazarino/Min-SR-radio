@@ -216,3 +216,16 @@ test("the What's-new card carries the GitHub repository hyperlink, labelled by n
   assert.equal(COPY_EN['GitHub-repository'], 'GitHub repository',
     'the link text needs its English entry too');
 });
+
+test("WS239: What's new tells readers about podcasts to modern Garmin watches", () => {
+  const app = stripComments(APP_JS);
+  const start = app.indexOf('Poddar till Garmin-klockan:');
+  assert.ok(start !== -1, 'the Garmin podcast feature must be in the Oct–Dec What’s-new list');
+  const line = app.slice(start, app.indexOf("',", start));
+  assert.match(line, /Garmin-kön/);
+  assert.match(line, /moderna Garmin-klockor med musikappar/,
+    'say modern models generally rather than listing each model');
+  assert.ok(!/Forerunner|fenix|Venu|epix|marq|Descent|Approach|D2/i.test(line),
+    'the bullet must not list individual model names');
+  assert.ok(COPY_EN[line], 'the new What’s-new line needs its English translation');
+});

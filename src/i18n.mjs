@@ -397,7 +397,7 @@ Object.assign(COPY_EN, {
   'Lägg till i Garmin-kön': 'Add to Garmin queue',
   'Skicka till Garmin-klockan': 'Send to Garmin watch',
   'Garmin-kön är full. Ta bort ett avsnitt först.': 'The Garmin queue is full. Remove an episode first.',
-  'Ingen episod i Garmin-kön ännu. Lägg till en med klockikonen på ett avsnitt eller sök nedan.': 'No episode in the Garmin queue yet. Add one with the watch icon on an episode or search below.',
+  'Ingen episod i Garmin-kön ännu. Lägg till en med klockikonen på ett avsnitt.': 'No episode in the Garmin queue yet. Add one with the watch icon on an episode.',
   'Skicka till klockan': 'Send to watch',
   'Kön synkas via ntfy.envs.net – avsnittens id, titel, poddnamn och ljudlänk, inget konto.': 'The queue syncs via ntfy.envs.net – the episode IDs, title, podcast name and audio link, no account.',
   'Ta bort från Garmin-kön': 'Remove from Garmin queue',
@@ -468,6 +468,8 @@ Object.assign(COPY_EN, {
 
 // ---- WS230 (owner, 2026-12-15): What's new, December bullets ----
 Object.assign(COPY_EN, {
+  'Poddar till Garmin-klockan: öppna ett avsnitts kort och tryck på klockikonen för att lägga det i Garmin-kön. I kön kan du svepa bort avsnitt och skicka hela listan till klockan igen — sedan synkar du i klockans mediaspelare. Fungerar på moderna Garmin-klockor med musikappar.':
+    'Podcasts to your Garmin watch: open an episode card and tap the watch icon to add it to the Garmin queue. In the queue you can swipe episodes away and send the whole list to the watch again — then sync from the watch’s media player. Works on modern Garmin watches with music apps.',
   'Dela en länk som öppnar appen direkt på avsnittet — knappen bredvid den vanliga delningsknappen. Den som saknar appen öppnar avsnittet ändå, och står det att du är i webbläsaren förklarar kortet var dina egna favoriter finns.':
     "Share a link that opens the app on the episode — the button beside the usual share. Someone without the app opens the episode anyway, and if it says you are in the browser, the card explains where your own favourites are.",
   'Långtryck på rubriken KANALER eller PODDAR för att flytta ikonerna direkt på hemskärmen — eller tryck på den runda knappen med kugghjul och pilar bredvid rubriken för att öppna sorteringskortet, där du kan söka och lägga till nya kanaler och poddar. Ordningen gäller även i Inställningar.':

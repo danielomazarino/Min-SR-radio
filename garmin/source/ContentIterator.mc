@@ -106,13 +106,56 @@ class ContentIterator extends Media.ContentIterator {
         return null;
     }
 
+    private function isEmpty(s as Object or Null) as Boolean {
+        return s == null || (s instanceof String && s.toString().length() == 0);
+    }
+
+    // The player takes the episode name and artist from the Content metadata.
+    // SR's MP3s carry ID3 tags, but an external podcast's MP3 can have none, so
+    // write the queued title and podcast name from the download record before
+    // handing the cached content to the media player.
+    private function applyInfo(content as Media.Content, info as Dictionary or Null) as Void {
+        if (info == null) {
+            return;
+        }
+        try {
+            var md = content.getMetadata();
+            if (md == null) {
+                md = new Media.ContentMetadata();
+            }
+            var title = info["title"];
+            var program = info["programName"];
+            if (!isEmpty(title)) {
+                md.title = title.toString();
+            }
+            if (!isEmpty(program)) {
+                md.artist = program.toString();
+                if (isEmpty(md.album)) {
+                    md.album = program.toString();
+                }
+            }
+            if (isEmpty(md.title)) {
+                md.title = "Episode";
+            }
+            if (isEmpty(md.artist)) {
+                md.artist = "Min Radio";
+            }
+            content.setMetadata(md);
+        } catch (e) {
+        }
+    }
+
     private function contentAt(index as Number) as Media.Content or Null {
         if (index < 0 || index >= mPlaylist.size()) {
             return null;
         }
         var refId = mPlaylist[index].toString();
         var info = MinRadioStore.findDownloadByRefId(refId);
-        return contentFromCached(refId, info);
+        var content = contentFromCached(refId, info);
+        if (content != null) {
+            applyInfo(content, info);
+        }
+        return content;
     }
 
     private function applyArtwork(content as Media.Content) as Void {
