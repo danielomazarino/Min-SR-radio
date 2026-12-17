@@ -40,7 +40,7 @@ test('WS234: the watch app is an audio content provider for the Forerunner 965',
   // WS239: the package covers the modern audio-provider models (API 5.0–6.0),
   // checks from the same family as fr965 to the latest API-level devices, and
   // keeps the API 4.2.4 minimum required by the skip-interval controls.
-  assert.match(MANIFEST, /version="1\.9\.0"/);
+  assert.match(MANIFEST, /version="1\.10\.0"/);
   assert.match(MANIFEST, /minApiLevel="4\.2\.4"/);
   assert.equal((MANIFEST.match(/<iq:product id=/g) || []).length, 61,
     'all compatible modern audio-provider product IDs are listed');
@@ -172,8 +172,12 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
   assert.match(ITERATOR, /profile\.skipBackwardTimeDelta = delta/);
   assert.match(PLAYBACK, /Skip interval/);
   assert.match(PLAYBACK, /class ConfigureSkipDelegate extends WatchUi\.Menu2InputDelegate/);
-  // Native player owns pause/resume: onSong only changes artwork on START/RESUME.
-  assert.match(CONTENT, /if \(songEvent == Media\.SONG_EVENT_START \|\| songEvent == Media\.SONG_EVENT_RESUME\)/);
+  // Native player owns pause/resume; WS242 adds position persistence on the
+  // same callback. Artwork still follows START/RESUME, and the app never
+  // calls stopPlayback/startPlayback itself.
+  assert.match(CONTENT, /function onSong\(/);
+  assert.match(CONTENT, /if \(songEvent == Media\.SONG_EVENT_START\) \{\s*showArtwork\(contentRefId\);/);
+  assert.match(CONTENT, /if \(songEvent == Media\.SONG_EVENT_RESUME\) \{\s*showArtwork\(contentRefId\);/);
   assert.doesNotMatch(CONTENT, /stopPlayback|startPlayback/);
   // A failed download is counted and does not stop the rest of the sync.
   assert.match(SYNC, /mFailed\+\+;\s*advance\(\);/);
@@ -190,7 +194,7 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
 test('WS236+237: Garmin menu refreshes counts, groups items, and attaches artwork', () => {
   const manifest = read('garmin/manifest.xml');
   assert.match(manifest, /id="a37031ddc99046db93fac17f794fcd12"/);
-  assert.match(manifest, /version="1\.9\.0"/);
+  assert.match(manifest, /version="1\.10\.0"/);
 
   const menuClass = /class PlaybackMenu extends WatchUi\.Menu2[\s\S]*?class ConfigurePlaybackDelegate/.exec(PLAYBACK)?.[0] || '';
   assert.match(menuClass, /function onShow\(\) as Void \{[\s\S]*?deleteItem\(0\)[\s\S]*?fill\(\);[\s\S]*?Menu2\.onShow\(\);/);
@@ -239,7 +243,14 @@ test('WS237: playback passes the chosen ref and returns plain cached content', (
   assert.match(ITERATOR, /md\.title = title\.toString\(\);/);
   assert.match(ITERATOR, /md\.artist = program\.toString\(\);/);
   assert.match(ITERATOR, /content\.setMetadata\(md\);/);
-  assert.doesNotMatch(ITERATOR, /Media\.ActiveContent/);
+  // SUPERSEDED in 1.10 (WS242): a normal start-at-zero still returns plain
+  // cached Content, while an episode with a saved position uses ActiveContent
+  // only for its first hand-off so the player begins at that position.
+  assert.match(ITERATOR, /if \(allowResume && mResumePending && mResumeRefId != null/);
+  assert.match(ITERATOR, /new Media\.ActiveContent\(ref, md, mResumePos\)/);
+  assert.match(ITERATOR, /function get\(\)[\s\S]*?contentAt\(mIndex, true\)/);
+  assert.match(ITERATOR, /function next\(\)[\s\S]*?clearResume\(\)[\s\S]*?contentAt\(mIndex, false\)/);
+  assert.match(ITERATOR, /function peekNext\(\)[\s\S]*?contentAt\(i, false\)/);
   // NEXT leads (the watch's lower-left hotkey); PLAYBACK is Garmin's own
   // hardware control and is omitted so it cannot duplicate.
   assert.match(ITERATOR, /profile\.playbackControls = \[\s*Media\.PLAYBACK_CONTROL_NEXT,\s*Media\.PLAYBACK_CONTROL_PREVIOUS,\s*Media\.PLAYBACK_CONTROL_SKIP_FORWARD,\s*Media\.PLAYBACK_CONTROL_SKIP_BACKWARD,/);
@@ -287,4 +298,44 @@ test('WS236: Garmin iterator resolves stale ref ids against cached audio', () =>
   // The native controls stay plain after removing the custom 48x48 override.
   assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_SKIP_FORWARD/);
   assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_SKIP_BACKWARD/);
+});
+
+// ---------------------------------------------------------------------------
+// WS242 — persistent episode resume and start-position hand-off.
+// ---------------------------------------------------------------------------
+test('WS242: persistent resume positions are stored and cleaned up', () => {
+  assert.match(STORE, /const KEY_PLAYBACK_POSITIONS = "playbackPositions"/);
+  assert.match(STORE, /function getPlaybackPositions\(\) as Dictionary/);
+  assert.match(STORE, /function getPlaybackPosition\(refId as Object\) as Number/);
+  assert.match(STORE, /function setPlaybackPosition\(refId as Object, seconds as Number\) as Void/);
+  assert.match(STORE, /function clearPlaybackPosition\(refId as Object\) as Void/);
+  assert.match(STORE, /positions\[refId\.toString\(\)\] = seconds\.toNumber\(\);/);
+  assert.match(STORE, /Application\.Storage\.setValue\(KEY_PLAYBACK_POSITIONS, positions\);/);
+  assert.match(SYNC, /MinRadioStore\.clearPlaybackPosition\(oldRefId\.toString\(\)\)/);
+  assert.match(SYNC, /MinRadioStore\.clearPlaybackPosition\(info\["refId"\]\)/);
+});
+
+test('WS242: a saved episode is handed to the player with its start position', () => {
+  assert.match(ITERATOR, /var saved = MinRadioStore\.getPlaybackPosition\(startRef\);/);
+  assert.match(ITERATOR, /mResumePos = saved;\s*mResumePending = true;/);
+  assert.match(ITERATOR, /private function contentAt\(index as Number, allowResume as Boolean\)/);
+  assert.match(ITERATOR, /var md = content\.getMetadata\(\);\s*if \(md == null\) \{\s*md = new Media\.ContentMetadata\(\);\s*\}\s*var resumed = new Media\.ActiveContent\(ref, md, mResumePos\);/);
+  assert.match(ITERATOR, /mResumeAppliedRef = refId;\s*mResumeAppliedPos = mResumePos;\s*return resumed;/);
+  assert.match(ITERATOR, /catch \(e\) \{\s*\/\/ Construction failed[\s\S]*?\}\s*\}\s*return content;/);
+  assert.match(ITERATOR, /function resumeStartFor\(refId as Object\) as Number/);
+  assert.match(ITERATOR, /mResumePending = false;\s*try \{/);
+  assert.match(ITERATOR, /function next\(\)[\s\S]*?clearResume\(\)/);
+  assert.match(ITERATOR, /function previous\(\)[\s\S]*?clearResume\(\)/);
+});
+
+test('WS242: pause, stop, skip, periodic notify and completion update saved positions', () => {
+  assert.match(CONTENT, /private const WRITE_THRESHOLD = 10;/);
+  assert.match(CONTENT, /private function saveProgress\(refKey as String, position as Number, force as Boolean\)/);
+  assert.match(CONTENT, /MinRadioStore\.setPlaybackPosition\(refKey, position\);/);
+  assert.match(CONTENT, /songEvent == Media\.SONG_EVENT_PAUSE[\s\S]*?songEvent == Media\.SONG_EVENT_STOP[\s\S]*?SONG_EVENT_SKIP_NEXT[\s\S]*?SONG_EVENT_SKIP_PREVIOUS/);
+  assert.match(CONTENT, /if \(!isCheckpoint && songEvent != Media\.SONG_EVENT_PLAYBACK_NOTIFY\)/);
+  assert.match(CONTENT, /if \(raw < 0\) \{/);
+  assert.match(CONTENT, /if \(songEvent == Media\.SONG_EVENT_COMPLETE\) \{\s*MinRadioStore\.clearPlaybackPosition\(refKey\);/);
+  assert.match(CONTENT, /mResumeOffset = \(raw \+ 2 < mResumeStart\) \? mResumeStart : 0;/);
+  assert.match(CONTENT, /mLastSavedPos = resumeStart;/);
 });

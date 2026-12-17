@@ -6,11 +6,21 @@ import Toybox.Media;
 class ContentIterator extends Media.ContentIterator {
     private var mPlaylist as Array;
     private var mIndex as Number;
+    private var mResumeRefId as String or Null;
+    private var mResumePos as Number;
+    private var mResumePending as Boolean;
+    private var mResumeAppliedRef as String or Null;
+    private var mResumeAppliedPos as Number;
 
     function initialize(startRef as String or Null) {
         ContentIterator.initialize();
         mIndex = 0;
         mPlaylist = [] as Array;
+        mResumeRefId = null;
+        mResumePos = 0;
+        mResumePending = false;
+        mResumeAppliedRef = null;
+        mResumeAppliedPos = 0;
 
         var playlist = MinRadioStore.getPlaylist();
         if (playlist != null && playlist.size() > 0) {
@@ -36,7 +46,29 @@ class ContentIterator extends Media.ContentIterator {
                     break;
                 }
             }
+            var saved = MinRadioStore.getPlaybackPosition(startRef);
+            if (saved > 0) {
+                mResumeRefId = startRef;
+                mResumePos = saved;
+                mResumePending = true;
+            }
         }
+    }
+
+    private function clearResume() as Void {
+        mResumePending = false;
+        mResumeAppliedRef = null;
+        mResumeAppliedPos = 0;
+    }
+
+    // The start position actually given to the native player for this ref, or
+    // 0 if it started normally. ContentDelegate uses this when saving new
+    // positions after a resume.
+    function resumeStartFor(refId as Object) as Number {
+        if (mResumeAppliedRef != null && mResumeAppliedRef.equals(refId.toString())) {
+            return mResumeAppliedPos;
+        }
+        return 0;
     }
 
     // getCachedContentObj throws for a stale or non-string audio refId. Never
@@ -145,15 +177,34 @@ class ContentIterator extends Media.ContentIterator {
         }
     }
 
-    private function contentAt(index as Number) as Media.Content or Null {
+    private function contentAt(index as Number, allowResume as Boolean) as Media.Content or Null {
         if (index < 0 || index >= mPlaylist.size()) {
             return null;
         }
         var refId = mPlaylist[index].toString();
         var info = MinRadioStore.findDownloadByRefId(refId);
         var content = contentFromCached(refId, info);
-        if (content != null) {
-            applyInfo(content, info);
+        if (content == null) {
+            return null;
+        }
+        applyInfo(content, info);
+        if (allowResume && mResumePending && mResumeRefId != null
+                && refId.equals(mResumeRefId) && mResumePos > 0) {
+            mResumePending = false;
+            try {
+                var ref = new Media.ContentRef(refId, Media.CONTENT_TYPE_AUDIO);
+                var md = content.getMetadata();
+                if (md == null) {
+                    md = new Media.ContentMetadata();
+                }
+                var resumed = new Media.ActiveContent(ref, md, mResumePos);
+                mResumeAppliedRef = refId;
+                mResumeAppliedPos = mResumePos;
+                return resumed;
+            } catch (e) {
+                // Construction failed: fall through to the proven plain cached
+                // content so playback still starts from 0 instead of failing.
+            }
         }
         return content;
     }
@@ -169,10 +220,10 @@ class ContentIterator extends Media.ContentIterator {
     }
 
     function get() as Media.Content or Null {
-        var content = contentAt(mIndex);
+        var content = contentAt(mIndex, true);
         while (content == null && mIndex < mPlaylist.size() - 1) {
             mIndex++;
-            content = contentAt(mIndex);
+            content = contentAt(mIndex, false);
         }
         if (content != null) {
             applyArtwork(content);
@@ -181,9 +232,10 @@ class ContentIterator extends Media.ContentIterator {
     }
 
     function next() as Media.Content or Null {
+        clearResume();
         while (mIndex < mPlaylist.size() - 1) {
             mIndex++;
-            var content = contentAt(mIndex);
+            var content = contentAt(mIndex, false);
             if (content != null) {
                 return content;
             }
@@ -192,9 +244,10 @@ class ContentIterator extends Media.ContentIterator {
     }
 
     function previous() as Media.Content or Null {
+        clearResume();
         while (mIndex > 0) {
             mIndex--;
-            var content = contentAt(mIndex);
+            var content = contentAt(mIndex, false);
             if (content != null) {
                 return content;
             }
@@ -205,7 +258,7 @@ class ContentIterator extends Media.ContentIterator {
     function peekNext() as Media.Content or Null {
         var i = mIndex + 1;
         while (i < mPlaylist.size()) {
-            var content = contentAt(i);
+            var content = contentAt(i, false);
             if (content != null) {
                 return content;
             }
@@ -217,7 +270,7 @@ class ContentIterator extends Media.ContentIterator {
     function peekPrevious() as Media.Content or Null {
         var i = mIndex - 1;
         while (i >= 0) {
-            var content = contentAt(i);
+            var content = contentAt(i, false);
             if (content != null) {
                 return content;
             }

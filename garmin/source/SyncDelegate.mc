@@ -273,6 +273,10 @@ class SyncDelegate extends Communications.SyncDelegate {
                 MinRadioStore.deleteArtwork(oldRefId);
             } catch (e) {
             }
+            try {
+                MinRadioStore.clearPlaybackPosition(oldRefId.toString());
+            } catch (e) {
+            }
         }
         try {
             var ref = new Media.ContentRef(refId, Media.CONTENT_TYPE_AUDIO);
@@ -352,6 +356,10 @@ class SyncDelegate extends Communications.SyncDelegate {
                     }
                     try {
                         MinRadioStore.deleteArtwork(info["refId"]);
+                    } catch (e) {
+                    }
+                    try {
+                        MinRadioStore.clearPlaybackPosition(info["refId"]);
                     } catch (e) {
                     }
                 }

@@ -10,6 +10,7 @@ module MinRadioStore {
     const KEY_DOWNLOADS = "downloads";
     const KEY_PLAYLIST = "playlist";
     const KEY_QUEUE_ORDER = "queueOrder";
+    const KEY_PLAYBACK_POSITIONS = "playbackPositions";
 
     function getDownloads() as Dictionary {
         var v = Application.Storage.getValue(KEY_DOWNLOADS);
@@ -153,5 +154,47 @@ module MinRadioStore {
 
     function clearPlaylist() as Void {
         Application.Storage.deleteValue(KEY_PLAYLIST);
+    }
+
+    // Per-episode playback positions, keyed by the downloaded ContentRef id.
+    // Stored in Application.Storage so they survive a watch shutdown or battery
+    // loss between listening sessions.
+    function getPlaybackPositions() as Dictionary {
+        var v = Application.Storage.getValue(KEY_PLAYBACK_POSITIONS);
+        if (v instanceof Dictionary) {
+            return v as Dictionary;
+        }
+        return {} as Dictionary;
+    }
+
+    function getPlaybackPosition(refId as Object) as Number {
+        var positions = getPlaybackPositions();
+        var key = refId.toString();
+        if (positions.hasKey(key)) {
+            var value = positions[key];
+            if (value instanceof Number && (value as Number) > 0) {
+                return value as Number;
+            }
+        }
+        return 0;
+    }
+
+    function setPlaybackPosition(refId as Object, seconds as Number) as Void {
+        if (seconds <= 0) {
+            clearPlaybackPosition(refId);
+            return;
+        }
+        var positions = getPlaybackPositions();
+        positions[refId.toString()] = seconds.toNumber();
+        Application.Storage.setValue(KEY_PLAYBACK_POSITIONS, positions);
+    }
+
+    function clearPlaybackPosition(refId as Object) as Void {
+        var positions = getPlaybackPositions();
+        var key = refId.toString();
+        if (positions.hasKey(key)) {
+            positions.remove(key);
+            Application.Storage.setValue(KEY_PLAYBACK_POSITIONS, positions);
+        }
     }
 }
