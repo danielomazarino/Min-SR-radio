@@ -103,7 +103,7 @@ function extractEnablePlayerGestures() {
   return APP.slice(decl, end + 1);
 }
 
-function gestureHarness() {
+function gestureHarness(playerPreview) {
   const makeClassList = () => ({
     added: [], removed: [],
     add(n) { this.added.push(n); },
@@ -128,10 +128,10 @@ function gestureHarness() {
   };
   const getComputedStyleStub = () => ({ getPropertyValue: () => '0' });
   const factory = new Function(
-    'window', 'document', 'getComputedStyle', 'metaDiagCountAdd', 'metaDiagCountRemove',
+    'window', 'document', 'getComputedStyle', 'metaDiagCountAdd', 'metaDiagCountRemove', 'playerPreview',
     `${extractEnablePlayerGestures()}; return enablePlayerGestures;`,
   );
-  const enable = factory(windowStub, documentStub, getComputedStyleStub, noop, noop);
+  const enable = factory(windowStub, documentStub, getComputedStyleStub, noop, noop, playerPreview);
   return { enable, surface, bodyClass, handlers: surface._handlers };
 }
 
@@ -306,4 +306,28 @@ test('slow normal-player drag can finish above the iPhone bottom gesture area', 
       assert.equal(bodyClass.removed.at(-1), 'player-gesture-lock');
     }
   } finally { Date.now = now; }
+});
+
+test('normal drag shrinks to the measured mini height, reverses and cleans up', () => {
+  const { enable, surface, handlers } = gestureHarness(() => preview);
+  const preview = {
+    style: {}, classList: surface.classList, appendChild() {},
+    getBoundingClientRect: () => ({ height: 62 }),
+    remove() { surface.child = null; },
+  };
+  surface.getBoundingClientRect = () => ({ height: 200 });
+  surface.appendChild = node => { surface.child = node; };
+  enable(surface, { buildMini: () => ({}), onExpand: assert.fail, onMinimize: assert.fail });
+  const point = y => [{ clientX: 100, clientY: y }];
+  handlers.touchstart({ touches: point(600) });
+  for (const [dy, height] of [[50, 150], [160, 62], [65, 135]]) {
+    handlers.touchmove({ touches: point(600 + dy), preventDefault() {} });
+    assert.equal(surface.style.height, height + 'px');
+    assert.ok(!surface.style.transform);
+    assert.equal(preview.style.visibility, height === 62 ? 'visible' : 'hidden');
+  }
+  handlers.touchcancel({ type: 'touchcancel' });
+  assert.equal(surface.child, null);
+  assert.equal(surface.style.height, '');
+  assert.equal(surface.style.overflow, '');
 });
