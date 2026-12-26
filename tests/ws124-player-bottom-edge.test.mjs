@@ -262,3 +262,27 @@ for (const mini of [false, true]) {
     assert.ok(bodyClass.removed.includes('player-gesture-lock'));
   });
 }
+
+test('mini lift tracks reversal and cancellation without restoring mid-touch', () => {
+  const { enable, surface, handlers } = gestureHarness();
+  const distances = [];
+  let restores = 0;
+  enable(surface, { onExpand: () => restores++, onMinimize: assert.fail,
+    stickDrag: false, expandDuringDrag: false,
+    lift(px) { distances.push(px); return px ? 140 : 0; } });
+  const point = delta => [{ clientX: 100, clientY: 730 - delta }];
+  const move = delta => handlers.touchmove({ touches: point(delta), preventDefault() {} });
+  handlers.touchstart({ touches: point(0) });
+  move(90);
+  move(35);
+  assert.deepEqual(distances, [90, 35]);
+  handlers.touchcancel({ type: 'touchcancel' });
+  assert.equal(distances.at(-1), 0);
+  assert.equal(restores, 0);
+  handlers.touchstart({ touches: point(0) });
+  move(110);
+  assert.equal(restores, 0);
+  handlers.touchend({ type: 'touchend', changedTouches: point(110) });
+  assert.equal(restores, 1);
+  assert.equal(distances.at(-1), 0);
+});
