@@ -1,5 +1,4 @@
 # Local-only preview/development files; tracked root assets are GitHub Pages source.
-server.js
 scripts/*
 !scripts/
 !scripts/build-pages.mjs

@@ -31,7 +31,7 @@ test('WS193: a failed response is never cached', () => {
   assert.ok(guardAt > -1 && guardAt < putAt,
     'the guard must come BEFORE the write, or a 404 is stored as if it were the app');
   // And when one is cached, the cached copy is what the user gets.
-  assert.match(fetchHandler, /caches\.match\(event\.request\)\.then\(\(cached\) => cached \|\| res\)/,
+  assert.match(fetchHandler, /caches\.match\(event\.request, { cacheName: CACHE_NAME }\)\.then\(\(cached\) => cached \|\| res\)/,
     'a failed fetch must fall back to the cached copy before the failure');
 });
 
@@ -44,6 +44,46 @@ test('WS193: a navigation asks the network for the shell', () => {
   assert.match(fetchHandler, /fetch\(event\.request, isNavigation \? \{ cache: 'no-store' \} : undefined\)/,
     'and fetched past the HTTP cache');
   // Offline must still work: the cache fallback stays.
-  assert.match(fetchHandler, /caches\.match\('\.\/index\.html'\)/,
+  assert.match(fetchHandler, /caches\.match\('\.\/index\.html', { cacheName: CACHE_NAME }\)/,
     'the offline fallback to the shell must remain');
+});
+
+import vm from 'node:vm';
+
+function worker(caches) {
+  const handlers = {};
+  vm.runInNewContext(sw, {
+    self: {
+      location: { origin: 'https://example.org' },
+      addEventListener(name, fn) { handlers[name] = fn; },
+      clients: { claim() {} },
+    },
+    caches, URL, Response,
+    fetch: async () => { throw new Error('offline'); },
+  });
+  return handlers;
+}
+
+test('activation removes only obsolete Min Radio caches', async () => {
+  const current = sw.match(/const CACHE_NAME = '([^']+)'/)[1];
+  const deleted = [];
+  const handlers = worker({
+    keys: async () => [current, 'minradio-old', 'another-app'],
+    delete: async key => deleted.push(key),
+  });
+  await new Promise(resolve => handlers.activate({ waitUntil: resolve }));
+  assert.deepEqual(deleted, ['minradio-old']);
+});
+
+test('offline shell is reserved for navigation and cached assets still work', async () => {
+  const handlers = worker({
+    match: async key => key === './index.html' ? 'shell' : key.url.endsWith('.css') ? 'styles' : undefined,
+  });
+  const request = (path, mode) => new Promise(resolve => handlers.fetch({
+    request: { url: 'https://example.org/' + path, method: 'GET', mode },
+    respondWith: resolve,
+  }));
+  assert.equal(await request('?deep', 'navigate'), 'shell');
+  assert.equal(await request('app.css', 'cors'), 'styles');
+  assert.equal((await request('missing.png', 'no-cors')).type, 'error');
 });
