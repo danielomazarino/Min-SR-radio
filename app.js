@@ -12727,6 +12727,11 @@ function seekMeasureRecordText() {
     // Defaults to the gesture surface, so all pre-existing call sites keep
     // their exact current behaviour.
     const mover = move || panel;
+    // The info panel is in flow above the fixed controls. Translating it
+    // leaves its space behind and slides the artwork through the seek row.
+    const foldInPlace = axis === 'y' && panel.matches?.('.player-expand');
+    let openHeight = 0;
+    let folding = false;
     let startX = 0, startY = 0, d = 0, dragging = false, intent = null, t0 = 0;
     let scrollOwnsIt = false;
     // WS90: the close threshold, decided at touchstart (see the touchstart
@@ -12903,7 +12908,12 @@ function seekMeasureRecordText() {
           closeThreshold = Math.max(40, (H() - startY) * 0.35);
         }
       }
-      mover.style.transition = 'none';
+      if (foldInPlace) {
+        openHeight = panel.getBoundingClientRect().height;
+        closeThreshold = Math.min(closeThreshold, openHeight * 0.5);
+      } else {
+        mover.style.transition = 'none';
+      }
     }, { passive: true });
 
     panel.addEventListener('touchmove', (e) => {
@@ -12921,6 +12931,18 @@ function seekMeasureRecordText() {
       }
       if (!intent || intent !== axis) return;
       d = axis === 'x' ? adx : ady;
+      if (foldInPlace) {
+        // Leave upward content scrolling alone until a fold has started.
+        if (!folding && d <= 0) {
+          scrollOwnsIt = true;
+          return;
+        }
+        folding = true;
+        panel.style.transition = 'none';
+        panel.style.overflowY = 'hidden';
+        panel.style.height = Math.max(0, openHeight - Math.max(0, d)) + 'px';
+        return;
+      }
       if (d < 0) { // wrong direction — spring back immediately
         mover.style.transform = '';
         return;
@@ -12928,9 +12950,19 @@ function seekMeasureRecordText() {
       mover.style.transform = axis === 'x' ? `translateX(${d}px)` : `translateY(${d}px)`;
     }, { passive: true });
 
-    const finish = () => {
+    const finish = (event) => {
       if (!dragging) return;
       dragging = false;
+      if (foldInPlace) {
+        if (!folding) return;
+        folding = false;
+        const flick = Date.now() - t0 < 250 && d > 40;
+        panel.style.height = '';
+        panel.style.overflowY = '';
+        panel.style.transition = '';
+        if (event.type !== 'touchcancel' && (d > closeThreshold || flick)) close();
+        return;
+      }
       mover.style.transition = 'transform 0.2s ease';
       // WS61: a gesture the list owned must not close the sheet on release
       // either -- touchmove already refused to move it, and finishing here would

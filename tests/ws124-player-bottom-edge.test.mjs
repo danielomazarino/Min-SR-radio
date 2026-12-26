@@ -182,3 +182,44 @@ test('WS241: the panel drops its height animation while the finger drives it', (
     'the opening panel must not animate height or translate while gesture-owning',
   );
 });
+
+function expandedDrag() {
+  const handlers = {};
+  const panel = {
+    matches: selector => selector === '.player-expand',
+    getBoundingClientRect: () => ({ height: 150, top: 450 }),
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    style: {},
+  };
+  const source = APP_RAW.slice(APP_RAW.indexOf('function enableSwipeToClose('),
+    APP_RAW.indexOf('function openArticle('));
+  const bind = new Function('window', source + '\nreturn enableSwipeToClose;')({ innerHeight: 800 });
+  let closed = false;
+  bind(panel, panel, () => { closed = true; }, { axis: 'y' });
+  const touch = (type, dy) => handlers[type]({ type, touches: [{ clientY: 455 + dy, clientX: 120 }] });
+  touch('touchstart', 0);
+  return { touch, style: panel.style, closed: () => closed };
+}
+
+test('expanded player shrinks in place and folds to normal mode', () => {
+  const drag = expandedDrag();
+  drag.touch('touchmove', 60);
+  assert.equal(drag.style.height, '90px');
+  assert.ok(!drag.style.transform);
+  drag.touch('touchmove', 200);
+  assert.equal(drag.style.height, '0px');
+  drag.touch('touchend');
+  assert.ok(drag.closed());
+});
+
+test('short and cancelled folds restore natural height and scrolling', () => {
+  for (const [type, dy] of [['touchend', 20], ['touchcancel', 110]]) {
+    const drag = expandedDrag();
+    drag.touch('touchmove', dy);
+    assert.equal(drag.style.height, (150 - dy) + 'px');
+    drag.touch(type);
+    assert.equal(drag.style.height, '');
+    assert.equal(drag.style.overflowY, '');
+    assert.ok(!drag.closed());
+  }
+});
