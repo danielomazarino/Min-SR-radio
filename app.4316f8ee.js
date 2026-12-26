@@ -64,7 +64,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'caac974';
+  const APP_BUILD = 'e196f3e';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -12145,18 +12145,22 @@ function seekMeasureRecordText() {
       if (e.touches.length !== 1) return;
       const dy = e.touches[0].clientY - startY;
       const dx = e.touches[0].clientX - startX;
+      // Stop Safari scrolling on the first vertical movement in either mode.
+      // Keep the 10px threshold for moving the player and leave seeking alone.
+      if (axis === 'y' || Math.abs(dy) > Math.abs(dx)) {
+        if (e.cancelable !== false) e.preventDefault();
+        document.body.classList.add('player-gesture-lock');
+      }
       if (axis === null && (Math.abs(dy) > 10 || Math.abs(dx) > 10)) {
         // Vertical intent only — horizontal gestures belong to the DVR bar
         // (which stops propagation anyway via its own touch-action:none).
         axis = Math.abs(dy) > Math.abs(dx) ? 'y' : null;
         if (axis === 'y') {
           surface.classList.add('gesture-owning'); // locks page scroll
-          document.body.classList.add('player-gesture-lock'); // belt+suspenders
           surface.style.transition = 'none';
         }
       }
       if (axis !== 'y') return;
-      e.preventDefault(); // THE key line: background page never moves
       if (dy < 0) {
         // Dragging up: expand panel grows with the finger (0 → max 40 dvh).
         const panel = surface.querySelector('.player-expand');
@@ -12924,6 +12928,11 @@ function seekMeasureRecordText() {
       const cx = e.touches[0].clientX;
       const cy = e.touches[0].clientY;
       const adx = cx - startX, ady = cy - startY;
+      // Safari can start rubber-banding before the 8px intent threshold.
+      // Claim downward motion at the top immediately, including on artwork.
+      if (foldInPlace && e.cancelable && (folding || (ady > 0 && ady > Math.abs(adx)))) {
+        e.preventDefault();
+      }
       if (intent === null && (Math.abs(adx) > 8 || Math.abs(ady) > 8)) {
         intent = axis === 'x'
           ? (Math.abs(adx) > Math.abs(ady) ? 'x' : null)
@@ -12937,6 +12946,7 @@ function seekMeasureRecordText() {
           scrollOwnsIt = true;
           return;
         }
+        if (!folding) panel.classList.add('folding');
         folding = true;
         panel.style.transition = 'none';
         panel.style.overflowY = 'hidden';
@@ -12948,7 +12958,7 @@ function seekMeasureRecordText() {
         return;
       }
       mover.style.transform = axis === 'x' ? `translateX(${d}px)` : `translateY(${d}px)`;
-    }, { passive: true });
+    }, { passive: !foldInPlace });
 
     const finish = (event) => {
       if (!dragging) return;
@@ -12956,6 +12966,7 @@ function seekMeasureRecordText() {
       if (foldInPlace) {
         if (!folding) return;
         folding = false;
+        panel.classList.remove('folding');
         const flick = Date.now() - t0 < 250 && d > 40;
         panel.style.height = '';
         panel.style.overflowY = '';
