@@ -286,3 +286,24 @@ test('mini lift tracks reversal and cancellation without restoring mid-touch', (
   assert.equal(restores, 1);
   assert.equal(distances.at(-1), 0);
 });
+
+test('slow normal-player drag can finish above the iPhone bottom gesture area', () => {
+  const { enable, surface, handlers, bodyClass } = gestureHarness();
+  let minimized = 0;
+  enable(surface, { onExpand: assert.fail, onMinimize: () => minimized++ });
+  const point = y => [{ clientX: 120, clientY: y }];
+  const now = Date.now;
+  try {
+    let time = 0;
+    Date.now = () => time;
+    for (const [dy, type, count] of [[25, 'touchend', 0], [70, 'touchcancel', 0], [70, 'touchend', 1]]) {
+      handlers.touchstart({ touches: point(620) });
+      handlers.touchmove({ touches: point(620 + dy), preventDefault() {} });
+      time += 600;
+      handlers[type]({ type, changedTouches: point(620 + dy) });
+      assert.equal(minimized, count);
+      assert.equal(surface.style.transform, '');
+      assert.equal(bodyClass.removed.at(-1), 'player-gesture-lock');
+    }
+  } finally { Date.now = now; }
+});

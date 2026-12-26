@@ -12111,6 +12111,7 @@ function seekMeasureRecordText() {
     // this, so the inline transform cannot survive a gesture that ended
     // without the app noticing. Thresholds are deliberately NOT touched: the
     // bug was the missing reset, not the drag distance.
+    let minimizeDistance = 0;
     let liftDistance = 0;
     const releaseDragStyles = () => {
       if (liftDistance) lift(0);
@@ -12141,6 +12142,13 @@ function seekMeasureRecordText() {
       if (ignored) return;
       hadPanel = Boolean(surface.querySelector('.player-expand'));
       startY = e.touches[0].clientY;
+      // A viewport-sized threshold can force the finger into iOS Reachability.
+      // Use the sheet gesture's fraction of available travel, above the inset.
+      const room = window.innerHeight - safeBottom - 8 - startY;
+      minimizeDistance = window.innerHeight * THRESHOLD;
+      if (stickDrag && !hadPanel) {
+        minimizeDistance = Math.min(minimizeDistance, Math.max(40, room * 0.35));
+      }
       startX = e.touches[0].clientX;
       t0 = Date.now();
       axis = null;
@@ -12255,7 +12263,7 @@ function seekMeasureRecordText() {
         }
         return;
       }
-      if (dy > window.innerHeight * THRESHOLD || (Date.now() - t0 < 260 && dy > 40)) {
+      if (dy > minimizeDistance || (Date.now() - t0 < 260 && dy > 40)) {
         // Commit MINIMIZE.
         surface.style.transform = '';
         onMinimize();
