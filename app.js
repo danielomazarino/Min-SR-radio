@@ -12145,18 +12145,22 @@ function seekMeasureRecordText() {
       if (e.touches.length !== 1) return;
       const dy = e.touches[0].clientY - startY;
       const dx = e.touches[0].clientX - startX;
+      // Stop Safari scrolling on the first vertical movement in either mode.
+      // Keep the 10px threshold for moving the player and leave seeking alone.
+      if (axis === 'y' || Math.abs(dy) > Math.abs(dx)) {
+        if (e.cancelable !== false) e.preventDefault();
+        document.body.classList.add('player-gesture-lock');
+      }
       if (axis === null && (Math.abs(dy) > 10 || Math.abs(dx) > 10)) {
         // Vertical intent only — horizontal gestures belong to the DVR bar
         // (which stops propagation anyway via its own touch-action:none).
         axis = Math.abs(dy) > Math.abs(dx) ? 'y' : null;
         if (axis === 'y') {
           surface.classList.add('gesture-owning'); // locks page scroll
-          document.body.classList.add('player-gesture-lock'); // belt+suspenders
           surface.style.transition = 'none';
         }
       }
       if (axis !== 'y') return;
-      e.preventDefault(); // THE key line: background page never moves
       if (dy < 0) {
         // Dragging up: expand panel grows with the finger (0 → max 40 dvh).
         const panel = surface.querySelector('.player-expand');

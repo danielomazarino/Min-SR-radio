@@ -1416,7 +1416,8 @@ body {
    (belt + suspenders for iOS Safari's rubber-banding). */
 /* Block viewport bounce before Safari chooses a scroll target. Tie the
    lock to the panel so replacing the player mid-drag releases it too. */
-html:has(.player-expand) { overscroll-behavior-y: none; }
+html:has(.player.visible) { overscroll-behavior-y: none; }
+html:has(body.player-gesture-lock),
 html:has(.player-expand.folding) { overflow-y: hidden; }
 
 body.player-gesture-lock {

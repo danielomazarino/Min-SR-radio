@@ -243,3 +243,22 @@ test('fold blocks page motion before the threshold and unlocks on cancellation',
   assert.ok(!drag.classes.has('folding'));
   assert.equal(expandedDrag().touch('touchmove', -30), false);
 });
+
+for (const mini of [false, true]) {
+  test((mini ? 'mini up' : 'normal down') + ' locks before player motion and unlocks on cancel', () => {
+    const { enable, surface, handlers, bodyClass } = gestureHarness();
+    enable(surface, { onExpand: assert.fail, onMinimize: assert.fail,
+      stickDrag: !mini, expandDuringDrag: !mini });
+    const point = (dx, dy) => [{ clientX: 90 + dx, clientY: 680 + dy }];
+    handlers.touchstart({ touches: point(0, 0) });
+    handlers.touchmove({ touches: point(4, 0), preventDefault: assert.fail });
+    assert.equal(bodyClass.added.length, 0);
+    let blocked = false;
+    handlers.touchmove({ touches: point(0, mini ? -3 : 3), preventDefault() { blocked = true; } });
+    assert.ok(blocked);
+    assert.ok(bodyClass.added.includes('player-gesture-lock'));
+    assert.ok(!surface.style.transform);
+    handlers.touchcancel({ type: 'touchcancel' });
+    assert.ok(bodyClass.removed.includes('player-gesture-lock'));
+  });
+}
