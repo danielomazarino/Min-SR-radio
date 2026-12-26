@@ -185,10 +185,15 @@ test('WS241: the panel drops its height animation while the finger drives it', (
 
 function expandedDrag() {
   const handlers = {};
+  const classes = new Set();
   const panel = {
+    classList: { add: name => classes.add(name), remove: name => classes.delete(name) },
     matches: selector => selector === '.player-expand',
     getBoundingClientRect: () => ({ height: 150, top: 450 }),
-    addEventListener: (name, fn) => { handlers[name] = fn; },
+    addEventListener: (name, fn, options) => {
+      if (name === 'touchmove') assert.equal(options.passive, false);
+      handlers[name] = fn;
+    },
     style: {},
   };
   const source = APP_RAW.slice(APP_RAW.indexOf('function enableSwipeToClose('),
@@ -196,9 +201,14 @@ function expandedDrag() {
   const bind = new Function('window', source + '\nreturn enableSwipeToClose;')({ innerHeight: 800 });
   let closed = false;
   bind(panel, panel, () => { closed = true; }, { axis: 'y' });
-  const touch = (type, dy) => handlers[type]({ type, touches: [{ clientY: 455 + dy, clientX: 120 }] });
+  const touch = (type, dy) => {
+    let prevented = false;
+    handlers[type]({ type, cancelable: true, preventDefault() { prevented = true; },
+      touches: [{ clientY: 455 + dy, clientX: 120 }] });
+    return prevented;
+  };
   touch('touchstart', 0);
-  return { touch, style: panel.style, closed: () => closed };
+  return { touch, classes, style: panel.style, closed: () => closed };
 }
 
 test('expanded player shrinks in place and folds to normal mode', () => {
@@ -222,4 +232,14 @@ test('short and cancelled folds restore natural height and scrolling', () => {
     assert.equal(drag.style.overflowY, '');
     assert.ok(!drag.closed());
   }
+});
+
+test('fold blocks page motion before the threshold and unlocks on cancellation', () => {
+  const drag = expandedDrag();
+  assert.equal(drag.touch('touchmove', 3), true);
+  assert.equal(drag.touch('touchmove', 50), true);
+  assert.ok(drag.classes.has('folding'));
+  drag.touch('touchcancel');
+  assert.ok(!drag.classes.has('folding'));
+  assert.equal(expandedDrag().touch('touchmove', -30), false);
 });

@@ -12924,6 +12924,11 @@ function seekMeasureRecordText() {
       const cx = e.touches[0].clientX;
       const cy = e.touches[0].clientY;
       const adx = cx - startX, ady = cy - startY;
+      // Safari can start rubber-banding before the 8px intent threshold.
+      // Claim downward motion at the top immediately, including on artwork.
+      if (foldInPlace && e.cancelable && (folding || (ady > 0 && ady > Math.abs(adx)))) {
+        e.preventDefault();
+      }
       if (intent === null && (Math.abs(adx) > 8 || Math.abs(ady) > 8)) {
         intent = axis === 'x'
           ? (Math.abs(adx) > Math.abs(ady) ? 'x' : null)
@@ -12937,6 +12942,7 @@ function seekMeasureRecordText() {
           scrollOwnsIt = true;
           return;
         }
+        if (!folding) panel.classList.add('folding');
         folding = true;
         panel.style.transition = 'none';
         panel.style.overflowY = 'hidden';
@@ -12948,7 +12954,7 @@ function seekMeasureRecordText() {
         return;
       }
       mover.style.transform = axis === 'x' ? `translateX(${d}px)` : `translateY(${d}px)`;
-    }, { passive: true });
+    }, { passive: !foldInPlace });
 
     const finish = (event) => {
       if (!dragging) return;
@@ -12956,6 +12962,7 @@ function seekMeasureRecordText() {
       if (foldInPlace) {
         if (!folding) return;
         folding = false;
+        panel.classList.remove('folding');
         const flick = Date.now() - t0 < 250 && d > 40;
         panel.style.height = '';
         panel.style.overflowY = '';
