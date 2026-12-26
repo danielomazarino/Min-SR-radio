@@ -64,7 +64,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'a7186bc';
+  const APP_BUILD = 'bc4504d';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -10317,6 +10317,8 @@ function seekMeasureRecordText() {
     // it here the player re-opens "visible" but positioned below the screen
     // (verified bug 2026-09-21). Clear it every render.
     $player.style.transform = '';
+    if (normalPreview && $player.style.height) previewNormalPlayer(0);
+    if (!playerMinimized) normalPreview = null;
     $player.classList.add('visible');
     $player.classList.toggle('minimized', playerMinimized);
     $player.textContent = '';
@@ -10408,6 +10410,7 @@ function seekMeasureRecordText() {
         onExpand: restorePlayer,
         onMinimize: () => { /* already minimised — nothing to do */ },
         stickDrag: false,
+        lift: previewNormalPlayer,
         // Defer the restore to the COMMIT, not the drag. During the drag the
         // generic upward branch builds an "expand panel"; in the mini bar that
         // means restorePlayer() -> renderPlayer() -> enablePlayerGestures()
@@ -12090,7 +12093,7 @@ function seekMeasureRecordText() {
   // The gesture NEVER scrolls the background page: the player element has
   // touch-action:none and touchmove is preventDefault-ed while dragging.
   function enablePlayerGestures(
-    surface, { onExpand, onMinimize, stickDrag = true, expandDuringDrag = true }
+    surface, { onExpand, onMinimize, stickDrag = true, expandDuringDrag = true, lift = null }
   ) {
     let startY = 0, startX = 0, dragging = false, axis = null, t0 = 0;
     // WS124: the bottom strip is the iOS home-indicator gesture area. A swipe
@@ -12108,7 +12111,10 @@ function seekMeasureRecordText() {
     // this, so the inline transform cannot survive a gesture that ended
     // without the app noticing. Thresholds are deliberately NOT touched: the
     // bug was the missing reset, not the drag distance.
+    let liftDistance = 0;
     const releaseDragStyles = () => {
+      if (liftDistance) lift(0);
+      liftDistance = 0;
       surface.classList.remove('gesture-owning');
       document.body.classList.remove('player-gesture-lock');
       surface.style.transition = '';
@@ -12145,18 +12151,26 @@ function seekMeasureRecordText() {
       if (e.touches.length !== 1) return;
       const dy = e.touches[0].clientY - startY;
       const dx = e.touches[0].clientX - startX;
+      // Stop Safari scrolling on the first vertical movement in either mode.
+      // Keep the 10px threshold for moving the player and leave seeking alone.
+      if (axis === 'y' || Math.abs(dy) > Math.abs(dx)) {
+        if (e.cancelable !== false) e.preventDefault();
+        document.body.classList.add('player-gesture-lock');
+      }
       if (axis === null && (Math.abs(dy) > 10 || Math.abs(dx) > 10)) {
         // Vertical intent only — horizontal gestures belong to the DVR bar
         // (which stops propagation anyway via its own touch-action:none).
         axis = Math.abs(dy) > Math.abs(dx) ? 'y' : null;
         if (axis === 'y') {
           surface.classList.add('gesture-owning'); // locks page scroll
-          document.body.classList.add('player-gesture-lock'); // belt+suspenders
           surface.style.transition = 'none';
         }
       }
       if (axis !== 'y') return;
-      e.preventDefault(); // THE key line: background page never moves
+      if (lift) {
+        liftDistance = lift(Math.max(0, -dy));
+        return;
+      }
       if (dy < 0) {
         // Dragging up: expand panel grows with the finger (0 → max 40 dvh).
         const panel = surface.querySelector('.player-expand');
@@ -12205,6 +12219,7 @@ function seekMeasureRecordText() {
       // and the player stayed translated down the screen with no way to pin it
       // back. The gesture is over by the time ANY terminal event arrives, so
       // the reset now runs unconditionally, BEFORE the axis check.
+      const restoreDistance = liftDistance;
       releaseDragStyles();
       // WS124: a touch that started in the home-indicator strip never began a
       // gesture; there is nothing to commit or spring back.
@@ -12217,7 +12232,8 @@ function seekMeasureRecordText() {
       const dy = e.changedTouches?.[0] ? e.changedTouches[0].clientY - startY : 0;
       const flick = Date.now() - t0 < 260 && Math.abs(dy) > 40;
       const panel = surface.querySelector('.player-expand');
-      if (dy < -window.innerHeight * THRESHOLD || (Date.now() - t0 < 260 && dy < -40)) {
+      if (dy < -window.innerHeight * THRESHOLD || (Date.now() - t0 < 260 && dy < -40)
+          || (restoreDistance > 0 && -dy >= restoreDistance / 2)) {
         // Commit EXPAND: panel snaps to full height.
         // BUG 3 FIX (WS2) part 1: this branch previously only reset the height
         // and returned, leaving the chevron's aria-expanded="false" and no
@@ -12310,12 +12326,49 @@ function seekMeasureRecordText() {
 
   // ---- minimize: player shrinks to a mini-bar; page visible; audio keeps playing ----
   let playerMinimized = false;
+  // Keep the touch target mounted until release. A non-interactive copy of
+  // the normal layout reveals the controls without re-binding gesture handlers.
+  let normalPreview = null;
+  let miniHeight = 0;
+  let liftRange = 0;
+  function previewNormalPlayer(distance) {
+    if (!normalPreview) return 0;
+    if (!distance) {
+      normalPreview.remove();
+      $player.style.height = '';
+      $player.style.overflow = '';
+      return 0;
+    }
+    if (!normalPreview.isConnected) {
+      miniHeight = $player.getBoundingClientRect().height;
+      const play = $player.querySelector('.player-btn-main');
+      const copy = normalPreview.querySelector('.player-btn-main');
+      if (play && copy) copy.innerHTML = play.innerHTML;
+      const song = $player.querySelector('.now-playing-line');
+      const line = normalPreview.querySelector('.now-playing-line');
+      if (song && line) line.textContent = song.textContent;
+      $player.appendChild(normalPreview);
+      liftRange = Math.max(0, normalPreview.getBoundingClientRect().height - miniHeight);
+      if (!liftRange) { normalPreview.remove(); return 0; }
+      $player.style.overflow = 'hidden';
+    }
+    const travel = Math.min(distance, liftRange);
+    $player.style.height = (miniHeight + travel) + 'px';
+    return liftRange;
+  }
+
   function minimizePlayer() {
     if (playerMinimized || !state.current) return;
     playerMinimized = true;
     // Fold the expand panel if open.
     $player.querySelector('.player-expand')?.remove();
     setExpandOpen(false);
+    normalPreview = $player.cloneNode(true);
+    normalPreview.removeAttribute('id');
+    normalPreview.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
+    normalPreview.inert = true;
+    normalPreview.setAttribute('aria-hidden', 'true');
+    normalPreview.style.cssText = 'position:absolute;top:0;bottom:auto;transform:none;transition:none;pointer-events:none;box-shadow:none';
     $player.classList.add('minimized');
     // Mini-bar content: artwork, title, play/pause, expand, stop.
     renderPlayer();
