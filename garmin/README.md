@@ -5,9 +5,11 @@ PlayRun watch app: it appears in the watch's **Media Player as a music source**
 and mirrors the **episode playlist** built in the Min Radio app. No Min Radio
 account and no Min Radio server are involved.
 
-**Version 1.11.0** is a test build for the Forerunner 965. The test export
-uses SDK 9.3.1 and 37 available model profiles. For an update to the existing
-beta, rebuild using the original developer key and full device profiles.
+**Version 1.11.0** starts a separate beta with app ID
+`a6d6bf8208aa455685727ca835136fc8`. The beta export uses SDK 9.3.1 and the
+37 profiles in beta-devices.txt, including Forerunner 965. The full source
+manifest retains all 61 targets. The old 1.9 and 1.10 packages belong to
+a different app and signing key.
 
 ## How it works
 
@@ -122,38 +124,33 @@ snapshot.
 3. In SDK Manager: accept the license, download a Connect IQ SDK (the app was
    compiled against **9.3.1**), and download the device libraries for the
    modern models you want to build for (Devices tab).
-4. Generate your personal developer key once (never commit it):
+4. Use the existing beta signing key. Keep it outside the repository and
+   retain an encrypted offline backup. From the repository root with the
+   SDK bin directory on PATH and the beta devices installed, run
+   `garmin/build-beta.sh /secure/path/developer_key.der MinRadio-beta.iq`.
+   The script checks the public key fingerprint before compiling.
 
-   ```bash
-   openssl genrsa -out developer_key.pem 4096
-   openssl pkcs8 -topk8 -inform PEM -outform DER -in developer_key.pem -out developer_key.der -nocrypt
-   ```
+## GitHub Actions
 
-5. From this `garmin/` folder, with the SDK `bin/` on `PATH`:
+Create the **garmin-beta** environment under repository Settings → Environments.
+Restrict deployment to the main branch and require the owner to approve runs.
+Add an environment secret named `GARMIN_DEVELOPER_KEY_BASE64` containing the
+single-line base64 encoding of the original beta DER file. Base64 is sensitive.
+Never expose it in logs. The key cannot be downloaded from GitHub later.
 
-   ```bash
-   # one device, e.g. Forerunner 965
-   monkeyc -f monkey.jungle -d fr965 -o MinRadio.prg -y developer_key.der
-
-   # the multi-model .iq package checked into this repository
-   monkeyc -e -r -f monkey.jungle -o MinRadio-1.11.0.iq -y developer_key.der
-   ```
-
-   The source here compiles cleanly against SDK 9.3.1 with
-   `project.typecheck = 1` for the modern audio-provider models.
+Once the workflow is on main, use Actions → Garmin private beta → Run workflow
+on main. Review the commit before approving. The job downloads a checksum-pinned
+Garmin SDK and device profiles from a pinned granbike-face-builder commit.
+Download the MinRadio-beta artifact and extract the .iq file. The repository
+is public, so signed artifacts can be downloaded by others. For confidential
+distribution build locally and skip the public Actions artifact.
 
 ## Publishing / installing on the watch
 
-1. Sign in at **https://apps.garmin.com/en-US/developer/upload** (Garmin
-   developer account), open the existing Min Radio beta app and upload the new
-   `.iq` build as version **1.11.0** using your original key. Garmin validates the binary, then
-   asks for the description, screenshots and privacy details. The manifest
-   carries the fixed app id (`a37031ddc99046db93fac17f794fcd12`).
-2. While approval is pending the developer can download the app on their own
-   watch; after approval it appears in the Connect IQ Store.
-3. The alternative — installing an unsigned/local build via USB — is limited on
-   modern watches; the store upload is the reliable route and needs the
-   developer account.
+For the first upload, create a **new beta** on the Garmin developer dashboard
+at https://apps.garmin.com/en-US/developer/upload. Choose beta distribution
+before submitting, keep the test link private and install via Connect IQ.
+Use the same beta listing, application ID and signing key for later updates.
 
 ## Not included
 
@@ -166,9 +163,7 @@ snapshot.
 
 ## Forerunner 965 test
 
-1. On a test watch that accepts sideloading, copy MinRadio.prg to
-   GARMIN/APPS over USB and safely eject. If the watch rejects the test
-   signature, keep the existing beta and rebuild with the original key.
+1. Install the new 1.11.0 beta through Connect IQ and sync the watch.
 2. Pause a few minutes into episode A, resume, skip back and pause again.
    Reopen A and compare its position with the last pause.
 3. Switch to B, then back to A. Check both bookmarks. Restart at zero,

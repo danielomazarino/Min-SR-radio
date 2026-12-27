@@ -3,7 +3,7 @@
      that support the Audio Content Provider API; see README.md. -->
 <iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="3">
     <iq:application
-        id="a37031ddc99046db93fac17f794fcd12"
+        id="a6d6bf8208aa455685727ca835136fc8"
         type="audio-content-provider-app"
         version="1.11.0"
         name="@Strings.AppName"
