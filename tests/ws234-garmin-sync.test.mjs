@@ -40,7 +40,7 @@ test('WS234: the watch app is an audio content provider for the Forerunner 965',
   // WS239: the package covers the modern audio-provider models (API 5.0–6.0),
   // checks from the same family as fr965 to the latest API-level devices, and
   // keeps the API 4.2.4 minimum required by the skip-interval controls.
-  assert.match(MANIFEST, /version="1\.10\.0"/);
+  assert.match(MANIFEST, /version="1\.11\.0"/);
   assert.match(MANIFEST, /minApiLevel="4\.2\.4"/);
   assert.equal((MANIFEST.match(/<iq:product id=/g) || []).length, 61,
     'all compatible modern audio-provider product IDs are listed');
@@ -159,13 +159,10 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
   assert.match(PLAYBACK, /MinRadioStore\.getQueueRefIds\(\)/);
   assert.match(PLAYBACK, /refs\[\(selected \+ i\) % refs\.size\(\)\]/);
   assert.match(ITERATOR, /profile\.skipPreviousThreshold = 4/);
-  // Configurable skip interval (15/30/45/60 s). SUPERSEDED in 1.5: the 1.4
-  // custom 48x48 SystemButton replacement was suspected in the two-play-button
-  // regression, so 1.5 lets Garmin draw its native skip controls and applies
-  // the chosen interval through the profile deltas.
+  // Only the two seek buttons receive custom artwork.
   assert.match(STORE, /function getSkipInterval\(\)/);
   assert.match(STORE, /function setSkipInterval\(seconds as Number\)/);
-  assert.ok(!/SkipButton/.test(ITERATOR), '1.5 uses native skip controls, not custom SystemButton icons');
+  assert.match(read('garmin/source/SkipButton.mc'), /extends Media\.SystemButton/);
   assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_SKIP_FORWARD/);
   assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_SKIP_BACKWARD/);
   assert.match(ITERATOR, /profile\.skipForwardTimeDelta = delta/);
@@ -193,8 +190,8 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
 
 test('WS236+237: Garmin menu refreshes counts, groups items, and attaches artwork', () => {
   const manifest = read('garmin/manifest.xml');
-  assert.match(manifest, /id="a37031ddc99046db93fac17f794fcd12"/);
-  assert.match(manifest, /version="1\.10\.0"/);
+  assert.match(manifest, /id="a6d6bf8208aa455685727ca835136fc8"/);
+  assert.match(manifest, /version="1\.11\.0"/);
 
   const menuClass = /class PlaybackMenu extends WatchUi\.Menu2[\s\S]*?class ConfigurePlaybackDelegate/.exec(PLAYBACK)?.[0] || '';
   assert.match(menuClass, /function onShow\(\) as Void \{[\s\S]*?deleteItem\(0\)[\s\S]*?fill\(\);[\s\S]*?Menu2\.onShow\(\);/);
@@ -243,17 +240,7 @@ test('WS237: playback passes the chosen ref and returns plain cached content', (
   assert.match(ITERATOR, /md\.title = title\.toString\(\);/);
   assert.match(ITERATOR, /md\.artist = program\.toString\(\);/);
   assert.match(ITERATOR, /content\.setMetadata\(md\);/);
-  // SUPERSEDED in 1.10 (WS242): a normal start-at-zero still returns plain
-  // cached Content, while an episode with a saved position uses ActiveContent
-  // only for its first hand-off so the player begins at that position.
-  assert.match(ITERATOR, /if \(allowResume && mResumePending && mResumeRefId != null/);
-  assert.match(ITERATOR, /new Media\.ActiveContent\(ref, md, mResumePos\)/);
-  assert.match(ITERATOR, /function get\(\)[\s\S]*?contentAt\(mIndex, true\)/);
-  assert.match(ITERATOR, /function next\(\)[\s\S]*?clearResume\(\)[\s\S]*?contentAt\(mIndex, false\)/);
-  assert.match(ITERATOR, /function peekNext\(\)[\s\S]*?contentAt\(i, false\)/);
-  // NEXT leads (the watch's lower-left hotkey); PLAYBACK is Garmin's own
-  // hardware control and is omitted so it cannot duplicate.
-  assert.match(ITERATOR, /profile\.playbackControls = \[\s*Media\.PLAYBACK_CONTROL_NEXT,\s*Media\.PLAYBACK_CONTROL_PREVIOUS,\s*Media\.PLAYBACK_CONTROL_SKIP_FORWARD,\s*Media\.PLAYBACK_CONTROL_SKIP_BACKWARD,/);
+  assert.match(ITERATOR, /profile\.playbackControls = \[\s*Media\.PLAYBACK_CONTROL_NEXT,\s*Media\.PLAYBACK_CONTROL_PREVIOUS,\s*new SkipButton\(Media\.PLAYBACK_CONTROL_SKIP_FORWARD, delta\),\s*new SkipButton\(Media\.PLAYBACK_CONTROL_SKIP_BACKWARD, delta\),/);
   assert.doesNotMatch(ITERATOR, /PLAYBACK_CONTROL_PLAYBACK/);
   // Artwork also applies as soon as the player asks for the current item.
   assert.match(ITERATOR, /private function applyArtwork\(content as Media\.Content\)/);
@@ -295,7 +282,7 @@ test('WS236: Garmin iterator resolves stale ref ids against cached audio', () =>
   assert.match(ITERATOR, /matchesInfo\(cached, info\)/);
   assert.match(ITERATOR, /if \(count == 1 && mPlaylist\.size\(\) == 1\) \{\s*return only;/);
   assert.match(ITERATOR, /var content = contentFromCached\(refId, info\);/);
-  // The native controls stay plain after removing the custom 48x48 override.
+  // Both actions still use the native skip operations.
   assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_SKIP_FORWARD/);
   assert.match(ITERATOR, /Media\.PLAYBACK_CONTROL_SKIP_BACKWARD/);
 });
@@ -315,27 +302,84 @@ test('WS242: persistent resume positions are stored and cleaned up', () => {
   assert.match(SYNC, /MinRadioStore\.clearPlaybackPosition\(info\["refId"\]\)/);
 });
 
-test('WS242: a saved episode is handed to the player with its start position', () => {
-  assert.match(ITERATOR, /var saved = MinRadioStore\.getPlaybackPosition\(startRef\);/);
-  assert.match(ITERATOR, /mResumePos = saved;\s*mResumePending = true;/);
-  assert.match(ITERATOR, /private function contentAt\(index as Number, allowResume as Boolean\)/);
-  assert.match(ITERATOR, /var md = content\.getMetadata\(\);\s*if \(md == null\) \{\s*md = new Media\.ContentMetadata\(\);\s*\}\s*var resumed = new Media\.ActiveContent\(ref, md, mResumePos\);/);
-  assert.match(ITERATOR, /mResumeAppliedRef = refId;\s*mResumeAppliedPos = mResumePos;\s*return resumed;/);
-  assert.match(ITERATOR, /catch \(e\) \{\s*\/\/ Construction failed[\s\S]*?\}\s*\}\s*return content;/);
-  assert.match(ITERATOR, /function resumeStartFor\(refId as Object\) as Number/);
-  assert.match(ITERATOR, /mResumePending = false;\s*try \{/);
-  assert.match(ITERATOR, /function next\(\)[\s\S]*?clearResume\(\)/);
-  assert.match(ITERATOR, /function previous\(\)[\s\S]*?clearResume\(\)/);
+test('1.11: bookmarks follow real selections, including adjacent episodes', () => {
+  assert.match(ITERATOR, /if \(startRef == null\) \{\s*startRef = MinRadioStore\.lastEpisode\(\)/);
+  for (const name of ['get', 'next', 'previous', 'peekNext', 'peekPrevious']) {
+    const body = ITERATOR.split('function ' + name + '()')[1].split('function ')[0];
+    assert.match(body, name.startsWith('peek') ? /contentAt\(i, false\)/ : /contentAt\(mIndex, true\)/);
+  }
+  assert.match(ITERATOR, /allowResume \? MinRadioStore\.getPlaybackPosition\(refId\) : 0/);
+  assert.match(ITERATOR, /new Media\.ActiveContent\(ref, md, saved\)/);
+  assert.match(ITERATOR, /profile\.requirePlaybackNotification = true/);
 });
 
-test('WS242: pause, stop, skip, periodic notify and completion update saved positions', () => {
-  assert.match(CONTENT, /private const WRITE_THRESHOLD = 10;/);
-  assert.match(CONTENT, /private function saveProgress\(refKey as String, position as Number, force as Boolean\)/);
-  assert.match(CONTENT, /MinRadioStore\.setPlaybackPosition\(refKey, position\);/);
-  assert.match(CONTENT, /songEvent == Media\.SONG_EVENT_PAUSE[\s\S]*?songEvent == Media\.SONG_EVENT_STOP[\s\S]*?SONG_EVENT_SKIP_NEXT[\s\S]*?SONG_EVENT_SKIP_PREVIOUS/);
-  assert.match(CONTENT, /if \(!isCheckpoint && songEvent != Media\.SONG_EVENT_PLAYBACK_NOTIFY\)/);
-  assert.match(CONTENT, /if \(raw < 0\) \{/);
-  assert.match(CONTENT, /if \(songEvent == Media\.SONG_EVENT_COMPLETE\) \{\s*MinRadioStore\.clearPlaybackPosition\(refKey\);/);
-  assert.match(CONTENT, /mResumeOffset = \(raw \+ 2 < mResumeStart\) \? mResumeStart : 0;/);
-  assert.match(CONTENT, /mLastSavedPos = resumeStart;/);
+// Run the actual onSong branches with simulated Garmin callbacks and storage.
+// Translate the few Monkey C expressions in this method that differ from JS.
+function watchEvents(initial) {
+  const positions = new Map(initial);
+  const store = {
+    getPlaybackPosition: key => positions.get(key) || 0,
+    setPlaybackPosition: (key, n) => n ? positions.set(key, n) : positions.delete(key),
+    clearPlaybackPosition: key => positions.delete(key),
+    rememberEpisode: key => { store.last = key; },
+  };
+  const body = CONTENT.split('function onSong(')[1].split('as Void {')[1]
+    .split('\n    }')[0].replaceAll('.equals(refKey)', ' === refKey')
+    .replace('playbackPosition instanceof Number', 'Number.isInteger(playbackPosition)')
+    .replace('playbackPosition as Number', 'playbackPosition');
+  const create = new Function('Media', 'MinRadioStore', 'showArtwork',
+    'let mCompletedRef=null, mLastSavedRef=null, mLastSavedPos=-1; return function(contentRefId,songEvent,playbackPosition){' + body + '}');
+  const send = create(new Proxy({}, {get: (_, name) => name}), store, () => {});
+  return { positions, store, emit: (name, n, ref='a') => send(ref, 'SONG_EVENT_' + name, n) };
+}
+
+test('1.11: resume, backward seek and pause save the actual offset without adding the old bookmark', () => {
+  const { emit, positions, store } = watchEvents([['a', 600]]);
+  emit('START', 0);
+  emit('RESUME', 0);
+  assert.equal(positions.get('a'), 600);
+  emit('SKIP_BACKWARD', 570);
+  assert.equal(positions.get('a'), 570);
+  emit('PAUSE', 572);
+  emit('STOP', -1);
+  assert.equal(positions.get('a'), 572);
+  emit('START', 0, 'b');
+  emit('PLAYBACK_NOTIFY', 10, 'b');
+  assert.equal(store.last, 'b');
+  assert.equal(positions.get('b'), 10);
+  assert.equal(positions.get('a'), 572);
+});
+
+test('1.11: restart at zero and completion clear saved progress', () => {
+  const { emit, positions } = watchEvents([['a', 100]]);
+  emit('START', 0);
+  emit('SKIP_BACKWARD', 0);
+  assert.equal(positions.has('a'), false);
+  emit('STOP', 38);
+  assert.equal(positions.get('a'), 38);
+  emit('COMPLETE', 45);
+  emit('STOP', 45);
+  assert.equal(positions.has('a'), false);
+});
+
+test('1.11: each seek interval has two distinct packaged icons', () => {
+  const xml = read('garmin/resources/drawables/drawables.xml');
+  const button = read('garmin/source/SkipButton.mc');
+  const images = new Set();
+  for (const direction of ['Forward', 'Back']) {
+    for (const seconds of [15,30,45,60]) {
+      const id = direction + seconds;
+      assert.ok(button.includes('Rez.Drawables.' + id));
+      assert.ok(xml.includes('id="' + id + '" filename="' + id + '.png"'));
+      images.add(fs.readFileSync(path.join(ROOT, 'garmin/resources/drawables/' + id + '.png')).toString('base64'));
+    }
+  }
+  assert.equal(images.size, 8);
+});
+
+test('private beta covers the FR965 and only declared device profiles', () => {
+  const devices = read('garmin/beta-devices.txt').trim().split(/\s+/);
+  assert.ok(devices.includes('fr965'));
+  assert.equal(new Set(devices).size, devices.length);
+  for (const id of devices) assert.ok(MANIFEST.includes(`<iq:product id="${id}"`));
 });
