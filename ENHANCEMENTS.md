@@ -1,3 +1,11 @@
+## Lock screen opens another Home Screen app — known upstream iOS bug
+
+**Status: Known upstream iOS bug, awaiting an Apple fix.** The owner reports that tapping the lock-screen player opens another Home Screen web app. Deleting that app causes a different shortcut to open. A newly added Min Radio Home Screen installation has the same problem, so reinstalling did not resolve it on the owner's iPhone.
+
+The symptoms match [WebKit bug 318944](https://bugs.webkit.org/show_bug.cgi?id=318944) and [WebKit bug 321673](https://bugs.webkit.org/show_bug.cgi?id=321673). Both are open and linked to Apple Radar. The precise cause on the owner's device remains unconfirmed. No verified PWA code workaround was identified. Check those reports and retest after an iOS update.
+
+This status supersedes earlier entries that say the issue is blocked on reinstalling Min Radio. Those entries are retained as historical records.
+
 # Enhancement Log — Min Radio
 
 Running notes on improvements to pick up later.
