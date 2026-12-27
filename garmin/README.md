@@ -5,11 +5,9 @@ PlayRun watch app: it appears in the watch's **Media Player as a music source**
 and mirrors the **episode playlist** built in the Min Radio app. No Min Radio
 account and no Min Radio server are involved.
 
-**Built package in this repository:** [MinRadio-1.10.0.iq](MinRadio-1.10.0.iq).
-It is compiled with Connect IQ SDK 9.3.1 for the modern Garmin models that
-support the Audio Content Provider API (API level 5.0–6.0). Forerunner 965 is
-the device-verified model; the same source is compile-tested across the other
-modern audio-provider models.
+**Version 1.11.0** is a test build for the Forerunner 965. The test export
+uses SDK 9.3.1 and 37 available model profiles. For an update to the existing
+beta, rebuild using the original developer key and full device profiles.
 
 ## How it works
 
@@ -67,21 +65,14 @@ modern audio-provider models.
    - **Playlist** — the downloaded episodes (with their saved cover art) plus
      **Play all**. Choosing any episode starts the whole downloaded playlist
      from that episode, so next/previous skip between all downloaded episodes.
-     The chosen content-ref id is passed to `Media.startPlayback(ref)` and
-     selected by `getContentDelegate(args)`; the iterator returns the cached
-     `Media.Content` directly for a fresh start. If that episode has a saved
-     playback position, only the first track is returned as
-     `Media.ActiveContent` with that start position so playback resumes where
-     it was paused. Pause, stop, skip, periodic playback notifications and
-     completion keep per-episode positions in `Application.Storage`; a saved
-     position therefore survives a watch shutdown or battery loss. Completing
-     an episode clears its position, and deleting/replacing a download clears
-     its old position too.
-   - **Settings** — **Skip interval** (15/30/45/60 s). Choosing a value updates
-     the Settings row immediately and applies the new ± skip interval to the
-     native player. Version 1.9 uses Garmin's built-in skip controls (the
-     built-in graphic still shows 30 s; the actual jump uses the chosen
-     interval) while the custom icon replacement is isolated.
+     A specific selection takes precedence over the last played episode.
+     The player reads each saved position on selection and Next/Previous.
+     Pause, stop and skip save the position Garmin reports. Zero at a
+     checkpoint resets the bookmark. Completion, deletion and replacement
+     clear it. Garmin's played notification is requested at 10 seconds.
+     An abrupt shutdown may lose progress after the last event.
+   - **Settings** — **Skip interval** (15/30/45/60 s). The forward and back
+     icons and native skip durations use the same interval.
    - **Sync** — starts a playlist sync directly.
 
    The first playback control is **Next episode**, so the watch's lower-left
@@ -145,7 +136,7 @@ snapshot.
    monkeyc -f monkey.jungle -d fr965 -o MinRadio.prg -y developer_key.der
 
    # the multi-model .iq package checked into this repository
-   monkeyc -e -r -f monkey.jungle -o MinRadio-1.10.0.iq -y developer_key.der
+   monkeyc -e -r -f monkey.jungle -o MinRadio-1.11.0.iq -y developer_key.der
    ```
 
    The source here compiles cleanly against SDK 9.3.1 with
@@ -155,8 +146,7 @@ snapshot.
 
 1. Sign in at **https://apps.garmin.com/en-US/developer/upload** (Garmin
    developer account), open the existing Min Radio beta app and upload the new
-   `.iq` build as version **1.10.0** (the built file is
-   [MinRadio-1.10.0.iq](MinRadio-1.10.0.iq)). Garmin validates the binary, then
+   `.iq` build as version **1.11.0** using your original key. Garmin validates the binary, then
    asks for the description, screenshots and privacy details. The manifest
    carries the fixed app id (`a37031ddc99046db93fac17f794fcd12`).
 2. While approval is pending the developer can download the app on their own
@@ -172,6 +162,17 @@ snapshot.
 - **Device testing:** build **1.8.0** was synced and played on a physical
   Forerunner 965, with playback and artwork confirmed by the owner. Version
   **1.9.0** adds the newer UI/metadata fixes and the wider modern-model package.
-  Version **1.10.0** adds persistent per-episode resume positions; it is
-  compile-tested for the supported modern models and still needs the owner's
-  check on the Forerunner 965 after installing build 1.10.0.
+  Version **1.11.0** still needs physical watch testing.
+
+## Forerunner 965 test
+
+1. On a test watch that accepts sideloading, copy MinRadio.prg to
+   GARMIN/APPS over USB and safely eject. If the watch rejects the test
+   signature, keep the existing beta and rebuild with the original key.
+2. Pause a few minutes into episode A, resume, skip back and pause again.
+   Reopen A and compare its position with the last pause.
+3. Switch to B, then back to A. Check both bookmarks. Restart at zero,
+   pause and reopen. Check that completing an episode clears its position.
+4. Try 15, 30, 45 and 60 seconds in Settings. Check both icon numbers
+   and actual jumps away from track boundaries. Check the hardware
+   play/pause key, a headphone disconnect and a watch restart.

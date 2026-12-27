@@ -1,4 +1,12 @@
 <drawables>
     <bitmap id="LauncherIcon" filename="logo.png" dithering="none"/>
     <bitmap id="Logo" filename="logo.png" dithering="none"/>
+    <bitmap id="Forward15" filename="Forward15.png" dithering="none"/>
+    <bitmap id="Forward30" filename="Forward30.png" dithering="none"/>
+    <bitmap id="Forward45" filename="Forward45.png" dithering="none"/>
+    <bitmap id="Forward60" filename="Forward60.png" dithering="none"/>
+    <bitmap id="Back15" filename="Back15.png" dithering="none"/>
+    <bitmap id="Back30" filename="Back30.png" dithering="none"/>
+    <bitmap id="Back45" filename="Back45.png" dithering="none"/>
+    <bitmap id="Back60" filename="Back60.png" dithering="none"/>
 </drawables>
