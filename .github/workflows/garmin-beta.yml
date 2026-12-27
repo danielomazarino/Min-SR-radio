@@ -1,0 +1,59 @@
+name: Garmin private beta
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: garmin-beta
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Run Garmin tests
+        run: node --test tests/*garmin*.test.mjs
+      - name: Install pinned Garmin SDK
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://developer.garmin.com/downloads/connect-iq/sdks/connectiq-sdk-lin-9.3.1-2026-12-07-7ab200325.zip -o sdk.zip
+          echo '3547bb543c276a1bdf9a5c28638ebec83cb473cd92174994c2e08297882488f4  sdk.zip' | sha256sum -c -
+          unzip -q sdk.zip -d sdk
+          chmod +x sdk/bin/monkeyc
+          echo "$RUNNER_TEMP/sdk/bin" >> "$GITHUB_PATH"
+      - name: Get pinned device profiles
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: mgallesio/granbike-face-builder
+          ref: 4dff743377cde3c09c9204d3c948d8076129b433
+          path: profiles
+          sparse-checkout: backend/devices
+          persist-credentials: false
+      - name: Sign release
+        env:
+          GARMIN_KEY: ${{ secrets.GARMIN_DEVELOPER_KEY_BASE64 }}
+        run: |
+          set -eu
+          umask 077
+          mkdir -p "$HOME/.Garmin/ConnectIQ"
+          ln -s "$PWD/profiles/backend/devices" "$HOME/.Garmin/ConnectIQ/Devices"
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "${GARMIN_KEY:?Missing Garmin signing secret}" | base64 --decode > "$key"
+          unset GARMIN_KEY
+          garmin/build-beta.sh "$key" MinRadio-beta.iq
+      - name: Encrypt the beta before uploading to this public repository
+        env:
+          PASSWORD: ${{ secrets.GARMIN_BETA_PASSWORD }}
+        run: |
+          set -eu
+          7z a -tzip -mem=AES256 -p"${PASSWORD:?Missing beta download password}" MinRadio-beta.zip MinRadio-beta.iq
+          7z t -p"$PASSWORD" MinRadio-beta.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: MinRadio-beta
+          path: MinRadio-beta.zip
+          if-no-files-found: error
+          retention-days: 7

@@ -138,12 +138,15 @@ Add an environment secret named `GARMIN_DEVELOPER_KEY_BASE64` containing the
 single-line base64 encoding of the original beta DER file. Base64 is sensitive.
 Never expose it in logs. The key cannot be downloaded from GitHub later.
 
+Set a separate strong download password in the environment secret
+`GARMIN_BETA_PASSWORD`. Save that password in your password manager.
+
 Once the workflow is on main, use Actions → Garmin private beta → Run workflow
 on main. Review the commit before approving. The job downloads a checksum-pinned
 Garmin SDK and device profiles from a pinned granbike-face-builder commit.
-Download the MinRadio-beta artifact and extract the .iq file. The repository
-is public, so signed artifacts can be downloaded by others. For confidential
-distribution build locally and skip the public Actions artifact.
+Download the MinRadio-beta artifact. Unzip the outer archive, then open
+MinRadio-beta.zip with 7-Zip and your download password to extract the .iq.
+Only the AES-encrypted archive is uploaded to this public repository.
 
 ## Publishing / installing on the watch
 
