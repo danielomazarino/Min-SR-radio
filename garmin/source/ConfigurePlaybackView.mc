@@ -56,12 +56,12 @@ class ConfigurePlaybackDelegate extends WatchUi.Menu2InputDelegate {
         var rowHeight = (System.getDeviceSettings().screenWidth * 0.30).toNumber();
         if (rowHeight < 72) { rowHeight = 72; }
         var menu = new WatchUi.CustomMenu(rowHeight, Graphics.COLOR_BLACK, {});
-        var refs = MinRadioStore.getQueueRefIds();
+        var refs = MinRadioStore.getVisibleQueueRefIds();
         var count = 0;
         for (var i = 0; i < refs.size(); i++) {
             var refId = refs[i].toString();
             var info = MinRadioStore.findDownloadByRefId(refId);
-            if (info != null) {
+            if (info != null && !(MinRadioStore.hideCompleted() && MinRadioStore.isCompleted(refId))) {
                 var label = info["title"];
                 if (label == null || label.toString().equals("")) {
                     label = info["programName"];
@@ -86,7 +86,9 @@ class ConfigurePlaybackDelegate extends WatchUi.Menu2InputDelegate {
         var current = MinRadioStore.getSkipInterval();
         var skipItem = new WatchUi.MenuItem("Skip interval", current.toString() + " s", "skip", null);
         menu.addItem(skipItem);
-        WatchUi.pushView(menu, new ConfigureSettingsDelegate(skipItem), WatchUi.SLIDE_IMMEDIATE);
+        var completedItem = new WatchUi.MenuItem("Hide completed", MinRadioStore.hideCompleted() ? "On" : "Off", "completed", null);
+        menu.addItem(completedItem);
+        WatchUi.pushView(menu, new ConfigureSettingsDelegate(skipItem, completedItem), WatchUi.SLIDE_IMMEDIATE);
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
@@ -176,6 +178,22 @@ class PlaylistArtworkItem extends WatchUi.CustomMenuItem {
             fit(dc, mEpisodeLabel, Graphics.FONT_SMALL, available), Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
         dc.drawText(textX, dc.getHeight() * 3 / 4, Graphics.FONT_XTINY,
             fit(dc, mEpisodeSub, Graphics.FONT_XTINY, available), Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+        if (mEpisodeRef != null && available > 0) {
+            try {
+                var completed = MinRadioStore.isCompleted(mEpisodeRef);
+                var duration = MinRadioStore.getDuration(mEpisodeRef);
+                var position = MinRadioStore.getPlaybackPosition(mEpisodeRef);
+                if (completed || (duration > 0 && position > 0)) {
+                    var fraction = completed ? 1.0 : position.toFloat() / duration.toFloat();
+                    if (fraction > 1.0) { fraction = 1.0; }
+                    var barY = dc.getHeight() - 6;
+                    dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
+                    dc.fillRectangle(textX, barY, available, 3);
+                    dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+                    dc.fillRectangle(textX, barY, (available * fraction).toNumber(), 3);
+                }
+            } catch (e) {}
+        }
     }
 }
 
@@ -199,7 +217,7 @@ class ConfigurePlaylistDelegate extends WatchUi.Menu2InputDelegate {
         if (key.equals("noop")) {
             return;
         }
-        var refs = MinRadioStore.getQueueRefIds();
+        var refs = MinRadioStore.getVisibleQueueRefIds();
         var list = [] as Array;
         if (key.equals("all")) {
             for (var i = 0; i < refs.size(); i++) {
@@ -242,10 +260,12 @@ class ConfigurePlaylistDelegate extends WatchUi.Menu2InputDelegate {
 
 class ConfigureSettingsDelegate extends WatchUi.Menu2InputDelegate {
     private var mSkipItem as WatchUi.MenuItem;
+    private var mCompletedItem as WatchUi.MenuItem;
 
-    function initialize(skipItem as WatchUi.MenuItem) {
+    function initialize(skipItem as WatchUi.MenuItem, completedItem as WatchUi.MenuItem) {
         Menu2InputDelegate.initialize();
         mSkipItem = skipItem;
+        mCompletedItem = completedItem;
     }
 
     private function pushSkipMenu() as Void {
@@ -268,6 +288,10 @@ class ConfigureSettingsDelegate extends WatchUi.Menu2InputDelegate {
         var id = item.getId();
         if (id != null && id.toString().equals("skip")) {
             pushSkipMenu();
+        } else if (id != null && id.toString().equals("completed")) {
+            var enabled = !MinRadioStore.hideCompleted();
+            MinRadioStore.setHideCompleted(enabled);
+            mCompletedItem.setSubLabel(enabled ? "On" : "Off");
         }
     }
 

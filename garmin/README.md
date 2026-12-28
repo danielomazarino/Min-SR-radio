@@ -39,6 +39,16 @@ a different app and signing key.
    podcast names, audio URLs and cover image URLs are sent. The topic is random and the same
    string lives in `app.js` (`GARMIN_RELAY_TOPIC`) and `source/Constants.mc`
    (`QUEUE_TOPIC`).
+
+   New phone builds additionally publish episode durations to a separate
+   `-durations` topic. The existing v3 playlist stays unchanged for older
+   watch versions. The watch uses these optional durations for progress bars
+   and keeps saved durations if the extra request fails.
+
+   The watch Settings menu offers **Hide completed**. It hides finished
+   episodes on the watch while retaining their downloaded audio and leaving
+   the phone playlist unchanged. Turn it off to show them again. Full
+   removal is still performed from the phone playlist.
 4. On the watch, connect to Wi-Fi and open Min Radio (Music Controls → Music
    Providers → Min Radio, or the Min Radio music app). The top-level menu has
    **Playlist**, **Settings** and **Sync**. Choose **Sync** to pull the current

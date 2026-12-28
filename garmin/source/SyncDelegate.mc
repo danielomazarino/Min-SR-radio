@@ -13,6 +13,9 @@ class SyncDelegate extends Communications.SyncDelegate {
     private var mIndex as Number;
     private var mFailed as Number;
     private var mArtworkRef as String or Null;
+    private var mDurations as Dictionary;
+    private var mRunning as Boolean;
+    private var mDurationsValid as Boolean;
 
     function initialize() {
         SyncDelegate.initialize();
@@ -20,6 +23,9 @@ class SyncDelegate extends Communications.SyncDelegate {
         mIndex = 0;
         mFailed = 0;
         mArtworkRef = null;
+        mDurations = {};
+        mRunning = false;
+        mDurationsValid = false;
     }
 
     function isSyncNeeded() as Boolean {
@@ -33,11 +39,15 @@ class SyncDelegate extends Communications.SyncDelegate {
         mIndex = 0;
         mFailed = 0;
         mArtworkRef = null;
+        mDurations = {};
+        mRunning = true;
+        mDurationsValid = false;
         Communications.notifySyncProgress(0);
         fetchQueue();
     }
 
     function onStopSync() as Void {
+        mRunning = false;
         Communications.cancelAllRequests();
         Communications.notifySyncComplete(null);
     }
@@ -53,6 +63,7 @@ class SyncDelegate extends Communications.SyncDelegate {
     }
 
     function onQueueResponse(responseCode as Number, data as Communications.ContentType or Null, context as Object) as Void {
+        if (!mRunning) { return; }
         if (responseCode != 200 || data == null || !(data instanceof String)) {
             Communications.notifySyncComplete("Could not reach the Min Radio playlist");
             return;
@@ -73,6 +84,36 @@ class SyncDelegate extends Communications.SyncDelegate {
             Communications.notifySyncProgress(100);
             Communications.notifySyncComplete(null);
             return;
+        }
+        fetchDurations();
+    }
+
+    private function fetchDurations() as Void {
+        var url = MinRadioConst.RELAY_BASE + "/" + MinRadioConst.QUEUE_TOPIC + "-durations/raw";
+        try {
+            Communications.makeWebRequest(url, { "poll" => 1, "since" => "all" },
+                { :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_TEXT_PLAIN }, method(:onDurations));
+        } catch (e) {
+            fetchNext();
+        }
+    }
+
+    function onDurations(responseCode as Number, data as Communications.ContentType or Null) as Void {
+        if (!mRunning) { return; }
+        if (responseCode == 200 && data instanceof String) {
+            var line = lastLine(data as String);
+            if (line != null) {
+                var tokens = splitBy(line, "\t");
+                if (tokens.size() > 0 && tokens[0].toString().equals("v1")) {
+                    mDurationsValid = true;
+                    for (var i = 1; i + 1 < tokens.size(); i += 2) {
+                        try {
+                            var seconds = tokens[i + 1].toString().toNumber();
+                            if (seconds > 0) { mDurations[tokens[i].toString()] = seconds; }
+                        } catch (e) {}
+                    }
+                }
+            }
         }
         fetchNext();
     }
@@ -182,6 +223,10 @@ class SyncDelegate extends Communications.SyncDelegate {
                 && existing["episodeId"].toString().equals(entry["episodeId"].toString())) {
             // Episode audio is already cached; still fetch its cover if the
             // previous sync did not have artwork URLs yet.
+            if (mDurationsValid && existing["refId"] != null) {
+                var duration = mDurations.hasKey(key) ? mDurations[key] : 0;
+                try { MinRadioStore.setDuration(existing["refId"], duration); } catch (e) {}
+            }
             var existingArtUrl = entry["artworkUrl"];
             if (existingArtUrl != null && existingArtUrl.toString().length() > 8
                     && !existingArtUrl.toString().equals("-")
@@ -275,6 +320,8 @@ class SyncDelegate extends Communications.SyncDelegate {
             }
             try {
                 MinRadioStore.clearPlaybackPosition(oldRefId.toString());
+                MinRadioStore.setCompleted(oldRefId.toString(), false);
+                MinRadioStore.setDuration(oldRefId.toString(), 0);
             } catch (e) {
             }
         }
@@ -297,6 +344,10 @@ class SyncDelegate extends Communications.SyncDelegate {
             "programName" => ctx["programName"],
         };
         MinRadioStore.setDownload(ctx["key"].toString(), info);
+        if (mDurationsValid) {
+            var duration = mDurations.hasKey(ctx["key"].toString()) ? mDurations[ctx["key"].toString()] : 0;
+            try { MinRadioStore.setDuration(refId, duration); } catch (e) {}
+        }
         MinRadioStore.clearPlaylist();
         var artUrl = ctx["artworkUrl"];
         if (artUrl != null && artUrl.toString().length() > 8 && !artUrl.toString().equals("-")) {
@@ -360,6 +411,8 @@ class SyncDelegate extends Communications.SyncDelegate {
                     }
                     try {
                         MinRadioStore.clearPlaybackPosition(info["refId"]);
+                        MinRadioStore.setCompleted(info["refId"], false);
+                        MinRadioStore.setDuration(info["refId"], 0);
                     } catch (e) {
                     }
                 }

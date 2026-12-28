@@ -187,7 +187,9 @@ test('WS235: publishing sends the current snapshot and never clears the playlist
   w.addGarminQueueItem(SR_EPISODE);
   w.addGarminQueueItem(IT_EPISODE);
   await w.publishGarminQueue();
-  assert.equal(w.requests.length, 1);
+  assert.equal(w.requests.length, 2);
+  assert.equal(w.requests[1].url, 'https://ntfy.envs.net/minradio-garmin-dde01e03342e3d03564d-durations');
+  assert.equal(w.requests[1].opts.body, 'v1\tsr:12345\t1800\titunes:98765\t2400');
   assert.equal(w.requests[0].url, `https://ntfy.envs.net/minradio-garmin-dde01e03342e3d03564d`);
   assert.equal(w.requests[0].opts.method, 'POST');
   assert.equal(w.requests[0].opts.headers['Content-Type'], 'text/plain');
@@ -200,7 +202,7 @@ test('WS235: publishing sends the current snapshot and never clears the playlist
   w.removeGarminQueueItem('sr', 12345);
   w.removeGarminQueueItem('itunes', 98765);
   await w.publishGarminQueue();
-  assert.equal(w.requests[1].opts.body, 'v3', 'an emptied playlist publishes an empty snapshot');
+  assert.equal(w.requests[2].opts.body, 'v3', 'an emptied playlist publishes an empty snapshot');
   assert.equal(w.loadGarminQueue().length, 0);
 
   const failing = makeWorld({ fetchImpl: async () => ({ ok: false, status: 500 }) });
@@ -279,4 +281,18 @@ test('WS235+239: the episode watch header and queue styles exist', () => {
   assert.match(STYLES, /\.garmin-send-btn \{/);
   assert.match(STYLES, /\.garmin-queue-list \{/);
   assert.match(STYLES, /\.garmin-queue-title \{/);
+});
+
+test('optional duration metadata preserves v3 compatibility and queue publishing when unavailable', async () => {
+  const calls = [];
+  const w = makeWorld({ fetchImpl: async (url, opts) => {
+    calls.push({url, opts});
+    if (url.endsWith('-durations')) throw new Error('offline');
+    return {ok:true, status:200};
+  }});
+  w.addGarminQueueItem({...SR_EPISODE, duration: null});
+  assert.equal(await w.publishGarminQueue(), 1);
+  assert.match(calls[0].opts.body, /^v3\t/);
+  assert.equal(calls[1].opts.body, 'v1');
+  assert.equal(w.loadGarminQueue().length, 1);
 });

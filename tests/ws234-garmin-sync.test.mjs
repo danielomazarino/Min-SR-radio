@@ -153,10 +153,10 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
   assert.match(STORE, /function getQueueOrder\(\)/);
   assert.match(STORE, /function setQueueOrder\(keys as Array\)/);
   assert.doesNotMatch(STORE, /syncSpec|getSyncIds/);
-  assert.match(ITERATOR, /MinRadioStore\.getQueueRefIds\(\)/);
+  assert.match(ITERATOR, /MinRadioStore\.getVisibleQueueRefIds\(\)/);
   assert.match(CONTENT, /function resetContentIterator\(\)/);
   assert.match(CONTENT, /mIterator = new ContentIterator\(null\)/);
-  assert.match(PLAYBACK, /MinRadioStore\.getQueueRefIds\(\)/);
+  assert.match(PLAYBACK, /MinRadioStore\.getVisibleQueueRefIds\(\)/);
   assert.match(PLAYBACK, /refs\[\(selected \+ i\) % refs\.size\(\)\]/);
   assert.match(ITERATOR, /profile\.skipPreviousThreshold = 4/);
   // Only the two seek buttons receive custom artwork.
@@ -211,7 +211,7 @@ test('WS236+237: Garmin menu refreshes counts, groups items, and attaches artwor
   assert.match(PLAYBACK, /new WatchUi\.MenuItem\("About", "Version 1\.12\.3", "about", null\)/);
   assert.match(PLAYBACK, /key\.equals\("about"\)/);
   assert.match(PLAYBACK, /class ConfigurePlaylistDelegate extends WatchUi\.Menu2InputDelegate/);
-  const settingsMenu = /private function pushSettingsMenu\(\)[\s\S]*?WatchUi\.pushView\(menu, new ConfigureSettingsDelegate\(skipItem\)/.exec(PLAYBACK)?.[0] || '';
+  const settingsMenu = /private function pushSettingsMenu\(\)[\s\S]*?WatchUi\.pushView\(menu, new ConfigureSettingsDelegate\(skipItem, completedItem\)/.exec(PLAYBACK)?.[0] || '';
   assert.match(settingsMenu, /new WatchUi\.Menu2\(\{:title => "Settings"\}\)/);
   assert.match(settingsMenu, /new WatchUi\.MenuItem\("Skip interval", current\.toString\(\) \+ " s", "skip", null\)/);
 });
@@ -266,7 +266,7 @@ test('WS236: picking a skip interval updates the Settings row immediately', () =
   // The Settings delegate passes the row through, so the update targets the
   // visible Settings item rather than rebuilding only on next open.
   assert.match(PLAYBACK, /new ConfigureSkipDelegate\(mSkipItem\)/);
-  assert.match(PLAYBACK, /new ConfigureSettingsDelegate\(skipItem\)/);
+  assert.match(PLAYBACK, /new ConfigureSettingsDelegate\(skipItem, completedItem\)/);
 });
 
 test('WS236: Garmin iterator resolves stale ref ids against cached audio', () => {
@@ -304,10 +304,9 @@ test('WS242: persistent resume positions are stored and cleaned up', () => {
 
 test('1.11: bookmarks follow real selections, including adjacent episodes', () => {
   assert.match(ITERATOR, /if \(startRef == null\) \{\s*startRef = MinRadioStore\.lastEpisode\(\)/);
-  for (const name of ['get', 'next', 'previous', 'peekNext', 'peekPrevious']) {
-    const body = ITERATOR.split('function ' + name + '()')[1].split('function ')[0];
-    assert.match(body, name.startsWith('peek') ? /contentAt\(i, false\)/ : /contentAt\(mIndex, true\)/);
-  }
+  assert.match(ITERATOR, /function next\(\)[\s\S]*?adjacent\(1, true\)/);
+  assert.match(ITERATOR, /function peekNext\(\)[\s\S]*?adjacent\(1, false\)/);
+  assert.match(ITERATOR, /var content = contentAt\(i, true\)/);
   assert.match(ITERATOR, /if \(allowResume\) \{ saved = MinRadioStore\.getPlaybackPosition\(refId\); \}/);
   assert.match(ITERATOR, /var ref = content\.getContentRef\(\);[\s\S]*?new Media\.ActiveContent\(ref, md, saved\)/);
   assert.match(ITERATOR, /profile\.requirePlaybackNotification = true/);
@@ -322,6 +321,8 @@ function watchEvents(initial) {
     setPlaybackPosition: (key, n) => n ? positions.set(key, n) : positions.delete(key),
     clearPlaybackPosition: key => positions.delete(key),
     rememberEpisode: key => { store.last = key; },
+    setCompleted: (key, value) => { if (value) store.completed.add(key); else store.completed.delete(key); },
+    completed: new Set(),
   };
   const body = CONTENT.split('function onSong(')[1].split('as Void {')[1]
     .split('\n    }')[0].replaceAll('.equals(refKey)', ' === refKey')
@@ -410,4 +411,107 @@ test('1.12.3: playback handoff uses the resolved audio reference and tolerates m
   assert.equal(makeHandler(store)(0, false), cached);
   const brokenStore = { ...store, getPlaybackPosition: () => { throw new Error('storage'); } };
   assert.equal(makeHandler(brokenStore)(0, true), cached);
+});
+
+test('playlist navigation wraps, skips missing and completed items, and peeks without moving or consuming bookmarks', () => {
+  const body = ITERATOR.split('private function adjacent(')[1]
+    .split('as Media.Content or Null {')[1].split('\n    }')[0]
+    .replaceAll('.size()', '.length');
+  const invoked = [];
+  const completed = new Set(['b']);
+  const refs = ['a', 'b', 'c'];
+  const store = {hideCompleted: () => true, isCompleted: id => completed.has(id)};
+  const contentAt = (i, resume) => {
+    invoked.push([refs[i], resume]);
+    if (refs[i] === 'c') return {id: 'c', position: resume ? 95 : 0};
+    return {id: refs[i], position: resume ? 10 : 0};
+  };
+  const make = new Function('mPlaylist', 'MinRadioStore', 'contentAt', 'applyArtwork',
+    'let mIndex=0; return { adjacent: function(step, advance) {' + body +
+    '}, index: () => mIndex };');
+  const iter = make(refs, store, contentAt, () => {});
+  assert.deepEqual(iter.adjacent(1, false), {id:'c', position:95});
+  assert.equal(iter.index(), 0);
+  assert.deepEqual(iter.adjacent(1, true), {id:'c', position:95});
+  assert.equal(iter.index(), 2);
+  assert.equal(iter.adjacent(1, true).id, 'a');
+  assert.equal(iter.index(), 0);
+  assert.ok(invoked.every(([, resume]) => resume));
+  const one = make(['a'], store, contentAt, () => {});
+  assert.equal(one.adjacent(1, true), null);
+  const broken = make(refs, {hideCompleted: () => false, isCompleted: () => false},
+    () => null, () => {});
+  assert.equal(broken.adjacent(1, true), null);
+  assert.equal(broken.index(), 0);
+});
+
+test('completed events are recorded independently from the playback bookmark', () => {
+  const { emit, positions, store } = watchEvents([['a', 250]]);
+  emit('START', 0);
+  emit('COMPLETE', 300);
+  assert.equal(positions.has('a'), false);
+  assert.equal(store.completed.has('a'), true);
+  emit('STOP', 300);
+  assert.equal(store.completed.has('a'), true);
+  emit('START', 0);
+  assert.equal(store.completed.has('a'), false);
+});
+
+test('duration sync parses episode-specific metadata and still advances on network failure', () => {
+  const body = SYNC.split('function onDurations(')[1].split('as Void {')[1]
+    .split('\n    }')[0].replace('data as String', 'data')
+    .replace('data instanceof String', "typeof data === 'string'")
+    .replace('tokens[0].toString().equals("v1")', "tokens[0].toString() === 'v1'")
+    .replaceAll('.size()', '.length')
+    .replace('tokens[i + 1].toString().toNumber()', 'Number(tokens[i + 1])');
+  const make = new Function('responseCode', 'data', 'initial', `
+    let mRunning=true, mDurationsValid=false, mDurations={...initial}, advanced=0;
+    const lastLine = text => text.split('\\n').filter(Boolean).at(-1) || null;
+    const splitBy = (text, sep) => text.split(sep).filter(Boolean);
+    const fetchNext = () => advanced++;
+    ${body}
+    return { mDurationsValid, mDurations, advanced };
+  `);
+  const result = make(200, 'v1\tsr:12\t1800\titunes:34\t2400', {});
+  assert.equal(result.mDurationsValid, true);
+  assert.deepEqual(result.mDurations, {'sr:12':1800,'itunes:34':2400});
+  assert.equal(result.advanced, 1);
+  const failed = make(500, null, {'sr:12': 1800});
+  assert.equal(failed.mDurationsValid, false);
+  assert.equal(failed.mDurations['sr:12'], 1800);
+  assert.equal(failed.advanced, 1);
+});
+
+test('the watch-only completed setting filters visible episodes and keeps cached audio', () => {
+  const body = STORE.split('function getVisibleQueueRefIds()')[1]
+    .split('as Array {')[1].split('\n    }')[0]
+    .replaceAll('.size()', '.length')
+    .replace('[] as Array', '[]')
+    .replaceAll('.add(', '.push(');
+  const evaluate = new Function('getQueueRefIds', 'hideCompleted', 'isCompleted', body);
+  const refs = ['a', 'b', 'c'];
+  assert.deepEqual(evaluate(() => refs, () => false, id => id === 'b'), refs);
+  assert.deepEqual(evaluate(() => refs, () => true, id => id === 'b'), ['a','c']);
+  assert.deepEqual(refs, ['a','b','c'], 'phone queue and downloaded records are untouched');
+});
+
+test('playlist progress bars show known partial and completed states without guessing missing duration', () => {
+  const piece = PLAYBACK.split('if (mEpisodeRef != null && available > 0) {')[1]
+    .split('\n        }\n    }')[0]
+    .replaceAll('position.toFloat()', 'position')
+    .replaceAll('duration.toFloat()', 'duration')
+    .replace('(available * fraction).toNumber()', 'Math.floor(available * fraction)');
+  const draw = new Function('MinRadioStore', 'dc', 'Graphics',
+    'let mEpisodeRef="a", available=100, textX=0; ' + piece);
+  const bars = (complete, duration, pos) => {
+    const rects = [];
+    const store = {isCompleted:()=>complete, getDuration:()=>duration, getPlaybackPosition:()=>pos};
+    const dc = {getHeight:()=>100, setColor:()=>{}, fillRectangle:(x,y,w,h)=>rects.push(w)};
+    draw(store, dc, {COLOR_DK_GRAY:0, COLOR_TRANSPARENT:0, COLOR_WHITE:1});
+    return rects;
+  };
+  assert.deepEqual(bars(false, 100, 25), [100, 25]);
+  assert.deepEqual(bars(true, 0, 0), [100, 100]);
+  assert.deepEqual(bars(false, 0, 25), []);
+  assert.deepEqual(bars(false, 100, 150), [100, 100]);
 });

@@ -52,6 +52,7 @@ class ContentDelegate extends Media.ContentDelegate {
         var refKey = contentRefId.toString();
         if (songEvent == Media.SONG_EVENT_START) {
             showArtwork(contentRefId);
+            try { MinRadioStore.setCompleted(refKey, false); } catch (e) {}
             MinRadioStore.rememberEpisode(refKey);
             mCompletedRef = null;
             mLastSavedRef = refKey;
@@ -64,6 +65,7 @@ class ContentDelegate extends Media.ContentDelegate {
         }
         if (songEvent == Media.SONG_EVENT_COMPLETE) {
             MinRadioStore.clearPlaybackPosition(refKey);
+            try { MinRadioStore.setCompleted(refKey, true); } catch (e) {}
             mCompletedRef = refKey;
             mLastSavedRef = null;
             return;

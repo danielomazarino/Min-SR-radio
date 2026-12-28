@@ -12,20 +12,19 @@ class ContentIterator extends Media.ContentIterator {
         mIndex = 0;
         mPlaylist = [] as Array;
 
+        var visible = MinRadioStore.getVisibleQueueRefIds();
         var playlist = MinRadioStore.getPlaylist();
         if (playlist != null && playlist.size() > 0) {
             for (var i = 0; i < playlist.size(); i++) {
-                if (playlist[i] != null) {
+                if (playlist[i] != null && visible.indexOf(playlist[i].toString()) >= 0) {
                     mPlaylist.add(playlist[i].toString());
                 }
             }
-        } else {
-            var refs = MinRadioStore.getQueueRefIds();
-            for (var i = 0; i < refs.size(); i++) {
-                if (refs[i] != null) {
-                    mPlaylist.add(refs[i].toString());
-                }
-            }
+        }
+        // Append additions even when a previous rotation was persisted.
+        for (var i = 0; i < visible.size(); i++) {
+            var id = visible[i].toString();
+            if (mPlaylist.indexOf(id) < 0) { mPlaylist.add(id); }
         }
 
         // A menu selection takes precedence over restoring a previous session.
@@ -208,51 +207,32 @@ class ContentIterator extends Media.ContentIterator {
         return content;
     }
 
-    function next() as Media.Content or Null {
-        while (mIndex < mPlaylist.size() - 1) {
-            mIndex++;
-            var content = contentAt(mIndex, true);
+    // Search each other item at most once. Peeking never changes mIndex.
+    private function adjacent(step as Number, advance as Boolean) as Media.Content or Null {
+        var count = mPlaylist.size();
+        if (count < 2) { return null; }
+        for (var offset = 1; offset < count; offset++) {
+            var i = (mIndex + count + step * offset) % count;
+            var refId = mPlaylist[i].toString();
+            if (MinRadioStore.hideCompleted() && MinRadioStore.isCompleted(refId)) { continue; }
+            // Peeks must describe the same start position as the next handoff.
+            // contentAt only reads the bookmark, it never consumes it.
+            var content = contentAt(i, true);
             if (content != null) {
+                if (advance) {
+                    mIndex = i;
+                    applyArtwork(content);
+                }
                 return content;
             }
         }
         return null;
     }
 
-    function previous() as Media.Content or Null {
-        while (mIndex > 0) {
-            mIndex--;
-            var content = contentAt(mIndex, true);
-            if (content != null) {
-                return content;
-            }
-        }
-        return null;
-    }
-
-    function peekNext() as Media.Content or Null {
-        var i = mIndex + 1;
-        while (i < mPlaylist.size()) {
-            var content = contentAt(i, false);
-            if (content != null) {
-                return content;
-            }
-            i++;
-        }
-        return null;
-    }
-
-    function peekPrevious() as Media.Content or Null {
-        var i = mIndex - 1;
-        while (i >= 0) {
-            var content = contentAt(i, false);
-            if (content != null) {
-                return content;
-            }
-            i--;
-        }
-        return null;
-    }
+    function next() as Media.Content or Null { return adjacent(1, true); }
+    function previous() as Media.Content or Null { return adjacent(-1, true); }
+    function peekNext() as Media.Content or Null { return adjacent(1, false); }
+    function peekPrevious() as Media.Content or Null { return adjacent(-1, false); }
 
     function canSkip() as Boolean {
         return true;

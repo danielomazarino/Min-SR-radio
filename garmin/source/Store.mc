@@ -90,6 +90,16 @@ module MinRadioStore {
         return out;
     }
 
+    function getVisibleQueueRefIds() as Array {
+        var refs = getQueueRefIds();
+        if (!hideCompleted()) { return refs; }
+        var visible = [] as Array;
+        for (var i = 0; i < refs.size(); i++) {
+            if (!isCompleted(refs[i])) { visible.add(refs[i]); }
+        }
+        return visible;
+    }
+
     function getQueueOrder() as Array or Null {
         var v = Application.Storage.getValue(KEY_QUEUE_ORDER);
         if (v instanceof Array) {
@@ -165,6 +175,55 @@ module MinRadioStore {
 
     function clearPlaylist() as Void {
         Application.Storage.deleteValue(KEY_PLAYLIST);
+    }
+
+    const KEY_DURATIONS = "episodeDurations";
+    function getDuration(refId as Object) as Number {
+        var value = Application.Storage.getValue(KEY_DURATIONS);
+        if (value instanceof Dictionary && value.hasKey(refId.toString())) {
+            var seconds = value[refId.toString()];
+            if (seconds instanceof Number && seconds > 0) { return seconds; }
+        }
+        return 0;
+    }
+    function setDuration(refId as Object, seconds as Number) as Void {
+        var value = Application.Storage.getValue(KEY_DURATIONS);
+        var all = value instanceof Dictionary ? value as Dictionary : {} as Dictionary;
+        var key = refId.toString();
+        if (seconds > 0) { all[key] = seconds; }
+        else if (all.hasKey(key)) { all.remove(key); }
+        Application.Storage.setValue(KEY_DURATIONS, all);
+    }
+
+    const KEY_COMPLETED = "completedEpisodes";
+    const KEY_HIDE_COMPLETED = "hideCompleted";
+
+    function hideCompleted() as Boolean {
+        try { return Application.Storage.getValue(KEY_HIDE_COMPLETED) == true; }
+        catch (e) { return false; }
+    }
+
+    function setHideCompleted(value as Boolean) as Void {
+        Application.Storage.setValue(KEY_HIDE_COMPLETED, value);
+    }
+
+    function isCompleted(refId as Object) as Boolean {
+        try {
+            var value = Application.Storage.getValue(KEY_COMPLETED);
+            return value instanceof Dictionary && value.hasKey(refId.toString());
+        } catch (e) { return false; }
+    }
+
+    function setCompleted(refId as Object, completed as Boolean) as Void {
+        var value = Application.Storage.getValue(KEY_COMPLETED);
+        var all = value instanceof Dictionary ? value as Dictionary : {} as Dictionary;
+        var key = refId.toString();
+        if (completed) {
+            all[key] = true;
+        } else if (all.hasKey(key)) {
+            all.remove(key);
+        }
+        Application.Storage.setValue(KEY_COMPLETED, all);
     }
 
     // Per-episode playback positions, keyed by the downloaded ContentRef id.

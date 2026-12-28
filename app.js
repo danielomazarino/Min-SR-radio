@@ -17350,6 +17350,26 @@ function seekMeasureRecordText() {
         body: payload,
       });
       if (!res.ok) throw new Error(String(res.status));
+      // A separate optional duration snapshot keeps v3 watches compatible.
+      const durations = ['v1'];
+      for (const item of list) {
+        const seconds = Number(item.duration);
+        if (Number.isFinite(seconds) && seconds > 0) {
+          durations.push(garminQueueKey(item), String(Math.floor(seconds)));
+        }
+      }
+      const durationController = new AbortController();
+      const durationTimeout = setTimeout(() => durationController.abort(), 5000);
+      try {
+        await fetch(`${GARMIN_RELAY_BASE}/${GARMIN_RELAY_TOPIC}-durations`, {
+          method: 'POST', headers: { 'Content-Type': 'text/plain' },
+          body: durations.join('\t'), signal: durationController.signal,
+        });
+      } catch (_) {
+        // Queue sync remains available when optional duration transfer fails.
+      } finally {
+        clearTimeout(durationTimeout);
+      }
       return list.length;
     };
     const next = garminPublishChain.then(run, run);
