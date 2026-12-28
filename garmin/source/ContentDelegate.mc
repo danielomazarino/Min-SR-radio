@@ -92,6 +92,15 @@ class ContentDelegate extends Media.ContentDelegate {
         if (position < 0 || (position == 0 && !isCheckpoint)) {
             return;
         }
+        // Some players report zero for STOP or a track change even when a
+        // previous pause supplied a valid position. Preserve that checkpoint.
+        // Explicit seek events can still clear the bookmark at the start.
+        if (position == 0 && (songEvent == Media.SONG_EVENT_PAUSE
+                || songEvent == Media.SONG_EVENT_STOP
+                || songEvent == Media.SONG_EVENT_SKIP_NEXT
+                || songEvent == Media.SONG_EVENT_SKIP_PREVIOUS)) {
+            return;
+        }
         if (mLastSavedRef != null && mLastSavedRef.equals(refKey) && position == mLastSavedPos) {
             return;
         }

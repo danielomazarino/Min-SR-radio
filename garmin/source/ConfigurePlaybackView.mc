@@ -42,7 +42,7 @@ class PlaybackMenu extends WatchUi.Menu2 {
         add(new WatchUi.MenuItem("Playlist", countLabel, "playlist", null));
         add(new WatchUi.MenuItem("Settings", "Skip interval", "settings", null));
         add(new WatchUi.MenuItem("Sync", "Get playlist from phone", "sync", null));
-        add(new WatchUi.MenuItem("About", "Version 1.13.0", "about", null));
+        add(new WatchUi.MenuItem("About", "Version 1.13.1", "about", null));
         setFocus(0);
     }
 }
@@ -105,7 +105,7 @@ class ConfigurePlaybackDelegate extends WatchUi.Menu2InputDelegate {
             Communications.startSync();
         } else if (key.equals("about")) {
             var menu = new WatchUi.Menu2({:title => "About"});
-            menu.addItem(new WatchUi.MenuItem("Min Radio watch", "Version 1.13.0", "about-info", null));
+            menu.addItem(new WatchUi.MenuItem("Min Radio watch", "Version 1.13.1", "about-info", null));
             WatchUi.pushView(menu, new AboutDelegate(), WatchUi.SLIDE_IMMEDIATE);
         }
     }
@@ -186,11 +186,19 @@ class PlaylistArtworkItem extends WatchUi.CustomMenuItem {
                 if (completed || (duration > 0 && position > 0)) {
                     var fraction = completed ? 1.0 : position.toFloat() / duration.toFloat();
                     if (fraction > 1.0) { fraction = 1.0; }
-                    var barY = dc.getHeight() - 6;
+                    // Keep the bar inside the row and tall enough to see.
+                    var barY = dc.getHeight() - 12;
                     dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-                    dc.fillRectangle(textX, barY, available, 3);
+                    dc.fillRectangle(textX, barY, available, 6);
+                    dc.setColor(0x80CBC4, Graphics.COLOR_TRANSPARENT);
+                    var filled = (available * fraction).toNumber();
+                    if (filled < 2) { filled = 2; }
+                    dc.fillRectangle(textX, barY, filled, 6);
+                } else if (position > 0) {
+                    // Without a duration there is no meaningful percentage.
                     dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-                    dc.fillRectangle(textX, barY, (available * fraction).toNumber(), 3);
+                    dc.drawText(textX, dc.getHeight() - 9, Graphics.FONT_XTINY,
+                        "Started", Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
                 }
             } catch (e) {}
         }
