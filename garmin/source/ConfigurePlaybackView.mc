@@ -141,15 +141,29 @@ class PlaylistArtworkItem extends WatchUi.CustomMenuItem {
         if (side > 65) { side = 65; }
         var x = dc.getWidth() / 9;
         var y = (dc.getHeight() - side) / 2;
-        var art = mEpisodeRef == null ? null : MinRadioStore.getArtworkBitmap(mEpisodeRef);
-        if (art == null) {
-            art = WatchUi.loadResource(Rez.Drawables.Logo) as Graphics.BitmapType;
+        // A stored image may be unavailable, corrupt, or fail to allocate
+        // graphics memory. Never let a cover failure bring down the menu.
+        var drawn = false;
+        try {
+            var art = mEpisodeRef == null ? null : MinRadioStore.getArtworkBitmap(mEpisodeRef);
+            if (art != null && art.getWidth() > 0 && art.getHeight() > 0) {
+                var transform = new Graphics.AffineTransform();
+                transform.scale(side.toFloat() / art.getWidth(), side.toFloat() / art.getHeight());
+                dc.drawBitmap2(x, y, art, {:transform => transform});
+                drawn = true;
+            }
+        } catch (e) {
+            drawn = false;
         }
-        var scaleX = side.toFloat() / art.getWidth();
-        var scaleY = side.toFloat() / art.getHeight();
-        var transform = new Graphics.AffineTransform();
-        transform.scale(scaleX, scaleY);
-        dc.drawBitmap2(x, y, art, {:transform => transform});
+        if (!drawn) {
+            // Draw the placeholder with primitives. It needs no bitmap load,
+            // scaling buffer or additional request.
+            dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(x, y, side, side);
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(x + side / 3, y + side / 3, side / 10 + 1, side / 3);
+            dc.fillRectangle(x + side / 2, y + side / 4, side / 10 + 1, side / 2);
+        }
         var textX = x + side + 8;
         var available = dc.getWidth() - textX - x;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);

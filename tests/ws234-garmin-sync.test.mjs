@@ -40,7 +40,7 @@ test('WS234: the watch app is an audio content provider for the Forerunner 965',
   // WS239: the package covers the modern audio-provider models (API 5.0–6.0),
   // checks from the same family as fr965 to the latest API-level devices, and
   // keeps the API 4.2.4 minimum required by the skip-interval controls.
-  assert.match(MANIFEST, /version="1\.12\.0"/);
+  assert.match(MANIFEST, /version="1\.12\.1"/);
   assert.match(MANIFEST, /minApiLevel="4\.2\.4"/);
   assert.equal((MANIFEST.match(/<iq:product id=/g) || []).length, 61,
     'all compatible modern audio-provider product IDs are listed');
@@ -191,7 +191,7 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
 test('WS236+237: Garmin menu refreshes counts, groups items, and attaches artwork', () => {
   const manifest = read('garmin/manifest.xml');
   assert.match(manifest, /id="a6d6bf8208aa455685727ca835136fc8"/);
-  assert.match(manifest, /version="1\.12\.0"/);
+  assert.match(manifest, /version="1\.12\.1"/);
 
   const menuClass = /class PlaybackMenu extends WatchUi\.Menu2[\s\S]*?class ConfigurePlaybackDelegate/.exec(PLAYBACK)?.[0] || '';
   assert.match(menuClass, /function onShow\(\) as Void \{[\s\S]*?deleteItem\(0\)[\s\S]*?fill\(\);[\s\S]*?Menu2\.onShow\(\);/);
@@ -211,7 +211,8 @@ test('WS236+237: Garmin menu refreshes counts, groups items, and attaches artwor
   assert.match(playlistMenu, /menu\.addItem\(new PlaylistArtworkItem\(/);
   assert.match(PLAYBACK, /class PlaylistArtworkItem extends WatchUi\.CustomMenuItem/);
   assert.match(PLAYBACK, /MinRadioStore\.getArtworkBitmap\(mEpisodeRef\)/);
-  assert.match(PLAYBACK, /WatchUi\.loadResource\(Rez\.Drawables\.Logo\)/);
+  assert.match(PLAYBACK, /if \(!drawn\) \{[\s\S]*?dc\.fillRectangle\(/);
+  assert.match(PLAYBACK, /catch \(e\) \{\s*drawn = false;/);
   assert.match(PLAYBACK, /dc\.drawBitmap2\(/);
   assert.doesNotMatch(PLAYBACK, /makeImageRequest/);
   assert.match(PLAYBACK, /class ConfigurePlaylistDelegate extends WatchUi\.Menu2InputDelegate/);
