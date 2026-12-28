@@ -64,7 +64,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = 'edff279';
+  const APP_BUILD = '7593260';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -10317,7 +10317,14 @@ function seekMeasureRecordText() {
     // it here the player re-opens "visible" but positioned below the screen
     // (verified bug 2026-09-21). Clear it every render.
     $player.style.transform = '';
-    if (normalPreview && $player.style.height) previewNormalPlayer(0);
+    // A playback event can rebuild the player before the finger lifts.
+    if ($player.style.height) {
+      $player.style.height = '';
+      $player.style.overflow = '';
+      $player.classList.remove('gesture-owning');
+      document.body.classList.remove('player-gesture-lock');
+      $player.style.transition = '';
+    }
     if (!playerMinimized) normalPreview = null;
     $player.classList.add('visible');
     $player.classList.toggle('minimized', playerMinimized);
@@ -10330,7 +10337,7 @@ function seekMeasureRecordText() {
     // with artwork, title, play/pause, expand and stop. The page behind is
     // fully visible and scrollable; audio keeps playing. Tap the mini-bar
     // (except buttons) restores the full player.
-    if (playerMinimized) {
+    const buildMini = () => {
       const miniThumb = el('div', { class: 'player-thumb', 'aria-hidden': 'true' },
         cur.artwork
           ? el('img', { src: cur.artwork, alt: '' })
@@ -10380,6 +10387,10 @@ function seekMeasureRecordText() {
           // so the mini-bar's own 40px/10px geometry is unaffected.
           el('div', { class: 'now-playing-line', 'aria-live': 'polite' })),
         miniPlay, miniExpand, miniStop);
+      return mini;
+    };
+    if (playerMinimized) {
+      const mini = buildMini();
       $player.appendChild(mini);
       // Self-healing repaint (see full-player branch below): re-renders must
       // not wipe the song line or the resolved program title.
@@ -12083,6 +12094,7 @@ function seekMeasureRecordText() {
         if (expandPanelToggle) expandPanelToggle();
       },
       onMinimize: minimizePlayer,
+      buildMini,
     });
   }
 
@@ -12093,7 +12105,7 @@ function seekMeasureRecordText() {
   // The gesture NEVER scrolls the background page: the player element has
   // touch-action:none and touchmove is preventDefault-ed while dragging.
   function enablePlayerGestures(
-    surface, { onExpand, onMinimize, stickDrag = true, expandDuringDrag = true, lift = null }
+    surface, { onExpand, onMinimize, stickDrag = true, expandDuringDrag = true, lift = null, buildMini = null }
   ) {
     let startY = 0, startX = 0, dragging = false, axis = null, t0 = 0;
     // WS124: the bottom strip is the iOS home-indicator gesture area. A swipe
@@ -12111,9 +12123,40 @@ function seekMeasureRecordText() {
     // this, so the inline transform cannot survive a gesture that ended
     // without the app noticing. Thresholds are deliberately NOT touched: the
     // bug was the missing reset, not the drag distance.
+    // Measure the real mini layout, including safe-area padding. The normal
+    // controls stay mounted until release so the touch target never changes.
+    let miniPreview = null;
+    let fullHeight = 0;
+    let compactHeight = 0;
+    const clearShrink = () => {
+      if (!miniPreview) return;
+      miniPreview.remove();
+      miniPreview = null;
+      surface.style.height = '';
+      surface.style.overflow = '';
+    };
+    const shrink = distance => {
+      if (!miniPreview) {
+        fullHeight = surface.getBoundingClientRect().height;
+        miniPreview = playerPreview(surface, false);
+        miniPreview.classList.add('minimized');
+        miniPreview.appendChild(buildMini());
+        const song = surface.querySelector('.now-playing-line');
+        if (song) miniPreview.querySelector('.now-playing-line').textContent = song.textContent;
+        surface.appendChild(miniPreview);
+        compactHeight = miniPreview.getBoundingClientRect().height;
+        surface.style.overflow = 'hidden';
+      }
+      const height = Math.max(compactHeight, fullHeight - distance);
+      surface.style.height = height + 'px';
+      // A translucent copy doubles the labels. Match the upward reveal:
+      // normal controls above the boundary, compact controls at the boundary.
+      miniPreview.style.visibility = height === compactHeight ? 'visible' : 'hidden';
+    };
     let minimizeDistance = 0;
     let liftDistance = 0;
     const releaseDragStyles = () => {
+      clearShrink();
       if (liftDistance) lift(0);
       liftDistance = 0;
       surface.classList.remove('gesture-owning');
@@ -12179,6 +12222,7 @@ function seekMeasureRecordText() {
         liftDistance = lift(Math.max(0, -dy));
         return;
       }
+      if (dy <= 0) clearShrink();
       if (dy < 0) {
         // Dragging up: expand panel grows with the finger (0 → max 40 dvh).
         const panel = surface.querySelector('.player-expand');
@@ -12196,6 +12240,11 @@ function seekMeasureRecordText() {
           p.style.height = `${Math.max(0, h)}px`;
         }
       } else if (stickDrag) {
+        if (buildMini && !hadPanel) {
+          if (surface.querySelector('.player-expand')) restorePanelAfterCancel();
+          if (dy > 0) shrink(dy);
+          return;
+        }
         // Dragging down: player follows the finger toward minimized state.
         // `stickDrag: false` is the MINI-BAR case (WS3): the bar must not be
         // translated at all, because in that layout nothing anchors it and it
@@ -12336,6 +12385,16 @@ function seekMeasureRecordText() {
   let playerMinimized = false;
   // Keep the touch target mounted until release. A non-interactive copy of
   // the normal layout reveals the controls without re-binding gesture handlers.
+  function playerPreview(surface, deep) {
+    const preview = surface.cloneNode(deep);
+    preview.removeAttribute('id');
+    preview.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
+    preview.inert = true;
+    preview.setAttribute('aria-hidden', 'true');
+    preview.style.cssText = 'position:absolute;top:0;bottom:auto;transform:none;transition:none;pointer-events:none;box-shadow:none';
+    return preview;
+  }
+
   let normalPreview = null;
   let miniHeight = 0;
   let liftRange = 0;
@@ -12371,12 +12430,7 @@ function seekMeasureRecordText() {
     // Fold the expand panel if open.
     $player.querySelector('.player-expand')?.remove();
     setExpandOpen(false);
-    normalPreview = $player.cloneNode(true);
-    normalPreview.removeAttribute('id');
-    normalPreview.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
-    normalPreview.inert = true;
-    normalPreview.setAttribute('aria-hidden', 'true');
-    normalPreview.style.cssText = 'position:absolute;top:0;bottom:auto;transform:none;transition:none;pointer-events:none;box-shadow:none';
+    normalPreview = playerPreview($player, true);
     $player.classList.add('minimized');
     // Mini-bar content: artwork, title, play/pause, expand, stop.
     renderPlayer();
@@ -17296,6 +17350,26 @@ function seekMeasureRecordText() {
         body: payload,
       });
       if (!res.ok) throw new Error(String(res.status));
+      // A separate optional duration snapshot keeps v3 watches compatible.
+      const durations = ['v1'];
+      for (const item of list) {
+        const seconds = Number(item.duration);
+        if (Number.isFinite(seconds) && seconds > 0) {
+          durations.push(garminQueueKey(item), String(Math.floor(seconds)));
+        }
+      }
+      const durationController = new AbortController();
+      const durationTimeout = setTimeout(() => durationController.abort(), 5000);
+      try {
+        await fetch(`${GARMIN_RELAY_BASE}/${GARMIN_RELAY_TOPIC}-durations`, {
+          method: 'POST', headers: { 'Content-Type': 'text/plain' },
+          body: durations.join('\t'), signal: durationController.signal,
+        });
+      } catch (_) {
+        // Queue sync remains available when optional duration transfer fails.
+      } finally {
+        clearTimeout(durationTimeout);
+      }
       return list.length;
     };
     const next = garminPublishChain.then(run, run);
