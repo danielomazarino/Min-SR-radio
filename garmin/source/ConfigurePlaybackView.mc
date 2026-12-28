@@ -1,7 +1,5 @@
 import Toybox.Communications;
 import Toybox.Lang;
-import Toybox.Graphics;
-import Toybox.System;
 import Toybox.Media;
 import Toybox.WatchUi;
 
@@ -51,10 +49,16 @@ class ConfigurePlaybackDelegate extends WatchUi.Menu2InputDelegate {
         Menu2InputDelegate.initialize();
     }
 
+    private function playlistItem(label as String, sub as String or Null, refId as String) as WatchUi.MenuItem {
+        var art = MinRadioStore.getArtworkBitmap(refId);
+        if (art != null) {
+            return new WatchUi.MenuItem(label, sub, refId, {:icon => art});
+        }
+        return new WatchUi.MenuItem(label, sub, refId, null);
+    }
+
     private function pushPlaylistMenu() as Void {
-        var rowHeight = (System.getDeviceSettings().screenWidth * 0.30).toNumber();
-        if (rowHeight < 72) { rowHeight = 72; }
-        var menu = new WatchUi.CustomMenu(rowHeight, Graphics.COLOR_BLACK, {});
+        var menu = new WatchUi.Menu2({:title => "Playlist"});
         var refs = MinRadioStore.getQueueRefIds();
         var count = 0;
         for (var i = 0; i < refs.size(); i++) {
@@ -66,16 +70,18 @@ class ConfigurePlaybackDelegate extends WatchUi.Menu2InputDelegate {
                     label = info["programName"];
                 }
                 var sub = info["programName"];
-                menu.addItem(new PlaylistArtworkItem(
+                menu.addItem(playlistItem(
                     label == null ? "Episode" : label.toString(),
-                    sub == null ? "" : sub.toString(), refId, refId));
+                    sub == null ? null : sub.toString(),
+                    refId
+                ));
                 count++;
             }
         }
         if (count == 0) {
-            menu.addItem(new PlaylistArtworkItem("No episodes yet", "Use Sync to add episodes", "noop", null));
+            menu.addItem(new WatchUi.MenuItem("No episodes yet", "Use Sync to add episodes", "noop", null));
         } else {
-            menu.addItem(new PlaylistArtworkItem("Play all", "Every downloaded episode", "all", null));
+            menu.addItem(new WatchUi.MenuItem("Play all", "Every downloaded episode", "all", null));
         }
         WatchUi.pushView(menu, new ConfigurePlaylistDelegate(), WatchUi.SLIDE_IMMEDIATE);
     }
@@ -109,68 +115,6 @@ class ConfigurePlaybackDelegate extends WatchUi.Menu2InputDelegate {
         } else {
             Media.startPlayback(null);
         }
-    }
-}
-
-// Read the stored image only while the row is drawn. This avoids holding
-// every bitmap in memory and never makes network requests while scrolling.
-class PlaylistArtworkItem extends WatchUi.CustomMenuItem {
-    private var mEpisodeLabel as String;
-    private var mEpisodeSub as String;
-    private var mEpisodeRef as String or Null;
-
-    function initialize(label as String, sub as String, id as String, refId as String or Null) {
-        CustomMenuItem.initialize(id, {});
-        mEpisodeLabel = label;
-        mEpisodeSub = sub;
-        mEpisodeRef = refId;
-    }
-
-    private function fit(dc as Graphics.Dc, text as String, font as Graphics.FontType, width as Number) as String {
-        var out = text;
-        while (out.length() > 0 && dc.getTextWidthInPixels(out, font) > width) {
-            out = out.substring(0, out.length() - 1);
-        }
-        return out;
-    }
-
-    function draw(dc as Graphics.Dc) as Void {
-        dc.setColor(isFocused() ? Graphics.COLOR_DK_GRAY : Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
-        dc.clear();
-        var side = dc.getHeight() - 16;
-        if (side > 65) { side = 65; }
-        var x = dc.getWidth() / 9;
-        var y = (dc.getHeight() - side) / 2;
-        // A stored image may be unavailable, corrupt, or fail to allocate
-        // graphics memory. Never let a cover failure bring down the menu.
-        var drawn = false;
-        try {
-            var art = mEpisodeRef == null ? null : MinRadioStore.getArtworkBitmap(mEpisodeRef);
-            if (art != null && art.getWidth() > 0 && art.getHeight() > 0) {
-                var transform = new Graphics.AffineTransform();
-                transform.scale(side.toFloat() / art.getWidth(), side.toFloat() / art.getHeight());
-                dc.drawBitmap2(x, y, art, {:transform => transform});
-                drawn = true;
-            }
-        } catch (e) {
-            drawn = false;
-        }
-        if (!drawn) {
-            // Draw the placeholder with primitives. It needs no bitmap load,
-            // scaling buffer or additional request.
-            dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-            dc.fillRectangle(x, y, side, side);
-            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-            dc.fillRectangle(x + side / 3, y + side / 3, side / 10 + 1, side / 3);
-            dc.fillRectangle(x + side / 2, y + side / 4, side / 10 + 1, side / 2);
-        }
-        var textX = x + side + 8;
-        var available = dc.getWidth() - textX - x;
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(textX, dc.getHeight() / 4, Graphics.FONT_SMALL,
-            fit(dc, mEpisodeLabel, Graphics.FONT_SMALL, available), Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
-        dc.drawText(textX, dc.getHeight() * 3 / 4, Graphics.FONT_XTINY,
-            fit(dc, mEpisodeSub, Graphics.FONT_XTINY, available), Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 }
 
