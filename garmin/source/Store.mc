@@ -113,11 +113,11 @@ module MinRadioStore {
 
     // Stored artwork as a drawable/player bitmap, or null if none is saved.
     function getArtworkBitmap(refId as Object) as Graphics.BitmapType or Null {
-        var art = getArtwork(refId);
-        if (art == null) {
-            return null;
-        }
         try {
+            var art = getArtwork(refId);
+            if (art == null) {
+                return null;
+            }
             return art as Graphics.BitmapType;
         } catch (e) {
             return null;
