@@ -40,7 +40,7 @@ test('WS234: the watch app is an audio content provider for the Forerunner 965',
   // WS239: the package covers the modern audio-provider models (API 5.0–6.0),
   // checks from the same family as fr965 to the latest API-level devices, and
   // keeps the API 4.2.4 minimum required by the skip-interval controls.
-  assert.match(MANIFEST, /version="1\.12\.3"/);
+  assert.match(MANIFEST, /version="1\.13\.0"/);
   assert.match(MANIFEST, /minApiLevel="4\.2\.4"/);
   assert.equal((MANIFEST.match(/<iq:product id=/g) || []).length, 61,
     'all compatible modern audio-provider product IDs are listed');
@@ -191,7 +191,7 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
 test('WS236+237: Garmin menu refreshes counts, groups items, and attaches artwork', () => {
   const manifest = read('garmin/manifest.xml');
   assert.match(manifest, /id="a6d6bf8208aa455685727ca835136fc8"/);
-  assert.match(manifest, /version="1\.12\.3"/);
+  assert.match(manifest, /version="1\.13\.0"/);
 
   const menuClass = /class PlaybackMenu extends WatchUi\.Menu2[\s\S]*?class ConfigurePlaybackDelegate/.exec(PLAYBACK)?.[0] || '';
   assert.match(menuClass, /function onShow\(\) as Void \{[\s\S]*?deleteItem\(0\)[\s\S]*?fill\(\);[\s\S]*?Menu2\.onShow\(\);/);
@@ -208,7 +208,7 @@ test('WS236+237: Garmin menu refreshes counts, groups items, and attaches artwor
   assert.match(PLAYBACK, /class PlaylistArtworkItem extends WatchUi\.CustomMenuItem/);
   assert.match(PLAYBACK, /MinRadioStore\.getArtworkBitmap\(mEpisodeRef\)/);
   assert.match(PLAYBACK, /if \(!drawn\) \{[\s\S]*?dc\.fillRectangle\(/);
-  assert.match(PLAYBACK, /new WatchUi\.MenuItem\("About", "Version 1\.12\.3", "about", null\)/);
+  assert.match(PLAYBACK, /new WatchUi\.MenuItem\("About", "Version 1\.13\.0", "about", null\)/);
   assert.match(PLAYBACK, /key\.equals\("about"\)/);
   assert.match(PLAYBACK, /class ConfigurePlaylistDelegate extends WatchUi\.Menu2InputDelegate/);
   const settingsMenu = /private function pushSettingsMenu\(\)[\s\S]*?WatchUi\.pushView\(menu, new ConfigureSettingsDelegate\(skipItem, completedItem\)/.exec(PLAYBACK)?.[0] || '';
@@ -385,13 +385,13 @@ test('private beta covers the FR965 and only declared device profiles', () => {
   for (const id of devices) assert.ok(MANIFEST.includes(`<iq:product id="${id}"`));
 });
 
-test('1.12.3: About version matches the packaged manifest', () => {
+test('1.13.0: About version matches the packaged manifest', () => {
   const version = MANIFEST.match(/version="(\d+\.\d+\.\d+)"/)?.[1];
   assert.ok(version);
   assert.ok(PLAYBACK.includes('"Version ' + version + '"'));
 });
 
-test('1.12.3: playback handoff uses the resolved audio reference and tolerates missing bookmarks', () => {
+test('1.13.0: playback handoff uses the resolved audio reference and tolerates missing bookmarks', () => {
   const body = ITERATOR.split('private function contentAt(')[1]
     .split('as Media.Content or Null {')[1].split('\n    }')[0]
     .replace('mPlaylist.size()', 'mPlaylist.length');

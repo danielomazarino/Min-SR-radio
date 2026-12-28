@@ -42,7 +42,7 @@ class PlaybackMenu extends WatchUi.Menu2 {
         add(new WatchUi.MenuItem("Playlist", countLabel, "playlist", null));
         add(new WatchUi.MenuItem("Settings", "Skip interval", "settings", null));
         add(new WatchUi.MenuItem("Sync", "Get playlist from phone", "sync", null));
-        add(new WatchUi.MenuItem("About", "Version 1.12.3", "about", null));
+        add(new WatchUi.MenuItem("About", "Version 1.13.0", "about", null));
         setFocus(0);
     }
 }
@@ -105,7 +105,7 @@ class ConfigurePlaybackDelegate extends WatchUi.Menu2InputDelegate {
             Communications.startSync();
         } else if (key.equals("about")) {
             var menu = new WatchUi.Menu2({:title => "About"});
-            menu.addItem(new WatchUi.MenuItem("Min Radio watch", "Version 1.12.3", "about-info", null));
+            menu.addItem(new WatchUi.MenuItem("Min Radio watch", "Version 1.13.0", "about-info", null));
             WatchUi.pushView(menu, new AboutDelegate(), WatchUi.SLIDE_IMMEDIATE);
         }
     }
