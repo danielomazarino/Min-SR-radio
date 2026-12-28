@@ -85,7 +85,14 @@ class SyncDelegate extends Communications.SyncDelegate {
             Communications.notifySyncComplete(null);
             return;
         }
-        fetchDurations();
+        // The metadata line belongs to the immediately following v3 line.
+        // Old watches continue to read only the final v3 line.
+        var lines = splitBy(data as String, "\n");
+        if (lines.size() >= 2) {
+            parseDurations(lines[lines.size() - 2].toString());
+        }
+        if (mDurationsValid) { fetchNext(); }
+        else { fetchDurations(); }
     }
 
     private function fetchDurations() as Void {
@@ -98,22 +105,31 @@ class SyncDelegate extends Communications.SyncDelegate {
         }
     }
 
+    private function parseDurations(line as String) as Void {
+        var tokens = splitBy(line, "\t");
+        // Metadata is valid only for the exact ordered playlist following it.
+        if (tokens.size() != 1 + mQueue.size() * 2
+                || !tokens[0].toString().equals("v1")) { return; }
+        var parsed = {} as Dictionary;
+        for (var i = 0; i < mQueue.size(); i++) {
+            var entry = mQueue[i] as Dictionary;
+            var key = tokens[1 + i * 2].toString();
+            if (!key.equals(entry["key"].toString())) { return; }
+            try {
+                var seconds = tokens[2 + i * 2].toString().toNumber();
+                if (seconds == null || seconds < 0) { return; }
+                if (seconds > 0) { parsed[key] = seconds; }
+            } catch (e) { return; }
+        }
+        mDurations = parsed;
+        mDurationsValid = true;
+    }
+
     function onDurations(responseCode as Number, data as Communications.ContentType or Null) as Void {
         if (!mRunning) { return; }
         if (responseCode == 200 && data instanceof String) {
             var line = lastLine(data as String);
-            if (line != null) {
-                var tokens = splitBy(line, "\t");
-                if (tokens.size() > 0 && tokens[0].toString().equals("v1")) {
-                    mDurationsValid = true;
-                    for (var i = 1; i + 1 < tokens.size(); i += 2) {
-                        try {
-                            var seconds = tokens[i + 1].toString().toNumber();
-                            if (seconds > 0) { mDurations[tokens[i].toString()] = seconds; }
-                        } catch (e) {}
-                    }
-                }
-            }
+            if (line != null) { parseDurations(line); }
         }
         fetchNext();
     }

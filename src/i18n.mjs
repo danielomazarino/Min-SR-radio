@@ -404,6 +404,7 @@ Object.assign(COPY_EN, {
   'Borttaget från Garmin-kön': 'Removed from Garmin queue',
   'Kön är för stor för att skickas. Ta bort ett avsnitt först.': 'The queue is too large to send. Remove an episode first.',
   'Kön skickad till klockan – starta synken på klockan.': 'Queue sent to the watch – start the sync on the watch.',
+  'Kön skickades. Några speltider saknas – synka och försök igen senare.': 'Queue sent. Some durations are unavailable – sync and try again later.',
   'Kunde inte skicka kön. Försök igen.': 'Could not send the queue. Try again.',
   'Kunde inte synka kön till klockan. Försök igen.': 'Could not sync the queue to the watch. Try again.',
   'Ett nyhetskort visar rubriken och inledningen; hela texten öppnar du hos Sveriges Radio.': 'A news card shows the heading and the lead; the full text opens at Sveriges Radio.',

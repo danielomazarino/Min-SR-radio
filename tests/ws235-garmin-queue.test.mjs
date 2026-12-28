@@ -75,7 +75,9 @@ function makeWorld({ fetchImpl } = {}) {
     const GARMIN_RELAY_TOPIC = ${JSON.stringify(APP_CONST.GARMIN_RELAY_TOPIC)};
     const safeStr = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
     const garminButtonPaints = new Set();
+    const garminDurationMisses = new Map();
     let garminPublishChain = Promise.resolve();
+    let garminDurationWarning = false;
     ${grab('notifyGarminButtons')}
     ${grab('garminQueueKey')}
     ${grab('normalizeGarminQueueItem')}
@@ -87,6 +89,7 @@ function makeWorld({ fetchImpl } = {}) {
     ${grab('garminRelayField')}
     ${grab('garminAudioEncoding')}
     ${grab('buildGarminRelayPayload')}
+    ${grab('resolveGarminDurations')}
     ${grab('publishGarminQueue')}
     return {
       notifyGarminButtons, garminQueueKey, normalizeGarminQueueItem,
@@ -188,21 +191,21 @@ test('WS235: publishing sends the current snapshot and never clears the playlist
   w.addGarminQueueItem(IT_EPISODE);
   await w.publishGarminQueue();
   assert.equal(w.requests.length, 2);
-  assert.equal(w.requests[1].url, 'https://ntfy.envs.net/minradio-garmin-dde01e03342e3d03564d-durations');
-  assert.equal(w.requests[1].opts.body, 'v1\tsr:12345\t1800\titunes:98765\t2400');
-  assert.equal(w.requests[0].url, `https://ntfy.envs.net/minradio-garmin-dde01e03342e3d03564d`);
-  assert.equal(w.requests[0].opts.method, 'POST');
-  assert.equal(w.requests[0].opts.headers['Content-Type'], 'text/plain');
-  assert.match(w.requests[0].opts.body, /^v3\tsr\t12345\tPalmemordet\tP3 Dokumentär\t/);
-  assert.match(w.requests[0].opts.body, /\tit\t98765\tAmbulansen\tP1 Dokumentär\t/);
-  assert.match(w.requests[0].opts.body, /cover\.jpg\tmp3/);
+  assert.equal(w.requests[0].url, 'https://ntfy.envs.net/minradio-garmin-dde01e03342e3d03564d');
+  assert.equal(w.requests[1].url, w.requests[0].url);
+  assert.equal(w.requests[0].opts.body, 'v1\tsr:12345\t1800\titunes:98765\t2400');
+  assert.equal(w.requests[1].opts.method, 'POST');
+  assert.equal(w.requests[1].opts.headers['Content-Type'], 'text/plain');
+  assert.match(w.requests[1].opts.body, /^v3\tsr\t12345\tPalmemordet\tP3 Dokumentär\t/);
+  assert.match(w.requests[1].opts.body, /\tit\t98765\tAmbulansen\tP1 Dokumentär\t/);
+  assert.match(w.requests[1].opts.body, /cover\.jpg\tmp3/);
   // The local playlist remains the source of truth; only a deletion removes it.
   assert.equal(w.loadGarminQueue().length, 2);
 
   w.removeGarminQueueItem('sr', 12345);
   w.removeGarminQueueItem('itunes', 98765);
   await w.publishGarminQueue();
-  assert.equal(w.requests[2].opts.body, 'v3', 'an emptied playlist publishes an empty snapshot');
+  assert.equal(w.requests[3].opts.body, 'v3', 'an emptied playlist publishes an empty snapshot');
   assert.equal(w.loadGarminQueue().length, 0);
 
   const failing = makeWorld({ fetchImpl: async () => ({ ok: false, status: 500 }) });
@@ -283,16 +286,118 @@ test('WS235+239: the episode watch header and queue styles exist', () => {
   assert.match(STYLES, /\.garmin-queue-title \{/);
 });
 
-test('optional duration metadata preserves v3 compatibility and queue publishing when unavailable', async () => {
+test('optional metadata failure still publishes the compatible v3 queue', async () => {
   const calls = [];
-  const w = makeWorld({ fetchImpl: async (url, opts) => {
+  const w = makeWorld({ fetchImpl: async (url, opts = {}) => {
     calls.push({url, opts});
-    if (url.endsWith('-durations')) throw new Error('offline');
+    if (opts.body?.startsWith('v1')) throw new Error('offline');
     return {ok:true, status:200};
+  }});
+  w.addGarminQueueItem(SR_EPISODE);
+  assert.equal(await w.publishGarminQueue(), 1);
+  assert.match(calls[0].opts.body, /^v1\t/);
+  assert.match(calls[1].opts.body, /^v3\t/);
+  assert.equal(w.loadGarminQueue().length, 1);
+});
+
+test('missing durations are recovered without changing the existing queue', async () => {
+  const calls = [];
+  const w = makeWorld({ fetchImpl: async (url, opts = {}) => {
+    calls.push({url, opts});
+    if (url.startsWith('https://api.sr.se/')) {
+      return {ok:true, json:async () => ({episode:{id:12345, listenpodfile:{duration:1800}}})};
+    }
+    return {ok:true,status:200};
   }});
   w.addGarminQueueItem({...SR_EPISODE, duration: null});
   assert.equal(await w.publishGarminQueue(), 1);
-  assert.match(calls[0].opts.body, /^v3\t/);
-  assert.equal(calls[1].opts.body, 'v1');
-  assert.equal(w.loadGarminQueue().length, 1);
+  const posts = calls.filter(c => c.opts.method === 'POST');
+  assert.equal(posts[0].opts.body, 'v1\tsr:12345\t1800');
+  assert.match(posts[1].opts.body, /^v3\t/);
+  assert.equal(w.loadGarminQueue()[0].duration, 1800);
+});
+
+test('legacy watches see the v3 playlist after the metadata message on the existing topic', async () => {
+  const w = makeWorld();
+  w.addGarminQueueItem(SR_EPISODE);
+  await w.publishGarminQueue();
+  const raw = w.requests.map((req) => req.opts.body.replaceAll('\n', ' ')).join('\n') + '\n';
+  const lines = raw.split('\n').filter(Boolean);
+  assert.equal(lines.at(-2), 'v1\tsr:12345\t1800');
+  assert.match(lines.at(-1), /^v3\tsr\t12345\t/);
+  assert.equal(lines.at(-1), w.buildGarminRelayPayload(w.loadGarminQueue()));
+});
+
+test('duration lookup never restores a phone episode removed during the lookup', async () => {
+  let started;
+  let finish;
+  const posts = [];
+  const waiting = new Promise(resolve => { finish = resolve; });
+  const began = new Promise(resolve => { started = resolve; });
+  const w = makeWorld({ fetchImpl: async (url, opts = {}) => {
+    if (url.startsWith('https://api.sr.se/')) {
+      started();
+      await waiting;
+      return {ok:true, json:async () => ({episode:{id:12345, listenpodfile:{duration:1800}}})};
+    }
+    if (opts.method === 'POST') posts.push(opts.body);
+    return {ok:true,status:200};
+  }});
+  w.addGarminQueueItem({...SR_EPISODE, duration:null});
+  const publishing = w.publishGarminQueue();
+  await began;
+  w.removeGarminQueueItem('sr', 12345);
+  finish();
+  await publishing;
+  assert.equal(w.loadGarminQueue().length, 0);
+  assert.deepEqual(posts, ['v1', 'v3'], 'publish the current empty queue, not the stale snapshot');
+});
+
+test('wrong or unavailable duration metadata never invents a progress percentage', async () => {
+  const calls = [];
+  const w = makeWorld({ fetchImpl: async (url, opts = {}) => {
+    calls.push({url, opts});
+    if (url.startsWith('https://api.sr.se/')) {
+      return {ok:true, json:async () => ({episode:{id:999, listenpodfile:{duration:1800}}})};
+    }
+    return {ok:true,status:200};
+  }});
+  w.addGarminQueueItem({...SR_EPISODE, duration:null});
+  await w.publishGarminQueue();
+  const posts = calls.filter(c => c.opts.method === 'POST');
+  assert.equal(posts[0].opts.body, 'v1\tsr:12345\t0');
+  assert.match(posts[1].opts.body, /^v3\t/);
+  assert.equal(w.loadGarminQueue()[0].duration, null);
+});
+
+test('missing iTunes duration is recovered only for the matching episode', async () => {
+  const calls = [];
+  const w = makeWorld({ fetchImpl: async (url, opts = {}) => {
+    calls.push({url, opts});
+    if (url.startsWith('https://itunes.apple.com/')) {
+      return {ok:true, json:async () => ({results:[
+        {trackId: 111, trackTimeMillis: 1000},
+        {trackId: 98765, trackTimeMillis: 2400000},
+      ]})};
+    }
+    return {ok:true,status:200};
+  }});
+  w.addGarminQueueItem({...IT_EPISODE, duration:null});
+  await w.publishGarminQueue();
+  const posts = calls.filter(c => c.opts.method === 'POST');
+  assert.equal(posts[0].opts.body, 'v1\titunes:98765\t2400');
+  assert.equal(w.loadGarminQueue()[0].duration, 2400);
+});
+
+test('missing duration lookups are bounded and retry later instead of on every publish', async () => {
+  let lookups = 0;
+  const w = makeWorld({ fetchImpl: async (url, opts = {}) => {
+    if (url.startsWith('https://api.sr.se/')) { lookups++; return {ok:false,status:404}; }
+    return {ok:true,status:200};
+  }});
+  w.addGarminQueueItem({...SR_EPISODE, duration:null});
+  await w.publishGarminQueue();
+  await w.publishGarminQueue();
+  assert.equal(lookups, 1);
+  assert.equal(w.loadGarminQueue()[0].duration, null);
 });

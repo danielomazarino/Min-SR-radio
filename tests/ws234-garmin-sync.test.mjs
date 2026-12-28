@@ -40,7 +40,7 @@ test('WS234: the watch app is an audio content provider for the Forerunner 965',
   // WS239: the package covers the modern audio-provider models (API 5.0–6.0),
   // checks from the same family as fr965 to the latest API-level devices, and
   // keeps the API 4.2.4 minimum required by the skip-interval controls.
-  assert.match(MANIFEST, /version="1\.13\.1"/);
+  assert.match(MANIFEST, /version="1\.13\.2"/);
   assert.match(MANIFEST, /minApiLevel="4\.2\.4"/);
   assert.equal((MANIFEST.match(/<iq:product id=/g) || []).length, 61,
     'all compatible modern audio-provider product IDs are listed');
@@ -191,7 +191,7 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
 test('WS236+237: Garmin menu refreshes counts, groups items, and attaches artwork', () => {
   const manifest = read('garmin/manifest.xml');
   assert.match(manifest, /id="a6d6bf8208aa455685727ca835136fc8"/);
-  assert.match(manifest, /version="1\.13\.1"/);
+  assert.match(manifest, /version="1\.13\.2"/);
 
   const menuClass = /class PlaybackMenu extends WatchUi\.Menu2[\s\S]*?class ConfigurePlaybackDelegate/.exec(PLAYBACK)?.[0] || '';
   assert.match(menuClass, /function onShow\(\) as Void \{[\s\S]*?deleteItem\(0\)[\s\S]*?fill\(\);[\s\S]*?Menu2\.onShow\(\);/);
@@ -208,7 +208,7 @@ test('WS236+237: Garmin menu refreshes counts, groups items, and attaches artwor
   assert.match(PLAYBACK, /class PlaylistArtworkItem extends WatchUi\.CustomMenuItem/);
   assert.match(PLAYBACK, /MinRadioStore\.getArtworkBitmap\(mEpisodeRef\)/);
   assert.match(PLAYBACK, /if \(!drawn\) \{[\s\S]*?dc\.fillRectangle\(/);
-  assert.match(PLAYBACK, /new WatchUi\.MenuItem\("About", "Version 1\.13\.1", "about", null\)/);
+  assert.match(PLAYBACK, /new WatchUi\.MenuItem\("About", "Version 1\.13\.2", "about", null\)/);
   assert.match(PLAYBACK, /key\.equals\("about"\)/);
   assert.match(PLAYBACK, /class ConfigurePlaylistDelegate extends WatchUi\.Menu2InputDelegate/);
   const settingsMenu = /private function pushSettingsMenu\(\)[\s\S]*?WatchUi\.pushView\(menu, new ConfigureSettingsDelegate\(skipItem, completedItem\)/.exec(PLAYBACK)?.[0] || '';
@@ -385,13 +385,13 @@ test('private beta covers the FR965 and only declared device profiles', () => {
   for (const id of devices) assert.ok(MANIFEST.includes(`<iq:product id="${id}"`));
 });
 
-test('1.13.1: About version matches the packaged manifest', () => {
+test('1.13.2: About version matches the packaged manifest', () => {
   const version = MANIFEST.match(/version="(\d+\.\d+\.\d+)"/)?.[1];
   assert.ok(version);
   assert.ok(PLAYBACK.includes('"Version ' + version + '"'));
 });
 
-test('1.13.1: playback handoff uses the resolved audio reference and tolerates missing bookmarks', () => {
+test('1.13.2: playback handoff uses the resolved audio reference and tolerates missing bookmarks', () => {
   const body = ITERATOR.split('private function contentAt(')[1]
     .split('as Media.Content or Null {')[1].split('\n    }')[0]
     .replace('mPlaylist.size()', 'mPlaylist.length');
@@ -457,29 +457,31 @@ test('completed events are recorded independently from the playback bookmark', (
   assert.equal(store.completed.has('a'), false);
 });
 
-test('duration sync parses episode-specific metadata and still advances on network failure', () => {
-  const body = SYNC.split('function onDurations(')[1].split('as Void {')[1]
-    .split('\n    }')[0].replace('data as String', 'data')
-    .replace('data instanceof String', "typeof data === 'string'")
-    .replace('tokens[0].toString().equals("v1")', "tokens[0].toString() === 'v1'")
+test('duration metadata applies only to the exact ordered playlist and ignores stale snapshots', () => {
+  const body = SYNC.split('private function parseDurations(')[1].split('as Void {')[1]
+    .split('\n    }')[0]
     .replaceAll('.size()', '.length')
-    .replace('tokens[i + 1].toString().toNumber()', 'Number(tokens[i + 1])');
-  const make = new Function('responseCode', 'data', 'initial', `
-    let mRunning=true, mDurationsValid=false, mDurations={...initial}, advanced=0;
-    const lastLine = text => text.split('\\n').filter(Boolean).at(-1) || null;
+    .replace('!tokens[0].toString().equals("v1")', "tokens[0].toString() !== 'v1'")
+    .replace('{} as Dictionary', '{}')
+    .replace('mQueue[i] as Dictionary', 'mQueue[i]')
+    .replace('!key.equals(entry["key"].toString())', "key !== entry['key'].toString()")
+    .replace('tokens[2 + i * 2].toString().toNumber()', "Number(tokens[2 + i * 2])");
+  const make = new Function('line', 'mQueue', `
+    let mDurationsValid=false, mDurations={};
     const splitBy = (text, sep) => text.split(sep).filter(Boolean);
-    const fetchNext = () => advanced++;
-    ${body}
-    return { mDurationsValid, mDurations, advanced };
+    function run() { ${body} }
+    run();
+    return {mDurationsValid, mDurations};
   `);
-  const result = make(200, 'v1\tsr:12\t1800\titunes:34\t2400', {});
-  assert.equal(result.mDurationsValid, true);
-  assert.deepEqual(result.mDurations, {'sr:12':1800,'itunes:34':2400});
-  assert.equal(result.advanced, 1);
-  const failed = make(500, null, {'sr:12': 1800});
-  assert.equal(failed.mDurationsValid, false);
-  assert.equal(failed.mDurations['sr:12'], 1800);
-  assert.equal(failed.advanced, 1);
+  const queue = [{key:'sr:12'}, {key:'itunes:34'}];
+  assert.deepEqual(make('v1\tsr:12\t1800\titunes:34\t2400', queue),
+    {mDurationsValid:true, mDurations:{'sr:12':1800,'itunes:34':2400}});
+  assert.equal(make('v1\tsr:12\t1800\titunes:35\t2400', queue).mDurationsValid, false);
+  assert.equal(make('v1\tsr:12\t1800', queue).mDurationsValid, false);
+  assert.deepEqual(make('v1\tsr:12\t0\titunes:34\t2400', queue).mDurations,
+    {'itunes:34':2400});
+  assert.match(SYNC, /parseDurations\(lines\[lines\.size\(\) - 2\]/);
+  assert.match(SYNC, /if \(mDurationsValid\) \{ fetchNext\(\); \}/);
 });
 
 test('the watch-only completed setting filters visible episodes and keeps cached audio', () => {
@@ -512,7 +514,7 @@ test('playlist progress bars show known partial and completed states without gue
   };
   assert.deepEqual(bars(false, 100, 25), [100, 25]);
   assert.deepEqual(bars(true, 0, 0), [100, 100]);
-  assert.deepEqual(bars(false, 0, 25), ['Started']);
+  assert.deepEqual(bars(false, 0, 25), [100]);
   assert.deepEqual(bars(false, 100, 150), [100, 100]);
 });
 
@@ -529,7 +531,7 @@ test('a zero-position stop or track change does not erase the last paused bookma
 });
 
 test('playlist progress indicator stays inside the item and is visible', () => {
-  assert.match(PLAYBACK, /var barY = dc\.getHeight\(\) - 12/);
+  assert.match(PLAYBACK, /var barY = dc\.getHeight\(\) - 13/);
   assert.match(PLAYBACK, /dc\.fillRectangle\(textX, barY, available, 6\)/);
   assert.match(PLAYBACK, /dc\.fillRectangle\(textX, barY, filled, 6\)/);
 });
@@ -553,4 +555,9 @@ test('pause, zero-position next event, peek and next preserve the target episode
   assert.equal(iter.index(), 0);
   assert.equal(iter.adjacent(1, true).position, 530);
   assert.equal(iter.index(), 1);
+});
+
+test('the current watch beta has a distinct provider name from the old installation', () => {
+  const strings = read('garmin/resources/strings/strings.xml');
+  assert.match(strings, /<string id="AppName">Min Radio watch<\/string>/);
 });

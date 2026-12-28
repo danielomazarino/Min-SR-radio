@@ -5,7 +5,7 @@ PlayRun watch app: it appears in the watch's **Media Player as a music source**
 and mirrors the **episode playlist** built in the Min Radio app. No Min Radio
 account and no Min Radio server are involved.
 
-**Version 1.13.1** starts a separate beta with app ID
+**Version 1.13.2** starts a separate beta with app ID
 `a6d6bf8208aa455685727ca835136fc8`. The beta export uses SDK 9.3.1 and the
 37 profiles in beta-devices.txt, including Forerunner 965. The full source
 manifest retains all 61 targets. The old 1.9 and 1.10 packages belong to
@@ -40,10 +40,15 @@ a different app and signing key.
    string lives in `app.js` (`GARMIN_RELAY_TOPIC`) and `source/Constants.mc`
    (`QUEUE_TOPIC`).
 
-   New phone builds additionally publish episode durations to a separate
-   `-durations` topic. The existing v3 playlist stays unchanged for older
-   watch versions. The watch uses these optional durations for progress bars
-   and keeps saved durations if the extra request fails.
+   New phone builds publish duration metadata as a separate message on the
+   existing topic immediately before the v3 playlist. Older watches continue
+   to read the last v3 message. The watch accepts durations only when the
+   metadata keys match the following playlist and keeps saved durations if
+   metadata is missing. Where durations are absent, the phone attempts a
+   bounded lookup from the episode provider before publishing.
+
+   The current watch provider is named **Min Radio watch**, to distinguish
+   it from older installations named **Min Radio**.
 
    The watch Settings menu offers **Hide completed**. It hides finished
    episodes on the watch while retaining their downloaded audio and leaving
@@ -172,11 +177,11 @@ Use the same beta listing, application ID and signing key for later updates.
 - **Device testing:** build **1.8.0** was synced and played on a physical
   Forerunner 965, with playback and artwork confirmed by the owner. Version
   **1.9.0** adds the newer UI/metadata fixes and the wider modern-model package.
-  Version **1.13.1** still needs physical watch testing.
+  Version **1.13.2** still needs physical watch testing.
 
 ## Forerunner 965 test
 
-1. Install the new 1.13.1 beta through Connect IQ and sync the watch.
+1. Install the new 1.13.2 beta through Connect IQ and sync the watch.
 2. Pause a few minutes into episode A, resume, skip back and pause again.
    Reopen A and compare its position with the last pause.
 3. Switch to B, then back to A. Check both bookmarks. Restart at zero,
