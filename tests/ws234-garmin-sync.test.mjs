@@ -518,6 +518,37 @@ test('playlist progress bars show known partial and completed states without gue
   assert.deepEqual(bars(false, 100, 150), [100, 100]);
 });
 
+test('playback callbacks feed the playlist bar for the reported seven-minute episode', () => {
+  const { emit, positions, store } = watchEvents([]);
+  const piece = PLAYBACK.split('if (mEpisodeRef != null && available > 0) {')[1]
+    .split('\n        }\n    }')[0]
+    .replaceAll('position.toFloat()', 'position')
+    .replaceAll('duration.toFloat()', 'duration')
+    .replace('(available * fraction).toNumber()', 'Math.floor(available * fraction)');
+  const draw = new Function('MinRadioStore', 'dc', 'Graphics',
+    'let mEpisodeRef="a", available=100, textX=0; ' + piece);
+  const widths = () => {
+    const rects = [];
+    const watchStore = { isCompleted: ref => store.completed.has(ref),
+      getDuration: () => 415, getPlaybackPosition: ref => positions.get(ref) || 0 };
+    const dc = {getHeight: () => 100, setColor: () => {},
+      fillRectangle: (x, y, w) => rects.push(w)};
+    draw(watchStore, dc, {COLOR_DK_GRAY: 0, COLOR_TRANSPARENT: 0});
+    return rects;
+  };
+  emit('START', 0);
+  emit('PLAYBACK_NOTIFY', 83);
+  assert.deepEqual(widths(), [100, 20], '83 seconds of 415 shows 20%');
+  emit('PAUSE', 83);
+  assert.deepEqual(widths(), [100, 20], 'opening the list after pause preserves progress');
+  emit('RESUME', 83);
+  emit('PLAYBACK_NOTIFY', 413);
+  assert.deepEqual(widths(), [100, 99], 'near-end position shows near-full progress');
+  emit('COMPLETE', 415);
+  assert.deepEqual(widths(), [100, 100], 'completion shows full progress');
+  assert.equal(store.completed.has('a'), true);
+});
+
 test('a zero-position stop or track change does not erase the last paused bookmark', () => {
   const { emit, positions } = watchEvents([['a', 200]]);
   emit('START', 0);

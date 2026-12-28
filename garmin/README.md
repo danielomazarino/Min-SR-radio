@@ -177,7 +177,11 @@ Use the same beta listing, application ID and signing key for later updates.
 - **Device testing:** build **1.8.0** was synced and played on a physical
   Forerunner 965, with playback and artwork confirmed by the owner. Version
   **1.9.0** adds the newer UI/metadata fixes and the wider modern-model package.
-  Version **1.13.2** still needs physical watch testing.
+  The owner installed **1.13.2** on a Forerunner 965 and reported that playlist
+  progress works after sending episodes from the updated phone app. An initially
+  full bar was reported while audio was playing; a subsequent test after
+  pausing worked. The cause of the initial full bar was not established, so
+  playback and progress while the menu is open still merit device testing.
 
 ## Forerunner 965 test
 
