@@ -40,7 +40,7 @@ test('WS234: the watch app is an audio content provider for the Forerunner 965',
   // WS239: the package covers the modern audio-provider models (API 5.0–6.0),
   // checks from the same family as fr965 to the latest API-level devices, and
   // keeps the API 4.2.4 minimum required by the skip-interval controls.
-  assert.match(MANIFEST, /version="1\.12\.2"/);
+  assert.match(MANIFEST, /version="1\.12\.3"/);
   assert.match(MANIFEST, /minApiLevel="4\.2\.4"/);
   assert.equal((MANIFEST.match(/<iq:product id=/g) || []).length, 61,
     'all compatible modern audio-provider product IDs are listed');
@@ -191,7 +191,7 @@ test('WS234: the watch mirrors deletions and plays the playlist in queue order',
 test('WS236+237: Garmin menu refreshes counts, groups items, and attaches artwork', () => {
   const manifest = read('garmin/manifest.xml');
   assert.match(manifest, /id="a6d6bf8208aa455685727ca835136fc8"/);
-  assert.match(manifest, /version="1\.12\.2"/);
+  assert.match(manifest, /version="1\.12\.3"/);
 
   const menuClass = /class PlaybackMenu extends WatchUi\.Menu2[\s\S]*?class ConfigurePlaybackDelegate/.exec(PLAYBACK)?.[0] || '';
   assert.match(menuClass, /function onShow\(\) as Void \{[\s\S]*?deleteItem\(0\)[\s\S]*?fill\(\);[\s\S]*?Menu2\.onShow\(\);/);
@@ -203,13 +203,13 @@ test('WS236+237: Garmin menu refreshes counts, groups items, and attaches artwor
   assert.match(PLAYBACK, /else if \(key\.equals\("settings"\)\) \{\s*pushSettingsMenu\(\);/);
   assert.match(PLAYBACK, /else if \(key\.equals\("sync"\)\) \{\s*Communications\.startSync\(\);/);
 
-  // Playlist submenu holds episodes with artwork icons + Play all.
-  const playlistMenu = /private function pushPlaylistMenu\(\)[\s\S]*?WatchUi\.pushView\(menu, new ConfigurePlaylistDelegate\(\)/.exec(PLAYBACK)?.[0] || '';
-  assert.match(playlistMenu, /new WatchUi\.Menu2\(\{:title => "Playlist"\}\)/);
-  assert.match(playlistMenu, /new WatchUi\.MenuItem\("Play all", "Every downloaded episode", "all", null\)/);
-  assert.match(playlistMenu, /new WatchUi\.MenuItem\("No episodes yet", "Use Sync to add episodes", "noop", null\)/);
-  assert.match(playlistMenu, /menu\.addItem\(playlistItem\(/);
-  assert.match(PLAYBACK, /private function playlistItem\(label as String, sub as String or Null, refId as String\)[\s\S]*?var art = MinRadioStore\.getArtworkBitmap\(refId\);[\s\S]*?return new WatchUi\.MenuItem\(label, sub, refId, \{:icon => art\}\);/);
+  // The custom playlist draws cached thumbnails and uses a fallback.
+  assert.match(PLAYBACK, /new WatchUi\.CustomMenu\(/);
+  assert.match(PLAYBACK, /class PlaylistArtworkItem extends WatchUi\.CustomMenuItem/);
+  assert.match(PLAYBACK, /MinRadioStore\.getArtworkBitmap\(mEpisodeRef\)/);
+  assert.match(PLAYBACK, /if \(!drawn\) \{[\s\S]*?dc\.fillRectangle\(/);
+  assert.match(PLAYBACK, /new WatchUi\.MenuItem\("About", "Version 1\.12\.3", "about", null\)/);
+  assert.match(PLAYBACK, /key\.equals\("about"\)/);
   assert.match(PLAYBACK, /class ConfigurePlaylistDelegate extends WatchUi\.Menu2InputDelegate/);
   const settingsMenu = /private function pushSettingsMenu\(\)[\s\S]*?WatchUi\.pushView\(menu, new ConfigureSettingsDelegate\(skipItem\)/.exec(PLAYBACK)?.[0] || '';
   assert.match(settingsMenu, /new WatchUi\.Menu2\(\{:title => "Settings"\}\)/);
@@ -308,8 +308,8 @@ test('1.11: bookmarks follow real selections, including adjacent episodes', () =
     const body = ITERATOR.split('function ' + name + '()')[1].split('function ')[0];
     assert.match(body, name.startsWith('peek') ? /contentAt\(i, false\)/ : /contentAt\(mIndex, true\)/);
   }
-  assert.match(ITERATOR, /allowResume \? MinRadioStore\.getPlaybackPosition\(refId\) : 0/);
-  assert.match(ITERATOR, /new Media\.ActiveContent\(ref, md, saved\)/);
+  assert.match(ITERATOR, /if \(allowResume\) \{ saved = MinRadioStore\.getPlaybackPosition\(refId\); \}/);
+  assert.match(ITERATOR, /var ref = content\.getContentRef\(\);[\s\S]*?new Media\.ActiveContent\(ref, md, saved\)/);
   assert.match(ITERATOR, /profile\.requirePlaybackNotification = true/);
 });
 
@@ -382,4 +382,32 @@ test('private beta covers the FR965 and only declared device profiles', () => {
   assert.ok(devices.includes('fr965'));
   assert.equal(new Set(devices).size, devices.length);
   for (const id of devices) assert.ok(MANIFEST.includes(`<iq:product id="${id}"`));
+});
+
+test('1.12.3: About version matches the packaged manifest', () => {
+  const version = MANIFEST.match(/version="(\d+\.\d+\.\d+)"/)?.[1];
+  assert.ok(version);
+  assert.ok(PLAYBACK.includes('"Version ' + version + '"'));
+});
+
+test('1.12.3: playback handoff uses the resolved audio reference and tolerates missing bookmarks', () => {
+  const body = ITERATOR.split('private function contentAt(')[1]
+    .split('as Media.Content or Null {')[1].split('\n    }')[0]
+    .replace('mPlaylist.size()', 'mPlaylist.length');
+  const resolvedRef = { id: 'real-cached-ref' };
+  const cached = { getContentRef: () => resolvedRef, getMetadata: () => ({}) };
+  const media = {
+    ActiveContent: class { constructor(ref, metadata, saved) { Object.assign(this, {ref, saved}); } },
+    ContentMetadata: class {},
+  };
+  const make = new Function('mPlaylist', 'MinRadioStore', 'contentFromCached', 'applyInfo', 'Media',
+    'return function(index, allowResume) {' + body + '}');
+  const makeHandler = store => make(['old-ref'], store, () => cached, () => {}, media);
+  const store = { findDownloadByRefId: () => ({}), getPlaybackPosition: () => 42 };
+  const resumed = makeHandler(store)(0, true);
+  assert.equal(resumed.ref, resolvedRef);
+  assert.equal(resumed.saved, 42);
+  assert.equal(makeHandler(store)(0, false), cached);
+  const brokenStore = { ...store, getPlaybackPosition: () => { throw new Error('storage'); } };
+  assert.equal(makeHandler(brokenStore)(0, true), cached);
 });

@@ -5,7 +5,7 @@
     <iq:application
         id="a6d6bf8208aa455685727ca835136fc8"
         type="audio-content-provider-app"
-        version="1.12.2"
+        version="1.12.3"
         name="@Strings.AppName"
         entry="MinRadioApp"
         launcherIcon="@Drawables.LauncherIcon"

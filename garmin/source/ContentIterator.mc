@@ -161,10 +161,18 @@ class ContentIterator extends Media.ContentIterator {
         applyInfo(content, info);
         // Look up each actual hand-off, including next/previous and repeated
         // get() calls. Peeking must never consume a saved position.
-        var saved = allowResume ? MinRadioStore.getPlaybackPosition(refId) : 0;
+        var saved = 0;
+        try {
+            if (allowResume) { saved = MinRadioStore.getPlaybackPosition(refId); }
+        } catch (e) {
+            // Keep downloaded audio playable even if bookmark storage fails.
+        }
         if (saved > 0) {
             try {
-                var ref = new Media.ContentRef(refId, Media.CONTENT_TYPE_AUDIO);
+                // Metadata fallback may have resolved a different cached ref.
+                // The native player must receive the ref of the actual audio.
+                var ref = content.getContentRef();
+                if (ref == null) { return content; }
                 var md = content.getMetadata();
                 if (md == null) {
                     md = new Media.ContentMetadata();

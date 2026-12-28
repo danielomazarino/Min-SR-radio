@@ -5,7 +5,7 @@ PlayRun watch app: it appears in the watch's **Media Player as a music source**
 and mirrors the **episode playlist** built in the Min Radio app. No Min Radio
 account and no Min Radio server are involved.
 
-**Version 1.12.2** starts a separate beta with app ID
+**Version 1.12.3** starts a separate beta with app ID
 `a6d6bf8208aa455685727ca835136fc8`. The beta export uses SDK 9.3.1 and the
 37 profiles in beta-devices.txt, including Forerunner 965. The full source
 manifest retains all 61 targets. The old 1.9 and 1.10 packages belong to
@@ -162,11 +162,11 @@ Use the same beta listing, application ID and signing key for later updates.
 - **Device testing:** build **1.8.0** was synced and played on a physical
   Forerunner 965, with playback and artwork confirmed by the owner. Version
   **1.9.0** adds the newer UI/metadata fixes and the wider modern-model package.
-  Version **1.12.2** still needs physical watch testing.
+  Version **1.12.3** still needs physical watch testing.
 
 ## Forerunner 965 test
 
-1. Install the new 1.12.2 beta through Connect IQ and sync the watch.
+1. Install the new 1.12.3 beta through Connect IQ and sync the watch.
 2. Pause a few minutes into episode A, resume, skip back and pause again.
    Reopen A and compare its position with the last pause.
 3. Switch to B, then back to A. Check both bookmarks. Restart at zero,
