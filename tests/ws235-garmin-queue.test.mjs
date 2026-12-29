@@ -401,3 +401,31 @@ test('missing duration lookups are bounded and retry later instead of on every p
   assert.equal(lookups, 1);
   assert.equal(w.loadGarminQueue()[0].duration, null);
 });
+
+test('WS243: the Podcastuppdatering rows carry the watch icon, left of the save bookmark', () => {
+  // OWNER, 2026-12-29, with a screenshot of the Podcastuppdatering card:
+  // "add the watch icon again left of the save button to add to playlist".
+  // The row already has save + ⓘ; the watch is the third control and its
+  // POSITION (immediately left of save) is the request.
+  const row = grab('buildFreshnessList');
+  assert.match(row, /buildGarminEpisodeButton\(\{/,
+    'the freshness row must build the watch button');
+  assert.match(row, /episodeId: ep\.id/,
+    'the watch must queue the row\'s newest episode, the same one save and ⓘ describe');
+  assert.match(row, /audioUrl,/,
+    'the queued item must carry the episode audio URL, or the watch has nothing to download');
+  assert.match(row, /const garminBtn = audioUrl \? buildGarminEpisodeButton/,
+    'a row with no audio URL gets no watch button (nothing the watch could download)');
+  const watchAt = row.indexOf('row.appendChild(garminBtn)');
+  const saveAt = row.indexOf('row.appendChild(buildEpisodeBookmarkButton(');
+  assert.notEqual(watchAt, -1, 'the row must append the watch button');
+  assert.ok(saveAt !== -1 && watchAt < saveAt,
+    'the watch icon must sit LEFT of the save bookmark (watch · save · ⓘ)');
+  // The header's 44px watch box would grow the row; the row-scoped rule
+  // sizes it like the bookmark it sits beside and keeps margin-block -5px,
+  // so the row height is unchanged (measured 59.95px before and after).
+  assert.match(STYLES, /\.fresh-row \.garmin-episode-btn \{[^}]*width:\s*32px;[^}]*height:\s*32px;[^}]*margin-block:\s*-5px;/,
+    'the row watch button must keep the row height unchanged');
+  assert.match(STYLES, /\.fresh-row \.garmin-episode-btn\.active \{ color: var\(--accent\); \}/,
+    'a queued episode must show the same active colour as the save bookmark');
+});
