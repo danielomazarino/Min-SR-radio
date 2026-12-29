@@ -1416,7 +1416,8 @@ body {
    (belt + suspenders for iOS Safari's rubber-banding). */
 /* Block viewport bounce before Safari chooses a scroll target. Tie the
    lock to the panel so replacing the player mid-drag releases it too. */
-html:has(.player-expand) { overscroll-behavior-y: none; }
+html:has(.player.visible) { overscroll-behavior-y: none; }
+html:has(body.player-gesture-lock),
 html:has(.player-expand.folding) { overflow-y: hidden; }
 
 body.player-gesture-lock {
@@ -5452,6 +5453,26 @@ body.player-gesture-lock {
 .sheet-header-row.with-watch .garmin-episode-btn:has(+ .epi-bookmark-btn) { margin-right: -1.83px; }
 .sheet-header-row.with-watch .pod-share-app-btn + .pod-share-btn { margin-left: -10.65px; }
 .sheet-header-row.with-watch .epi-bookmark-btn { margin-left: -7.72px; margin-right: 6.95px; }
+/* WS243 (owner, 2026-12-29): the watch icon on the Podcastuppdatering rows,
+   left of the save bookmark. The row's own controls are 32px (bookmark) and
+   24px (ⓘ) with margin-block -5px; the header's 44px watch box and its
+   -13.5px pull would grow the row and collide with the text. Sized like the
+   bookmark it sits beside; the negative margins keep the row height
+   unchanged (MEASURED at 390px: 59.95px before and after, set by the
+   two-line text, not by the controls). The 32px box with an 18px glyph has
+   11.5px of inset each side, so the -13.5px right margin gives the watch
+   and the bookmark the same ~19.5px ink gap the bookmark and ⓘ already
+   have, and leaves the text column 195px so the status line stays on one
+   line (it wrapped at 182px with no negative margin). */
+.fresh-row .garmin-episode-btn {
+  width: 32px;
+  height: 32px;
+  margin-left: 0;
+  margin-right: -13.5px;
+  margin-block: -5px;
+}
+.fresh-row .garmin-episode-btn svg { width: 18px; height: 18px; }
+.fresh-row .garmin-episode-btn.active { color: var(--accent); }
 .garmin-queue-list { display: flex; flex-direction: column; }
 .garmin-queue-row { margin-bottom: 6px; }
 .garmin-queue-text {

@@ -65,7 +65,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '31e6e2e';
+  const APP_BUILD = '3a05e0b';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -15138,6 +15138,25 @@ function seekMeasureRecordText() {
             description: ep.description || null,
             url,
           }) : null;
+        // ---- WS243 (owner, 2026-12-29): THE WATCH ICON BACK ON THIS CARD ----
+        // OWNER, with a screenshot of the Podcastuppdatering card: "add the
+        // watch icon again left of the save button to add to playlist". It
+        // queues the SAME newest episode the save and ⓘ act on, and sits
+        // immediately left of the save bookmark, so the row reads
+        // watch · save · ⓘ. No audio URL means nothing the watch could
+        // download, so no control (same rule as the episode card).
+        const garminBtn = audioUrl ? buildGarminEpisodeButton({
+          provider: isItunes ? 'itunes' : 'sr',
+          episodeId: ep.id,
+          podcastId: r.id ?? null,
+          title: ep.title || r.name,
+          podcastName: r.name,
+          audioUrl,
+          duration,
+          publishDateUtc,
+          artwork,
+        }) : null;
+        if (garminBtn) row.appendChild(garminBtn);
         row.appendChild(buildEpisodeBookmarkButton(isItunes ? 'itunes' : 'sr', ep.id, {
           title: ep.title || r.name,
           podcastName: r.name,
