@@ -831,8 +831,24 @@ test('WS88: a live SONG is never shown with the programme description unlabelled
   // The preview and the card must both apply the label.
   const panel = APP.slice(APP.indexOf('const buildExpandPanel = () => {'),
     APP.indexOf('expandPanelToggle = function'));
-  assert.match(panel, /descriptionIsProgramme && info\.programName\s*\?\s*`\$\{info\.programName\}: \$\{info\.description\}`/,
-    'the preview must prefix the programme name when the text is programme-level');
+  // ---- RESTATED (AGENTS.md 7b), owner 2026-12-30 --------------------------
+  // WHAT IT USED TO SAY: the preview builds one template string,
+  // `${info.programName}: ${info.description}`, whenever the description is
+  // programme-level.
+  // WHY IT CHANGED: the owner asked for the show name to be bold in the
+  // extended player ("in the extended player add bold to the show ... keep
+  // the font size"), so the label is now its own <strong> node and the colon
+  // + description follow as a text node. The requirement -- the preview is
+  // LABELLED with the programme name when the text is programme-level -- is
+  // unchanged, and is asserted at least as strongly: the same flag gates it,
+  // the label is the programme name, and the colon + description still follow
+  // it in that order.
+  assert.match(panel, /const labelled = info\.descriptionIsProgramme && info\.programName;/,
+    'the preview must label programme-level text with the programme name');
+  assert.match(panel, /labelled \? el\('strong', \{ class: 'expand-desc-show', text: info\.programName \}\) : null/,
+    'the show name must be its own bold node in the preview');
+  assert.match(panel, /labelled \? `: \$\{info\.description\}` : info\.description/,
+    'the colon and description must follow the show name');
   const card = grab('openNowPlayingInfoCard');
   assert.match(card, /descriptionIsProgramme && info\.programName/,
     'the card must apply the same labelling as the preview');
