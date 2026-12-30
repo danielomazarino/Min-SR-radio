@@ -59,6 +59,33 @@ test('WS244: the show name is bold at the SAME font size (weight only)', () => {
     'the description — and so the show name inside it — stays 12.5px');
 });
 
+test('WS245: the header show name is bold at the SAME 12px size', () => {
+  // OWNER, 2026-12-30: "Make the header name bold too" — the programme line
+  // beside the AAC pill in the player header (WS244 bolded the show name in
+  // the extended panel's description preview). WEIGHT ONLY: the button rule
+  // must carry font-weight and NO font-size, so the line keeps the 12px and
+  // secondary colour it inherits from `.player-sub`.
+  const btn = /^\.player-sub-btn\s*\{([^}]*)\}/m.exec(CSS);
+  assert.ok(btn, '.player-sub-btn must have a rule');
+  assert.match(btn[1], /font-weight:\s*700/, 'the header show name must be bold');
+  assert.ok(!/font-size/.test(btn[1]),
+    'the header show name must not change size — it inherits .player-sub 12px');
+  // `font: inherit` is a shorthand that resets font-weight to the inherited
+  // 400. If the weight is declared BEFORE it, the header stays normal weight
+  // with the rule present and every source check still green.
+  assert.ok(btn[1].indexOf('font: inherit') !== -1 &&
+    btn[1].indexOf('font: inherit') < btn[1].indexOf('font-weight: 700'),
+    'font-weight must follow font: inherit or the shorthand resets it to 400');
+  const sub = /^\.player-sub\s*\{([^}]*)\}/m.exec(CSS);
+  assert.ok(sub, '.player-sub must keep its rule');
+  assert.match(sub[1], /font-size:\s*12px/, 'the header show name stays 12px');
+  // The mini bar's `.player-sub` is a plain div with no `.player-sub-btn`
+  // class, so it is not matched by the bold rule: only the header is bold.
+  assert.ok(!/class: 'player-sub player-sub-btn'/.test(
+    APP_JS.slice(APP_JS.indexOf('const buildMini = () => {'), APP_JS.indexOf('if (playerMinimized)'))),
+    'the mini bar must not carry the header bold button class');
+});
+
 test('WS244: the bold label stays in the extended player, not the info card', () => {
   // The card gets the plain string; only the extended player's preview is
   // bold, which is what the owner asked for ("in the extended player").
