@@ -65,7 +65,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '3a05e0b';
+  const APP_BUILD = 'a5e645b';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -10776,13 +10776,24 @@ function seekMeasureRecordText() {
         // the text is honestly labelled: "Vaken: Musik, tävlingar och
         // samtal…". For an episode the description IS about the episode, so
         // no prefix.
-        const text = info.descriptionIsProgramme && info.programName
-          ? `${info.programName}: ${info.description}`
-          : info.description;
+        //
+        // WS244 (owner, 2026-12-30): the show name is BOLD in the preview.
+        // OWNER: "in the extended player add bold to the show ... 'Klassisk
+        // morgon' keep the font size. I just want the show name to pop some
+        // for the eye". So the prefix is its own <strong> node and the colon
+        // + description stay a normal-weight text node: the rendered text is
+        // unchanged ("Klassisk morgon : Pernilla …"), the size stays the
+        // description's 12.5px, and only the weight of the show name moves.
+        // The info card keeps the plain string (it is not the extended
+        // player), so only this preview is bold.
+        const labelled = info.descriptionIsProgramme && info.programName;
+        const desc = el('div', { class: 'expand-desc' },
+          labelled ? el('strong', { class: 'expand-desc-show', text: info.programName }) : null,
+          labelled ? `: ${info.description}` : info.description);
         const btn = el('button', {
           class: 'expand-desc-btn', type: 'button',
           'aria-label': info.isNews ? tr('Visa nyheten') : tr('Visa programinformation'),
-        }, el('div', { class: 'expand-desc', text }));
+        }, desc);
         btn.addEventListener('click', () => { openNowPlayingInfoCard(); });
         // The text column of the row renderSongView just built. Falling back
         // to `content` keeps the preview reachable even if the row shape

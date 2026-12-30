@@ -1692,6 +1692,15 @@ body.player-gesture-lock {
   padding: 0;
   margin: 0;
   font: inherit;
+  /* ---- WS245 (owner, 2026-12-30): THE HEADER SHOW NAME IS BOLD ----
+   * OWNER: "Make the header name bold too" — after WS244 bolded the show name
+   * in the extended player's description preview. WEIGHT ONLY, the same rule
+   * as WS244: no font-size here, so the programme line keeps the 12px and
+   * secondary colour it inherits from `.player-sub`. It must follow
+   * `font: inherit` (the shorthand resets weight to the inherited 400).
+   * Scoped to this button class, which only the full player header builds —
+   * the mini bar's `.player-sub` div is untouched. */
+  font-weight: 700;
   color: inherit;
   text-align: left;
   cursor: pointer;
@@ -2809,6 +2818,12 @@ body.player-gesture-lock {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* ---- WS244 (owner, 2026-12-30): the show name is BOLD in the preview ----
+ * OWNER: "in the extended player add bold to the show ... 'Klassisk morgon'
+ * keep the font size. I just want the show name to pop some for the eye".
+ * WEIGHT ONLY: no font-size here, so the show name inherits the description's
+ * 12.5px and its secondary colour — it pops without becoming a heading. */
+.expand-desc-show { font-weight: 700; }
 .expand-meta { font-size: 11.5px; color: var(--text-secondary); margin-top: 4px; font-variant-numeric: tabular-nums; }
 
 /* Now-playing line (playlists/rightnow): ♪ artist – song. Hidden when
