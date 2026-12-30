@@ -40,6 +40,7 @@ import {
   const GARMIN_QUEUE_MAX = 12;
   const GARMIN_RELAY_BASE = 'https://ntfy.envs.net';
   const GARMIN_RELAY_TOPIC = 'minradio-garmin-dde01e03342e3d03564d';
+  const garminDurationMisses = new Map();
   // ---- WS10: build identity, INJECTED at build time ----
   // This placeholder is replaced in dist/app.js by scripts/build-pages.mjs with
   // the short git SHA the build was made from (or a timestamp when git
@@ -64,7 +65,7 @@ import {
   // honest identity: it names the exact code, and `git log <id>` resolves it.
   // package.json's version is the single remaining version source; this app
   // deliberately does not display it, because it is not per-build.
-  const APP_BUILD = '7593260';
+  const APP_BUILD = '7ba2521';
   // WS80 (owner, 2026-10-09): "change under Info from Daniel Omazarino to Danielo
   // Mazarino". Corrected at the single source -- this constant is what the About
   // overlay's `.about-version` line renders (`${APP_BUILD} · Utvecklad av ...`).
@@ -10775,13 +10776,24 @@ function seekMeasureRecordText() {
         // the text is honestly labelled: "Vaken: Musik, tävlingar och
         // samtal…". For an episode the description IS about the episode, so
         // no prefix.
-        const text = info.descriptionIsProgramme && info.programName
-          ? `${info.programName}: ${info.description}`
-          : info.description;
+        //
+        // WS244 (owner, 2026-12-30): the show name is BOLD in the preview.
+        // OWNER: "in the extended player add bold to the show ... 'Klassisk
+        // morgon' keep the font size. I just want the show name to pop some
+        // for the eye". So the prefix is its own <strong> node and the colon
+        // + description stay a normal-weight text node: the rendered text is
+        // unchanged ("Klassisk morgon : Pernilla …"), the size stays the
+        // description's 12.5px, and only the weight of the show name moves.
+        // The info card keeps the plain string (it is not the extended
+        // player), so only this preview is bold.
+        const labelled = info.descriptionIsProgramme && info.programName;
+        const desc = el('div', { class: 'expand-desc' },
+          labelled ? el('strong', { class: 'expand-desc-show', text: info.programName }) : null,
+          labelled ? `: ${info.description}` : info.description);
         const btn = el('button', {
           class: 'expand-desc-btn', type: 'button',
           'aria-label': info.isNews ? tr('Visa nyheten') : tr('Visa programinformation'),
-        }, el('div', { class: 'expand-desc', text }));
+        }, desc);
         btn.addEventListener('click', () => { openNowPlayingInfoCard(); });
         // The text column of the row renderSongView just built. Falling back
         // to `content` keeps the preview reachable even if the row shape
@@ -15137,6 +15149,25 @@ function seekMeasureRecordText() {
             description: ep.description || null,
             url,
           }) : null;
+        // ---- WS243 (owner, 2026-12-29): THE WATCH ICON BACK ON THIS CARD ----
+        // OWNER, with a screenshot of the Podcastuppdatering card: "add the
+        // watch icon again left of the save button to add to playlist". It
+        // queues the SAME newest episode the save and ⓘ act on, and sits
+        // immediately left of the save bookmark, so the row reads
+        // watch · save · ⓘ. No audio URL means nothing the watch could
+        // download, so no control (same rule as the episode card).
+        const garminBtn = audioUrl ? buildGarminEpisodeButton({
+          provider: isItunes ? 'itunes' : 'sr',
+          episodeId: ep.id,
+          podcastId: r.id ?? null,
+          title: ep.title || r.name,
+          podcastName: r.name,
+          audioUrl,
+          duration,
+          publishDateUtc,
+          artwork,
+        }) : null;
+        if (garminBtn) row.appendChild(garminBtn);
         row.appendChild(buildEpisodeBookmarkButton(isItunes ? 'itunes' : 'sr', ep.id, {
           title: ep.title || r.name,
           podcastName: r.name,
@@ -17333,43 +17364,117 @@ function seekMeasureRecordText() {
     return tokens.join('\t');
   }
 
+  // Older saved Garmin queue items may predate duration storage. Look up only
+  // missing durations, with bounded parallelism and a shared timeout.
+  async function resolveGarminDurations(list) {
+    const keys = new Set(list.map(garminQueueKey));
+    for (const key of garminDurationMisses.keys()) {
+      if (!keys.has(key)) garminDurationMisses.delete(key);
+    }
+    const now = Date.now();
+    const missing = list.filter((item) => !(Number(item.duration) > 0)
+      && (garminDurationMisses.get(garminQueueKey(item)) || 0) <= now);
+    if (!missing.length) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    let next = 0;
+    async function worker() {
+      while (next < missing.length && !controller.signal.aborted) {
+        const item = missing[next++];
+        const url = item.provider === 'itunes'
+          ? `https://itunes.apple.com/lookup?id=${item.episodeId}&country=SE`
+          : `https://api.sr.se/api/v2/episodes/get?id=${item.episodeId}&format=json`;
+        try {
+          const res = await fetch(url, { signal: controller.signal });
+          if (!res.ok) continue;
+          const data = await res.json();
+          let seconds = 0;
+          if (item.provider === 'itunes') {
+            const row = (Array.isArray(data?.results) ? data.results : [])
+              .find((entry) => Number(entry?.trackId) === item.episodeId);
+            seconds = Number(row?.trackTimeMillis) / 1000;
+          } else {
+            const ep = data?.episode;
+            if (Number(ep?.id) !== item.episodeId) continue;
+            const sources = [ep?.listenpodfile, ep?.broadcast?.broadcastfiles?.[0],
+              ep?.broadcast?.playlist];
+            seconds = sources.map((source) => Number(source?.duration))
+              .find((duration) => Number.isFinite(duration) && duration > 0) || 0;
+          }
+          if (Number.isFinite(seconds) && seconds > 0) item.duration = Math.floor(seconds);
+        } catch (_) {
+        } finally {
+          const key = garminQueueKey(item);
+          if (Number(item.duration) > 0) garminDurationMisses.delete(key);
+          else garminDurationMisses.set(key, Date.now() + 5 * 60 * 1000);
+        }
+      }
+    }
+    try {
+      await Promise.all(Array.from({ length: Math.min(3, missing.length) }, () => worker()));
+    } finally {
+      clearTimeout(timeout);
+    }
+    // Merge only still-present matching entries so a concurrent phone edit
+    // cannot restore a deleted episode or overwrite other fields.
+    const current = loadGarminQueue();
+    let changed = false;
+    for (const item of missing) {
+      if (!(Number(item.duration) > 0)) continue;
+      const found = current.find((entry) => garminQueueKey(entry) === garminQueueKey(item)
+        && entry.audioUrl === item.audioUrl);
+      if (found && !(Number(found.duration) > 0)) {
+        found.duration = item.duration;
+        changed = true;
+      }
+    }
+    if (changed) saveGarminQueue(current);
+  }
+
   // Publish the CURRENT playlist snapshot. Calls are serialized so a quick
   // add-then-remove cannot land out of order on the relay; each call reads the
   // latest local playlist when it runs. An empty queue publishes "v3", which
   // tells the watch to delete everything it downloaded.
   let garminPublishChain = Promise.resolve();
+  let garminDurationWarning = false;
 
   function publishGarminQueue() {
     const run = async () => {
+      const pending = loadGarminQueue();
+      await resolveGarminDurations(pending);
+      // The queue may have changed during lookups. Publish the current state.
       const list = loadGarminQueue();
-      const payload = buildGarminRelayPayload(list);
-      if (payload.length > 3900) throw new Error('too-large');
-      const res = await fetch(`${GARMIN_RELAY_BASE}/${GARMIN_RELAY_TOPIC}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain' },
-        body: payload,
-      });
-      if (!res.ok) throw new Error(String(res.status));
-      // A separate optional duration snapshot keeps v3 watches compatible.
+      const legacy = buildGarminRelayPayload(list);
       const durations = ['v1'];
       for (const item of list) {
         const seconds = Number(item.duration);
-        if (Number.isFinite(seconds) && seconds > 0) {
-          durations.push(garminQueueKey(item), String(Math.floor(seconds)));
-        }
+        durations.push(garminQueueKey(item),
+          String(Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0));
       }
-      const durationController = new AbortController();
-      const durationTimeout = setTimeout(() => durationController.abort(), 5000);
+      const metadata = durations.join('\t');
+      if (new TextEncoder().encode(legacy).length > 3900
+          || new TextEncoder().encode(metadata).length > 3900) throw new Error('too-large');
+      // These are two messages on the existing topic. The v3 message is last,
+      // so old watches still select it. A metadata failure never blocks v3.
+      let metadataSent = false;
+      const metadataController = new AbortController();
+      const metadataTimeout = setTimeout(() => metadataController.abort(), 5000);
       try {
-        await fetch(`${GARMIN_RELAY_BASE}/${GARMIN_RELAY_TOPIC}-durations`, {
-          method: 'POST', headers: { 'Content-Type': 'text/plain' },
-          body: durations.join('\t'), signal: durationController.signal,
+        const metadataResponse = await fetch(`${GARMIN_RELAY_BASE}/${GARMIN_RELAY_TOPIC}`, {
+          method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: metadata,
+          signal: metadataController.signal,
         });
+        metadataSent = metadataResponse.ok;
       } catch (_) {
-        // Queue sync remains available when optional duration transfer fails.
+        // Always attempt the legacy queue even if optional metadata fails.
       } finally {
-        clearTimeout(durationTimeout);
+        clearTimeout(metadataTimeout);
       }
+      const res = await fetch(`${GARMIN_RELAY_BASE}/${GARMIN_RELAY_TOPIC}`, {
+        method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: legacy,
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      garminDurationWarning = !metadataSent || list.some((item) => !(Number(item.duration) > 0));
       return list.length;
     };
     const next = garminPublishChain.then(run, run);
@@ -17581,7 +17686,11 @@ function seekMeasureRecordText() {
           sendBtn.disabled = true;
           try {
             await publishGarminQueue();
-            showToast('Kön skickad till klockan – starta synken på klockan.');
+            if (garminDurationWarning) {
+              showToast('Kön skickades. Några speltider saknas – synka och försök igen senare.');
+            } else {
+              showToast('Kön skickad till klockan – starta synken på klockan.');
+            }
           } catch (err) {
             if (err && err.message === 'too-large') {
               showToast('Kön är för stor för att skickas. Ta bort ett avsnitt först.');
